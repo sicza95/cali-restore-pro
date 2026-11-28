@@ -64,36 +64,45 @@ export class BinTransportError extends Error {
 const known = new Set<string>(binFailureCodes);
 
 async function failure(response: Response) {
+  if (response.status === 429 || response.status >= 500)
+    return new BinTransportError(response.status);
   const body = (await response.json().catch(() => null)) as { error?: string } | null;
   const code = body?.error;
-  if (code && known.has(code) && response.status < 500)
+  if (code && known.has(code))
     return new BinError(code as BinFailureCode, { status: response.status });
   if ([401, 403, 404].includes(response.status)) return new BinError('forbidden');
-  if (response.status >= 400 && response.status < 500 && response.status !== 429)
+  if (response.status >= 400 && response.status < 500)
     return new BinError('incomplete_recovery', { status: response.status, code });
   return new BinTransportError(response.status);
 }
 
+export async function sendHostedBinRequest(
+  path: string,
+  signal?: AbortSignal,
+  write?: { method: string; csrf: string; body: unknown },
+) {
+  let response: Response;
+  try {
+    response = await fetch(path, {
+      method: write?.method ?? 'GET',
+      body: write && JSON.stringify(write.body),
+      cache: 'no-store',
+      redirect: 'error',
+      headers: write && { 'Content-Type': 'application/json', 'X-CSRF-Token': write.csrf },
+      signal,
+    });
+  } catch (error) {
+    signal?.throwIfAborted();
+    throw Object.assign(new BinTransportError(0), { cause: error });
+  }
+  if (!response.ok) throw await failure(response);
+  return response;
+}
+
 /** Hosted Bin endpoints. Writes carry the session CSRF token; every response is no-store. */
 export function hostedRemote(signal: AbortSignal) {
-  async function send(path: string, write?: { method: string; csrf: string; body: unknown }) {
-    let response: Response;
-    try {
-      response = await fetch(path, {
-        method: write?.method ?? 'GET',
-        body: write && JSON.stringify(write.body),
-        cache: 'no-store',
-        redirect: 'error',
-        headers: write && { 'Content-Type': 'application/json', 'X-CSRF-Token': write.csrf },
-        signal,
-      });
-    } catch (error) {
-      signal.throwIfAborted();
-      throw Object.assign(new BinTransportError(0), { cause: error });
-    }
-    if (!response.ok) throw await failure(response);
-    return response;
-  }
+  const send = (path: string, write?: { method: string; csrf: string; body: unknown }) =>
+    sendHostedBinRequest(path, signal, write);
   return {
     async lookup(project: string, command: Pick<HostedCommand, 'operationId' | 'digest'>) {
       assertID(project);

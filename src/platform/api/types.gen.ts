@@ -3830,6 +3830,7 @@ export type ChangeProjectDeletionData = {
   body: {
     confirm: true;
     action: 'delete' | 'recover' | 'purge';
+    operationId?: string;
   };
   headers: {
     'X-CSRF-Token': string;
@@ -3859,6 +3860,12 @@ export type ChangeProjectDeletionErrors = {
    */
   404: unknown;
   /**
+   * Request rejected or operation ID already used for a different request
+   */
+  409: {
+    error: string;
+  };
+  /**
    * Request rejected
    */
   503: IdentityError;
@@ -3880,6 +3887,64 @@ export type ChangeProjectDeletionResponses = {
 
 export type ChangeProjectDeletionResponse =
   ChangeProjectDeletionResponses[keyof ChangeProjectDeletionResponses];
+
+export type LookupProjectDeletionOperationData = {
+  body?: never;
+  path: {
+    project: string;
+    operation: string;
+  };
+  query: {
+    action: 'delete' | 'recover' | 'purge';
+  };
+  url: '/api/v1/hosted-projects/{project}/deletion/operations/{operation}';
+};
+
+export type LookupProjectDeletionOperationErrors = {
+  /**
+   * Request rejected
+   */
+  400: IdentityError;
+  /**
+   * Request rejected
+   */
+  401: IdentityError;
+  /**
+   * Request rejected
+   */
+  403: IdentityError;
+  /**
+   * Hosted project unavailable
+   */
+  404: unknown;
+  /**
+   * Operation ID already used for a different project or action
+   */
+  409: {
+    error: 'digest_mismatch';
+  };
+  /**
+   * Request rejected
+   */
+  503: IdentityError;
+};
+
+export type LookupProjectDeletionOperationError =
+  LookupProjectDeletionOperationErrors[keyof LookupProjectDeletionOperationErrors];
+
+export type LookupProjectDeletionOperationResponses = {
+  /**
+   * Stored deletion lifecycle result
+   */
+  200: DeletionStatus;
+  /**
+   * No committed operation
+   */
+  204: void;
+};
+
+export type LookupProjectDeletionOperationResponse =
+  LookupProjectDeletionOperationResponses[keyof LookupProjectDeletionOperationResponses];
 
 export type ListProjectTrashData = {
   body?: never;

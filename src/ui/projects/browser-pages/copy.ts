@@ -42,6 +42,8 @@ export const pageCopy = defineCopy({
     blockedDelete: 'Resolve the drawing drafts on these surfaces before deleting.',
     checkingDelete: 'Checking for drawing drafts…',
     trashFailed: 'The project could not be moved to the Bin. Check the connection and try again.',
+    trashUnconfirmed:
+      'We couldn’t confirm the move to the Bin. This device hasn’t marked the project as deleted.',
     trashed: (date: string) => `Moved to the Bin. It can be restored until ${date}.`,
     created: (name: string) => `Created ${name}.`,
     renamed: (name: string) => `Renamed to ${name}.`,
@@ -109,6 +111,8 @@ export const pageCopy = defineCopy({
     checkingDelete: 'Rajzvázlatok keresése…',
     trashFailed:
       'A projektet nem sikerült a lomtárba helyezni. Ellenőrizd a kapcsolatot, és próbáld újra.',
+    trashUnconfirmed:
+      'Nem sikerült megerősíteni, hogy a projekt a lomtárba került. Ezen az eszközön nincs töröltként megjelölve.',
     trashed: (date: string) => `A lomtárba került. Eddig állítható vissza: ${date}.`,
     created: (name: string) => `Létrehozva: ${name}.`,
     renamed: (name: string) => `Új név: ${name}.`,

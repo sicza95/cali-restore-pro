@@ -1,18 +1,19 @@
 import { useItemOperations } from './useItemOperations';
 import { createMemo, createResource, createSignal, Show, untrack } from 'solid-js';
-import type { OrganisationProjectDirectory } from '../../../platform/api';
+import type { DeletionStatus, OrganisationProjectDirectory } from '../../../platform/api';
 import type { BrowserItemDescriptor } from '../../../platform/projects/browser-contracts';
 import { projectItems } from '../../../platform/projects/browser/browser-model';
 import type { DirectoryBrowserProject } from '../../../platform/projects/browser/browser-model';
 import { browserMutations } from '../../../platform/projects/browser/mutations';
 import { deletionJournals } from '../../../platform/projects/browser/deletion';
 import { isBinError } from '../../../platform/projects/bin/errors';
+import { BinTransportError } from '../../../platform/projects/bin/hosted-remote';
+import { legacyProjectDeletion } from '../../../platform/projects/bin/legacy-deletion';
 import { localBin } from '../../../platform/projects/bin/local-bin';
 import { reconcilePurgedProjects } from '../../../platform/projects/bin/purged-projects';
 import { newProject } from '../../../platform/projects/projects';
 import type { SavedProject } from '../../../platform/projects/types';
 import { preserveLegacyProjectSettings } from '../../../platform/projects/settings';
-import type { DeletionStatus } from '../../../platform/api/types.gen';
 import { useApp } from '../../app-context/AppContext';
 import { projectOrganisation, useOrganisations } from '../../organisations/organisation-state';
 import { projectHref } from '../../router/routes';
@@ -53,6 +54,7 @@ export function ProjectsLevel(props: { ws: Workspace }) {
   // A failed read keeps what was known before.
   let known: ReadonlySet<string> = new Set();
   const forgotten = new Set<string>();
+  const legacyOperations = new Map<string, string>();
   const [deleted, { mutate: markDeleted, refetch: refetchDeleted }] = createResource(
     () => app.account()?.id,
     async (): Promise<ReadonlySet<string>> => {
@@ -174,7 +176,7 @@ export function ProjectsLevel(props: { ws: Workspace }) {
   // Never hosted: no checkpoint once the local sync state has loaded. Unknown counts as hosted.
   const localOnly = (id: string) => {
     const project = find(id);
-    return !!project && !!ws.sync.state() && operations.localOnly(id);
+    return !legacyOperations.has(id) && !!project && !!ws.sync.state() && operations.localOnly(id);
   };
   /** The same draft guard as object and surface deletion, over the whole project. */
   async function draftsBlock(id: string) {
@@ -198,7 +200,9 @@ export function ProjectsLevel(props: { ws: Workspace }) {
       await ws.remove(project);
       return undefined;
     }
-    const recoverUntil = (project && (await trashWithBundle(project))) || (await legacyTrash(item));
+    const recoverUntil =
+      (project && !legacyOperations.has(item.id) && (await trashWithBundle(project))) ||
+      (await legacyTrash(item));
     markDeleted((known = new Set([...known, item.id])));
     void refetchDeleted();
     return recoverUntil
@@ -229,14 +233,17 @@ export function ProjectsLevel(props: { ws: Workspace }) {
   }
   /** The hosted trash from before the Bin; the hosted head stays in place until the deadline. */
   async function legacyTrash(item: BrowserItemDescriptor) {
-    const result = await app.run(
-      '/hosted-projects/' + item.id + '/deletion',
-      { action: 'delete', confirm: true },
-      'success',
-    );
-    const status = result as Partial<DeletionStatus> | false;
-    if (!status) throw new ShownError(c().trashFailed);
-    return status.recoverUntil;
+    const operationId = legacyOperations.get(item.id) ?? crypto.randomUUID();
+    legacyOperations.set(item.id, operationId);
+    try {
+      const status = await legacyProjectDeletion(item.id, app.csrf(), { operationId });
+      if (legacyOperations.get(item.id) === operationId) legacyOperations.delete(item.id);
+      return status.recoverUntil;
+    } catch (error) {
+      if (error instanceof BinTransportError) throw new ShownError(c().trashUnconfirmed);
+      if (isBinError(error)) throw new ShownError(failureText(binCopy[ws.language], error));
+      throw new ShownError(c().trashFailed);
+    }
   }
   return (
     <>

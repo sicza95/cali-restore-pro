@@ -2,6 +2,7 @@ package projects
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 
@@ -89,6 +90,7 @@ func (h *HTTP) deletionRoutes(route func(string, bool, http.HandlerFunc)) {
 		httpjson.Respond(w, 200, list)
 	})
 	route("POST /api/v1/hosted-projects/{project}/deletion", true, h.changeProjectDeletion)
+	route("GET /api/v1/hosted-projects/{project}/deletion/operations/{operation}", true, h.lookupProjectDeletion)
 }
 
 func (h *HTTP) changeAccountDeletion(w http.ResponseWriter, r *http.Request) {
@@ -139,25 +141,21 @@ func (h *HTTP) changeAccountDeletion(w http.ResponseWriter, r *http.Request) {
 
 func (h *HTTP) changeProjectDeletion(w http.ResponseWriter, r *http.Request) {
 	var body struct {
-		Action  string `json:"action"`
-		Confirm bool   `json:"confirm"`
+		Action      string          `json:"action"`
+		Confirm     bool            `json:"confirm"`
+		OperationID json.RawMessage `json:"operationId"`
 	}
 	if !httpjson.Decode(w, r, &body) {
 		return
 	}
-	project := r.PathValue("project")
-	if !httpjson.UUID(project) || !body.Confirm || (body.Action != "delete" && body.Action != "purge" && body.Action != "recover") {
+	var operation string
+	if !body.Confirm || body.OperationID != nil && (json.Unmarshal(body.OperationID, &operation) != nil || !httpjson.UUID(operation)) {
 		identity.Failure(w, identity.ErrInvalid)
 		return
 	}
-	var result deletionStatus
-	err := h.service.withFileLock(r.Context(), h.raw(r), lifecycleWriteLock, func(a fileAccess) error {
-		var err error
-		result, err = a.projectDeletion(r.Context(), project, body.Action)
-		return err
-	})
+	result, err := h.service.changeProjectDeletion(r.Context(), h.raw(r), r.PathValue("project"), body.Action, operation)
 	if err != nil {
-		fileFailure(w, err)
+		binFailure(w, err)
 		return
 	}
 	if body.Action == "recover" {
@@ -165,4 +163,18 @@ func (h *HTTP) changeProjectDeletion(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	httpjson.Respond(w, 200, result)
+}
+
+func (h *HTTP) lookupProjectDeletion(w http.ResponseWriter, r *http.Request) {
+	result, err := h.service.lookupProjectDeletion(r.Context(), h.raw(r), r.PathValue("project"), r.URL.Query().Get("action"), r.PathValue("operation"))
+	if err != nil {
+		binFailure(w, err)
+		return
+	}
+	if result == nil {
+		w.Header().Set("Cache-Control", "no-store")
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
+	httpjson.Respond(w, http.StatusOK, result)
 }
