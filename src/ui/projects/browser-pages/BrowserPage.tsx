@@ -23,6 +23,7 @@ import {
 } from '../browser';
 import type { BrowserPreview, BrowserToolbarHandle } from '../browser';
 import { browserCopy } from '../browser/browser-copy';
+import { createSingleBrowserSelection } from '../browser/selection';
 import { pageCopy } from './copy';
 
 /** A failure whose message is already worded for the person, shown in the open dialog. */
@@ -79,7 +80,7 @@ export function BrowserPage(props: BrowserPageProps) {
   const level = () => props.level;
   const prefs = useBrowserPreferences(level);
   const scope = untrack(() => props.level + ':' + props.scope);
-  const [selectedId, setSelected] = createSignal<string | null>(remembered.get(scope) ?? null);
+  const [selectedId, setSelected] = createSingleBrowserSelection(remembered.get(scope) ?? null);
   const select = (id: string | null) => {
     remembered.set(scope, id);
     setSelected(id);
