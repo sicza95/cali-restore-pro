@@ -42,9 +42,24 @@ export function ProjectsLevel(props: { ws: Workspace }) {
   // Missing or departed organisations count as Personal, as the project list always did.
   const inOrganisation = (organisation?: string) =>
     !orgs.selected() || projectOrganisation(organisation, orgs.list()) === orgs.selected()!.id;
+  // Hosted projects in the server's deletion list stay on this device as the Bin's copy, but
+  // leave the list until they are restored. A failed read keeps what was known before.
+  let known: ReadonlySet<string> = new Set();
+  const [deleted, { mutate: markDeleted, refetch: refetchDeleted }] = createResource(
+    () => app.account()?.id,
+    async (): Promise<ReadonlySet<string>> => {
+      try {
+        const rows = await app.request<DeletionStatus[]>('/hosted-project-trash');
+        return (known = new Set(rows.map(({ id }) => id)));
+      } catch {
+        return known;
+      }
+    },
+  );
   const local = createMemo(() =>
     ws
       .projects()
+      .filter((project) => !deleted.latest?.has(project.id))
       .filter((project) => inOrganisation(project.organisation))
       .map((project) => ({ ...project, organisation: key() ?? undefined })),
   );
@@ -120,6 +135,7 @@ export function ProjectsLevel(props: { ws: Workspace }) {
   const find = (id: string) => ws.projects().find((project) => project.id === id);
   const missing = (item: BrowserItemDescriptor) => (find(item.id) ? undefined : c().remoteReason);
   const refresh = () => {
+    void refetchDeleted();
     void refetchRemote();
     void refetchDirectory();
   };
@@ -180,6 +196,8 @@ export function ProjectsLevel(props: { ws: Workspace }) {
     );
     const status = result as Partial<DeletionStatus> | false;
     if (!status) throw new ShownError(c().trashFailed);
+    markDeleted((known = new Set([...known, item.id])));
+    void refetchDeleted();
     return status.recoverUntil
       ? c().trashed(
           new Intl.DateTimeFormat(ws.language, { dateStyle: 'long', timeStyle: 'short' }).format(

@@ -212,7 +212,7 @@ test('the project browser: three levels, toolbar, find, gear, inspector, keyboar
   await control(page, 'browser.delete').click();
   const remove = page.getByRole('dialog');
   await expect(remove).toContainText('Contents: 0 objects, 0 surfaces.');
-  await expect(remove).toContainText('move to the Bin on this device');
+  await expect(remove).toContainText('move to the Bin, where they can be restored for 30 days');
   await control(remove, 'browser.dialog.confirm').click();
   await expect(browserItem(page, 'Spare')).toHaveCount(0);
 
@@ -274,7 +274,7 @@ test('the project browser: three levels, toolbar, find, gear, inspector, keyboar
   const local = page.getByRole('dialog');
   await expect(local).toContainText('This project is only on this device.');
   await expect(local).not.toContainText('cannot be undone');
-  await expect(control(local, 'browser.dialog.confirm')).toHaveText('Move to trash');
+  await expect(control(local, 'browser.dialog.confirm')).toHaveText('Move to Bin');
   await page.screenshot({ path: info.outputPath('browser-local-delete.png') });
   await control(local, 'browser.dialog.confirm').click();
   await expect(local).toHaveCount(0);

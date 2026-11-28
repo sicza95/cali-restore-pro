@@ -1,7 +1,13 @@
 import { expect, test } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 import { chooseLanguage } from './app-navigation';
-import { browserControl, createItem, openRootSettings } from './project-browser';
+import {
+  browserControl,
+  browserItem,
+  browserReady,
+  createItem,
+  openRootSettings,
+} from './project-browser';
 
 const unknown = '00000000-0000-4000-8000-0000000000aa';
 
@@ -36,6 +42,10 @@ test('the hosted trash names projects this device holds and numbers the rest', a
       }),
     );
   await trash([unknown, known]);
+  // A hosted project awaiting deletion stays on this device for the Bin, out of the list.
+  await page.reload();
+  await browserReady(page);
+  await expect(browserItem(page, 'East Chapel')).toHaveCount(0);
   // The hosted trash lives in the root gear's dialog.
   const openTrash = async () => {
     const dialog = await openRootSettings(page);
@@ -72,4 +82,11 @@ test('the hosted trash names projects this device holds and numbers the rest', a
   await page.locator('[data-control-id="project.trash.refresh"]').click();
   await expect(list.getByRole('link')).toHaveText(['East Chapel']);
   await expect(page.getByText('Az ezen az eszközön nem tárolt projektek')).toHaveCount(0);
+
+  // Restored on the server: the device copy is listed again.
+  await page.unroute('**/api/v1/hosted-project-trash');
+  await trash([]);
+  await page.reload();
+  await browserReady(page);
+  await expect(browserItem(page, 'East Chapel')).toHaveCount(1);
 });

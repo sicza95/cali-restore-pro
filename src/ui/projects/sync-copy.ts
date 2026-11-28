@@ -36,7 +36,7 @@ export const syncCopy = defineCopy({
     archived: 'Archiválva',
     keepLocal: 'Az eszközön lévő másolat közzététele',
     binChanged:
-      'Az eszközön lévő másolat régebbi, mint a Kukában végzett módosítás. A szinkronizálás folytatásához használd a felhőmásolatot.',
+      'Az eszközön lévő másolat régebbi, mint a lomtárban végzett módosítás. A szinkronizálás folytatásához használd a felhőmásolatot.',
     keepCloud: 'Felhőmásolat használata',
   },
 });

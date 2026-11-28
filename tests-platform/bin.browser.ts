@@ -69,9 +69,9 @@ test('deleted work moves to the Bin and comes back with its contents', async ({ 
   await browserItem(page, 'Altar').click();
   await control(page, 'browser.delete').click();
   const remove = page.getByRole('dialog');
-  await expect(remove).toContainText('move to the Bin on this device');
+  await expect(remove).toContainText('move to the Bin, where they can be restored for 30 days');
   await expect(remove).not.toContainText('cannot be undone');
-  await expect(control(remove, 'browser.dialog.confirm')).toHaveText('Move to trash');
+  await expect(control(remove, 'browser.dialog.confirm')).toHaveText('Move to Bin');
   await control(remove, 'browser.dialog.confirm').click();
   await expect(browserItem(page, 'Altar')).toHaveCount(0);
 

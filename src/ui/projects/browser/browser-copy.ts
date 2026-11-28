@@ -91,10 +91,11 @@ export const browserCopy = defineCopy({
     create: 'Create',
     renameTitle: (kind: string) => `Rename ${kind.toLowerCase()}`,
     deleteTitle: (name: string) => `Delete “${name}”?`,
-    trash: 'Move to trash',
-    projectDeleteHelp: 'The project and its contents move to trash, where they can be recovered.',
+    trash: 'Move to Bin',
+    projectDeleteHelp:
+      'The project and its contents move to the Bin, where they can be restored for 30 days.',
     childDeleteHelp:
-      'The item and its contents move to the Bin on this device, where they can be restored for 30 days.',
+      'The item and its contents move to the Bin, where they can be restored for 30 days.',
     localProjectDeleteHelp:
       'This project is only on this device. It moves with its photos, estimate and report to the Bin on this device, where it can be restored for 30 days.',
     cannotUndo: 'This cannot be undone.',
@@ -194,10 +195,9 @@ export const browserCopy = defineCopy({
     create: 'Létrehozás',
     renameTitle: (kind: string) => `${kind} átnevezése`,
     deleteTitle: (name: string) => `Törlöd ezt: „${name}”?`,
-    trash: 'Áthelyezés a kukába',
-    projectDeleteHelp: 'A projekt és tartalma a kukába kerül, ahonnan visszaállítható.',
-    childDeleteHelp:
-      'Az elem és tartalma ezen az eszközön a lomtárba kerül, ahonnan 30 napig visszaállítható.',
+    trash: 'Áthelyezés a lomtárba',
+    projectDeleteHelp: 'A projekt és tartalma a lomtárba kerül, ahonnan 30 napig visszaállítható.',
+    childDeleteHelp: 'Az elem és tartalma a lomtárba kerül, ahonnan 30 napig visszaállítható.',
     localProjectDeleteHelp:
       'Ez a projekt csak ezen az eszközön van. A fotóival, becslésével és jelentésével együtt az eszköz lomtárába kerül, ahonnan 30 napig visszaállítható.',
     cannotUndo: 'Ez nem vonható vissza.',
