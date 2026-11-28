@@ -1,7 +1,10 @@
+import type { BinEntry } from '../projects/bin/types';
 import type { LocalFile } from './file-store';
 import {
   accountRange,
+  binEntryTable,
   binOutboxTable,
+  binPayloadTable,
   binPinTable,
   estimateTable,
   fileTable,
@@ -37,16 +40,47 @@ export function binRemoval(account: string, key: Key) {
     };
   }
 
+  /** Bin entries of one project with their sealed chunks and pins; terminal fences stay. */
+  function removeProjectEntries(tx: IDBTransaction, id: string, done: () => void) {
+    const gone = new Set<string>();
+    const entries = tx.objectStore(binEntryTable).openCursor(accountRange(account));
+    entries.onsuccess = () => {
+      const row = entries.result;
+      if (!row) return removePins();
+      const entry = (row.value as { entry?: BinEntry } | undefined)?.entry;
+      if (entry?.entity.projectId === id) {
+        gone.add(entry.deletionId);
+        tx.objectStore(binPayloadTable).delete(
+          IDBKeyRange.bound(key(entry.deletionId), key(entry.deletionId, Infinity)),
+        );
+        row.delete();
+      }
+      row.continue();
+    };
+    function removePins() {
+      if (!gone.size) return done();
+      const pins = tx.objectStore(binPinTable).openKeyCursor(accountRange(account));
+      pins.onsuccess = () => {
+        const row = pins.result;
+        if (!row) return done();
+        if (gone.has((row.primaryKey as [string, string, string])[2]))
+          tx.objectStore(binPinTable).delete(row.primaryKey);
+        row.continue();
+      };
+    }
+  }
+
   /**
-   * The device copy of a hosted project the server purged: project rows plus its sync
-   * checkpoint, epoch keys, queued write and outbox rows, so nothing tries to send it again.
+   * The device copy of a hosted project the server purged: project rows, its sync checkpoint,
+   * epoch keys, queued write and outbox rows, so nothing tries to send it again, and the Bin
+   * entries this device cached for it.
    */
   function forgetHostedProject(tx: IDBTransaction, id: string, done: () => void) {
     const own = IDBKeyRange.bound(key(id), key(id, []));
     tx.objectStore(revisionSyncTable).delete(own);
     tx.objectStore(revisionQueueTable).delete(key(id));
     tx.objectStore(binOutboxTable).delete(own);
-    removeProjectRows(tx, id, done);
+    removeProjectEntries(tx, id, () => removeProjectRows(tx, id, done));
   }
 
   /** Deletes collectable files, skipping any that another Bin entry still pins. */

@@ -37,6 +37,10 @@ export const fake = {
   committed: new Set<string>(),
   /** Accepted entries still in the server Bin, by deletion ID. */
   retained: new Map<string, Retained>(),
+  /** Projects the server reports permanently deleted. */
+  purged: new Set<string>(),
+  /** Project IDs each purged-projects lookup named. */
+  lookups: [] as string[][],
   vault: undefined as unknown as LocalVault,
   controller: new AbortController(),
 };
@@ -46,6 +50,11 @@ const capabilities = { read: { allowed: true }, restore: { allowed: true } };
 async function server(input: string | URL | Request, init?: RequestInit) {
   const path = String(input);
   const body = JSON.parse(String(init?.body ?? 'null')) as unknown;
+  if (path.startsWith('/api/v1/purged-projects?ids=')) {
+    const ids = path.split('=')[1]!.split(',');
+    fake.lookups.push(ids);
+    return Response.json({ purged: ids.filter((id) => fake.purged.has(id)) });
+  }
   if (path.endsWith('/revision')) {
     if (init?.method === 'GET') return Response.json({ epoch, head: fake.savedHead });
     fake.projectId = path.split('/').at(-2)!;
@@ -147,8 +156,16 @@ export function useHostedFixture() {
   beforeEach(async () => {
     vi.stubGlobal('fetch', vi.fn(server));
     vi.stubGlobal('navigator', { onLine: true });
-    Object.assign(fake, { head: 0, fails: [], commands: [], revisions: [], staged: [] });
-    for (const store of [fake.receipts, fake.committed, fake.chunks, fake.retained]) store.clear();
+    Object.assign(fake, {
+      head: 0,
+      fails: [],
+      commands: [],
+      revisions: [],
+      staged: [],
+      lookups: [],
+    });
+    for (const store of [fake.receipts, fake.committed, fake.chunks, fake.retained, fake.purged])
+      store.clear();
     await openDevice();
   });
   afterEach(() => fake.controller.abort());

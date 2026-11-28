@@ -10,6 +10,7 @@ import {
 } from 'solid-js';
 import { BinError } from '../../platform/projects/bin/errors';
 import { readHostedCatalog } from '../../platform/projects/bin/hosted-catalog';
+import { reconcilePurgedProjects } from '../../platform/projects/bin/purged-projects';
 import { localBin } from '../../platform/projects/bin/local-bin';
 import type { LocalVault } from '../../platform/vault/vault';
 import { useApp } from '../app-context/AppContext';
@@ -51,8 +52,10 @@ export function BinPage(props: { vault: LocalVault; account: string; organisatio
     if (token && navigator.onLine) await bin.dispatch(token).catch(() => undefined);
     signal.throwIfAborted();
     const [device, hosted] = await Promise.allSettled([
-      bin
-        .expire()
+      // Copies and cached entries of projects another device purged go first.
+      (navigator.onLine ? reconcilePurgedProjects(props.vault, signal) : Promise.resolve())
+        .catch(() => undefined)
+        .then(() => bin.expire())
         .catch(() => undefined)
         .then(() => bin.list()),
       navigator.onLine

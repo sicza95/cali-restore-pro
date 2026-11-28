@@ -40,6 +40,7 @@ func (h *HTTP) Register(mux *http.ServeMux) {
 		h.browserInfoRoutes(route)
 		h.revisionRoutes(route)
 		h.binRoutes(route)
+		h.purgedProjectRoutes(route)
 		h.cloudProjectRoutes(route)
 		h.revisionKeyRoutes(route)
 	}

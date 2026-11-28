@@ -8,6 +8,7 @@ import { browserMutations } from '../../../platform/projects/browser/mutations';
 import { deletionJournals } from '../../../platform/projects/browser/deletion';
 import { isBinError } from '../../../platform/projects/bin/errors';
 import { localBin } from '../../../platform/projects/bin/local-bin';
+import { reconcilePurgedProjects } from '../../../platform/projects/bin/purged-projects';
 import { newProject } from '../../../platform/projects/projects';
 import type { SavedProject } from '../../../platform/projects/types';
 import { preserveLegacyProjectSettings } from '../../../platform/projects/settings';
@@ -48,14 +49,18 @@ export function ProjectsLevel(props: { ws: Workspace }) {
   const inOrganisation = (organisation?: string) =>
     !orgs.selected() || projectOrganisation(organisation, orgs.list()) === orgs.selected()!.id;
   // Hosted projects in the server's deletion list stay on this device as the Bin's copy, but
-  // leave the list until they are restored. A failed read keeps what was known before.
+  // leave the list until they are restored. Copies another device purged are forgotten here.
+  // A failed read keeps what was known before.
   let known: ReadonlySet<string> = new Set();
+  const forgotten = new Set<string>();
   const [deleted, { mutate: markDeleted, refetch: refetchDeleted }] = createResource(
     () => app.account()?.id,
     async (): Promise<ReadonlySet<string>> => {
       try {
         const rows = await app.request<DeletionStatus[]>('/hosted-project-trash');
-        return (known = new Set(rows.map(({ id }) => id)));
+        const purged = await reconcilePurgedProjects(ws.vault).catch(() => undefined);
+        purged?.forgotten.forEach((id) => forgotten.add(id));
+        return (known = new Set([...rows.map(({ id }) => id), ...forgotten]));
       } catch {
         return known;
       }

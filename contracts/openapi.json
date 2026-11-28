@@ -9878,6 +9878,75 @@
           }
         }
       }
+    },
+    "/api/v1/purged-projects": {
+      "get": {
+        "operationId": "listPurgedProjects",
+        "summary": "Which of the named hosted projects were permanently deleted; device copies use it after a purge removed their ownership",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "ids",
+            "required": true,
+            "description": "Up to 100 comma-separated project IDs",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The purged subset of the named projects",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PurgedProjects"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Request rejected",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IdentityError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Request rejected",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IdentityError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Request rejected",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IdentityError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Request rejected",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IdentityError"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -12016,6 +12085,21 @@
                 "type": "null"
               }
             ]
+          }
+        }
+      },
+      "PurgedProjects": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["purged"],
+        "properties": {
+          "purged": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "maxItems": 100
           }
         }
       }

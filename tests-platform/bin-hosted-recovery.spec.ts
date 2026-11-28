@@ -25,7 +25,7 @@ test('a second device restores a surface with its deleted object, then the whole
 }, info) => {
   const session = process.env.M06_BIN_RECOVERY_SESSION;
   test.skip(!session || aead.enabled, 'Requires a disposable owner session in plaintext mode');
-  test.setTimeout(90_000);
+  test.setTimeout(150_000);
   const source = await browser.newContext({ baseURL, viewport: { width: 1194, height: 834 } });
   const receiver = await browser.newContext({ baseURL, viewport: { width: 834, height: 1194 } });
   try {
@@ -111,6 +111,44 @@ test('a second device restores a surface with its deleted object, then the whole
     expect(revision.ok()).toBe(true);
     await device.goto('/projects');
     await expect(browserItem(device, 'Recovery chapel')).toHaveCount(1);
+
+    // A permanent deletion from one device ends the project on both: once the worker removed
+    // it and its owners, neither the hidden copy nor the visible one, nor a cached child entry,
+    // comes back.
+    await device.goto(created.objectPath);
+    await deleteItem(device, 'West fresco');
+    await expect(browserItem(device, 'West fresco')).toHaveCount(0);
+    // This device first catches up with the head the other device's restore moved.
+    await device.goto(binPath);
+    await expect.poll(async () => (await catalog()).length, { timeout: 30_000 }).toBe(1);
+    await device.goto('/projects');
+    await deleteItem(device, 'Recovery chapel');
+    await expect(browserItem(device, 'Recovery chapel')).toHaveCount(0);
+    await original.goto(binPath);
+    await browserControl(
+      original.getByLabel('Project: Recovery chapel', { exact: true }),
+      'bin.purge',
+    ).click();
+    await browserControl(original.getByRole('dialog'), 'bin.purge.confirm').click();
+    await expect(original.locator('.bin-page [aria-live="polite"]')).toHaveText(
+      'Permanently deleted “Recovery chapel”.',
+    );
+    // The deletion worker removes the project, with its owners, within seconds.
+    await expect
+      .poll(async () => {
+        const trash = await (await receiver.request.get('/api/v1/hosted-project-trash')).json();
+        return trash.some((row: { id: string }) => row.id === created.project);
+      })
+      .toBe(false);
+    const purged = await receiver.request.get(`/api/v1/purged-projects?ids=${created.project}`);
+    expect(await purged.json()).toEqual({ purged: [created.project] });
+    for (const page of [device, original]) {
+      await page.goto('/projects');
+      await browserReady(page);
+      await expect(browserItem(page, 'Recovery chapel')).toHaveCount(0);
+      await page.goto(binPath);
+      await expect(page.locator('.bin-empty')).toBeVisible();
+    }
   } finally {
     await Promise.all([source.close(), receiver.close()]);
   }

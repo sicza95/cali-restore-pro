@@ -756,6 +756,10 @@ export type BinOutcome = {
   head: ProjectRevisionHead | null;
 };
 
+export type PurgedProjects = {
+  purged: Array<string>;
+};
+
 export type PlatformStatusData = {
   body?: never;
   path?: never;
@@ -5493,3 +5497,46 @@ export type RunBinOperationResponses = {
 };
 
 export type RunBinOperationResponse = RunBinOperationResponses[keyof RunBinOperationResponses];
+
+export type ListPurgedProjectsData = {
+  body?: never;
+  path?: never;
+  query: {
+    /**
+     * Up to 100 comma-separated project IDs
+     */
+    ids: string;
+  };
+  url: '/api/v1/purged-projects';
+};
+
+export type ListPurgedProjectsErrors = {
+  /**
+   * Request rejected
+   */
+  400: IdentityError;
+  /**
+   * Request rejected
+   */
+  401: IdentityError;
+  /**
+   * Request rejected
+   */
+  403: IdentityError;
+  /**
+   * Request rejected
+   */
+  503: IdentityError;
+};
+
+export type ListPurgedProjectsError = ListPurgedProjectsErrors[keyof ListPurgedProjectsErrors];
+
+export type ListPurgedProjectsResponses = {
+  /**
+   * The purged subset of the named projects
+   */
+  200: PurgedProjects;
+};
+
+export type ListPurgedProjectsResponse =
+  ListPurgedProjectsResponses[keyof ListPurgedProjectsResponses];

@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/sicza95/cali-restore-pro/server/internal/identity"
@@ -113,4 +114,45 @@ func TestPostgresBinLegacyProject(t *testing.T) {
 		t.Fatalf("purge deadline: %v %v", due, err)
 	}
 	is(oneErr(run(hostSession, "c1000000-0000-4000-8000-000000000006", "restore", 5)), errBinExpired, "restore after purge")
+
+	// Other devices learn of the purge from the fence, and still after the worker removed the
+	// project with its owners; an unrelated ID is not reported.
+	purged := func() []string {
+		t.Helper()
+		var found []string
+		err := s.withFiles(ctx, memberSession, func(a fileAccess) (err error) {
+			found, err = a.purgedProjects(ctx, []string{project, "c1000000-0000-4000-8000-0000000000aa"})
+			return
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return found
+	}
+	if got := purged(); len(got) != 1 || got[0] != project {
+		t.Fatalf("purged before worker: %v", got)
+	}
+	if err := s.PurgeDeleted(ctx, t.TempDir()); err != nil {
+		t.Fatal(err)
+	}
+	var owners int
+	if err := admin.QueryRow(ctx, `SELECT count(*) FROM project_owners WHERE project_id=$1`, project).Scan(&owners); err != nil || owners != 0 {
+		t.Fatalf("owners after worker: %d %v", owners, err)
+	}
+	if got := purged(); len(got) != 1 || got[0] != project {
+		t.Fatalf("purged after worker: %v", got)
+	}
+}
+
+func TestParsePurgedQuery(t *testing.T) {
+	a, b := "c1000000-0000-4000-8000-0000000000aa", "C1000000-0000-4000-8000-0000000000BB"
+	if ids, ok := parsePurgedQuery(b + "," + a + "," + a); !ok || len(ids) != 2 || ids[0] != a || ids[1] != "c1000000-0000-4000-8000-0000000000bb" {
+		t.Fatalf("parsed %v %v", ids, ok)
+	}
+	many := strings.TrimSuffix(strings.Repeat(a+",", maxPurgedQuery+1), ",")
+	for _, raw := range []string{"", "nope", a + ",", many} {
+		if _, ok := parsePurgedQuery(raw); ok {
+			t.Fatalf("accepted %q", raw)
+		}
+	}
 }
