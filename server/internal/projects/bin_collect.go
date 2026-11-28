@@ -1,0 +1,72 @@
+package projects
+
+import (
+	"context"
+	"errors"
+
+	"github.com/jackc/pgx/v5"
+)
+
+// PostgreSQL interval used for both the initial grace period and lease retries.
+const binCollectionGrace = "1 hour"
+
+const queueBinAssets = `INSERT INTO bin_collections(asset_id,project_id,deletion_id,not_before)
+ SELECT p.asset_id,e.project_id,e.deletion_id,clock_timestamp()+$2::interval
+ FROM bin_pins p JOIN bin_entries e ON e.deletion_id=p.deletion_id
+ WHERE e.deletion_id=ANY($1::uuid[]) AND e.entity_kind<>'project' AND p.exclusive
+ ON CONFLICT (asset_id) DO NOTHING`
+
+func (a fileAccess) invalidateBinCollections(ctx context.Context, deletion string) error {
+	// S1 and S2 share photo P. Trashing S1 leaves P live; later trashing S2 makes
+	// P exclusive. Restoring S1 makes P live again, so purging S2 must keep P.
+	if _, err := a.tx.Exec(ctx, `DELETE FROM bin_collections c USING bin_pins p
+ WHERE p.deletion_id=$1 AND c.asset_id=p.asset_id`, deletion); err != nil {
+		return err
+	}
+	_, err := a.tx.Exec(ctx, `UPDATE bin_pins p SET exclusive=false
+ FROM bin_pins restored, bin_entries e
+ WHERE restored.deletion_id=$1 AND p.asset_id=restored.asset_id AND p.deletion_id<>$1
+ AND e.deletion_id=p.deletion_id AND e.state='retained' AND p.exclusive`, deletion)
+	return err
+}
+
+// collectBinAssets processes one due job under the lifecycle write lock.
+func collectBinAssets(ctx context.Context, tx pgx.Tx) error {
+	var asset, project string
+	err := tx.QueryRow(ctx, `SELECT asset_id,project_id FROM bin_collections
+ WHERE not_before<=clock_timestamp() ORDER BY not_before,asset_id LIMIT 1 FOR UPDATE SKIP LOCKED`).Scan(&asset, &project)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	var eligible, leased bool
+	err = tx.QueryRow(ctx, `SELECT
+ EXISTS (SELECT 1 FROM encrypted_files WHERE id=$1 AND project_id=$2 AND state='committed')
+ AND NOT EXISTS (SELECT 1 FROM bin_pins p JOIN bin_entries e ON e.deletion_id=p.deletion_id
+  WHERE p.asset_id=$1 AND e.state='retained')
+ AND NOT EXISTS (SELECT 1 FROM invitation_originals WHERE file_id=$1)
+ AND NOT EXISTS (SELECT 1 FROM retired_originals WHERE file_id=$1),
+ EXISTS (SELECT 1 FROM bin_chunks WHERE project_id=$2 AND NOT committed)
+ OR EXISTS (SELECT 1 FROM project_deletions WHERE id=$2 AND purged_at IS NULL)`, asset, project).Scan(&eligible, &leased)
+	if err != nil {
+		return err
+	}
+	if eligible {
+		if leased {
+			_, err := tx.Exec(ctx, `UPDATE bin_collections SET not_before=clock_timestamp()+$2::interval,attempts=attempts+1
+ WHERE asset_id=$1`, asset, binCollectionGrace)
+			return err
+		}
+		// Commit the tombstone before touching bytes. New pins require a committed
+		// file, and CleanExpiredFiles keeps the cancelled row until byte removal
+		// succeeds. Rolling back here leaves both the committed file and its job.
+		if _, err := tx.Exec(ctx, `UPDATE encrypted_files SET state='cancelled',expires_at=clock_timestamp()
+ WHERE id=$1 AND project_id=$2 AND state='committed'`, asset, project); err != nil {
+			return err
+		}
+	}
+	_, err = tx.Exec(ctx, `DELETE FROM bin_collections WHERE asset_id=$1`, asset)
+	return err
+}

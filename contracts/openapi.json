@@ -12036,6 +12036,8 @@
           "pending_sync",
           "digest_mismatch",
           "protocol_outdated",
+          "forced_deletion",
+          "bin_writes_disabled",
           "drafts_unresolved",
           "irreversible"
         ]
@@ -12277,7 +12279,7 @@
       "BinCatalog": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["entries", "next", "asOf"],
+        "required": ["entries", "next", "asOf", "writes"],
         "properties": {
           "entries": {
             "type": "array",
@@ -12298,6 +12300,10 @@
           "asOf": {
             "type": "string",
             "format": "date-time"
+          },
+          "writes": {
+            "type": "boolean",
+            "description": "Whether new Bin entries and chunk staging are enabled."
           }
         }
       },
@@ -12402,6 +12408,15 @@
           },
           "assets": {
             "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "maxItems": 10000
+          },
+          "exclusiveAssets": {
+            "type": "array",
+            "description": "Subset of assets removed from the live head by this child trash. Project trash cannot declare exclusive assets.",
             "items": {
               "type": "string",
               "format": "uuid"

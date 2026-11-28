@@ -26,11 +26,16 @@ func (s *Service) PurgeDeleted(ctx context.Context, root string) error {
 	if err := purgeUnhostedFile(ctx, tx, root); err != nil {
 		return err
 	}
-	if err := purgeProject(ctx, tx, root); err != nil {
+	if err := purgeProject(ctx, tx, root, s.bin.Collection); err != nil {
 		return err
 	}
-	if err := cleanupBin(ctx, tx); err != nil {
-		return err
+	if s.bin.Collection {
+		if err := cleanupBin(ctx, tx); err != nil {
+			return err
+		}
+		if err := collectBinAssets(ctx, tx); err != nil {
+			return err
+		}
 	}
 	if _, err := tx.Exec(ctx, `WITH due AS (
  SELECT d.id FROM account_deletions d WHERE purged_at IS NULL AND recover_until<=clock_timestamp()
@@ -75,10 +80,15 @@ func purgeUnhostedFile(ctx context.Context, tx pgx.Tx, root string) error {
 	return err
 }
 
-func purgeProject(ctx context.Context, tx pgx.Tx, root string) error {
+const dueProjectPurge = `SELECT d.id FROM project_deletions d WHERE d.purged_at IS NULL AND d.recover_until<=clock_timestamp()
+ AND ($1 OR (
+  NOT EXISTS (SELECT 1 FROM bin_entries e WHERE e.project_id=d.id)
+  AND NOT EXISTS (SELECT 1 FROM bin_collections c WHERE c.project_id=d.id)
+ ))`
+
+func purgeProject(ctx context.Context, tx pgx.Tx, root string, binCollection bool) error {
 	var id string
-	err := tx.QueryRow(ctx, `SELECT id FROM project_deletions WHERE purged_at IS NULL AND recover_until<=clock_timestamp()
- ORDER BY recover_until,id LIMIT 1`).Scan(&id)
+	err := tx.QueryRow(ctx, dueProjectPurge+` ORDER BY d.recover_until,d.id LIMIT 1`, binCollection).Scan(&id)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil
 	}

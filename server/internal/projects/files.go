@@ -56,6 +56,7 @@ type fileAccess struct {
 	account string
 	hosting bool
 	quota   int64
+	bin     BinOptions
 }
 
 func (s *Service) withFiles(ctx context.Context, raw string, fn func(fileAccess) error) error {
@@ -79,8 +80,7 @@ func (s *Service) withFileLock(ctx context.Context, raw, lock string, fn func(fi
 			return err
 		}
 	}
-	var a fileAccess
-	a.tx = tx
+	a := fileAccess{tx: tx, bin: s.bin}
 	var state string
 	// Serialize quota and suspension changes while allowing foreign-key checks.
 	err = tx.QueryRow(ctx, `SELECT a.id,a.state,a.server_features,a.quota_mib::bigint*1048576

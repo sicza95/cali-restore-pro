@@ -139,6 +139,8 @@ export const binFailureCodes = [
   'pending_sync',
   'digest_mismatch',
   'protocol_outdated',
+  'forced_deletion',
+  'bin_writes_disabled',
   'drafts_unresolved',
   'irreversible',
 ] as const;

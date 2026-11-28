@@ -634,6 +634,8 @@ export type BinFailureCode =
   | 'pending_sync'
   | 'digest_mismatch'
   | 'protocol_outdated'
+  | 'forced_deletion'
+  | 'bin_writes_disabled'
   | 'drafts_unresolved'
   | 'irreversible';
 
@@ -705,6 +707,10 @@ export type BinCatalog = {
   entries: Array<BinCatalogEntry>;
   next: string | null;
   asOf: string;
+  /**
+   * Whether new Bin entries and chunk staging are enabled.
+   */
+  writes: boolean;
 };
 
 export type BinDetail = BinCatalogEntry & {
@@ -728,6 +734,10 @@ export type BinTrash = {
   logicalBytes: number;
   chunkCount: number;
   assets: Array<string>;
+  /**
+   * Subset of assets removed from the live head by this child trash. Project trash cannot declare exclusive assets.
+   */
+  exclusiveAssets?: Array<string>;
   display: BinSealed;
   manifest: BinSealed;
 };

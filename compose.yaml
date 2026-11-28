@@ -20,6 +20,9 @@ x-app-env: &app-env
   DB_PASSWORD_FILE: /run/secrets/app_db_password
   DB_SSLMODE: disable
   MAIL_KEY_FILE: /run/secrets/mail_key
+  # Bin rollout switches (docs/ops/bin-rollout.md): on or off.
+  BIN_WRITES: ${BIN_WRITES:-on}
+  BIN_PHYSICAL_CLEANUP: ${BIN_PHYSICAL_CLEANUP:-on}
 
 services:
   db:

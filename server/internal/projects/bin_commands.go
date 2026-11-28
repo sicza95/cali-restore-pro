@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"slices"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -23,6 +22,7 @@ type binTrash struct {
 	LogicalBytes    int64              `json:"logicalBytes"`
 	ChunkCount      int                `json:"chunkCount"`
 	Assets          []string           `json:"assets"`
+	ExclusiveAssets []string           `json:"exclusiveAssets,omitempty"`
 	Display         revisionCiphertext `json:"display"`
 	Manifest        revisionCiphertext `json:"manifest"`
 }
@@ -70,6 +70,9 @@ func (a fileAccess) binExecute(ctx context.Context, project string, cmd binComma
 	}
 	switch cmd.Intent {
 	case "trash":
+		if !a.bin.Writes {
+			return outcome, errBinWritesDisabled
+		}
 		if err = a.binGrowth(ctx, project, 0); err == nil {
 			err = a.binTrash(ctx, project, cmd, &outcome, now)
 		}
@@ -115,7 +118,7 @@ func (a fileAccess) now(ctx context.Context) (now time.Time, err error) {
 
 func (a fileAccess) binTrash(ctx context.Context, project string, cmd binCommand, outcome *binOutcome, now time.Time) error {
 	t := cmd.Trash
-	if t == nil || t.ChunkCount < 1 || (t.EntityKind == "project") == (cmd.Head != nil) {
+	if t == nil || t.ChunkCount < 1 || (t.EntityKind == "project") == (cmd.Head != nil) || !validExclusiveAssets(t) {
 		return errBinIncomplete
 	}
 	// New hosted deletions must be completely recoverable; nothing incomplete is accepted.
@@ -186,7 +189,14 @@ func (a fileAccess) binTrash(ctx context.Context, project string, cmd binCommand
 	if _, err := a.tx.Exec(ctx, `DELETE FROM bin_chunks WHERE deletion_id=$1 AND NOT committed`, t.DeletionID); err != nil {
 		return err
 	}
-	if _, err := a.tx.Exec(ctx, `INSERT INTO bin_pins(asset_id,deletion_id) SELECT unnest($1::uuid[]),$2 ON CONFLICT DO NOTHING`, t.Assets, t.DeletionID); err != nil {
+	if _, err := a.tx.Exec(ctx, `INSERT INTO bin_pins(asset_id,deletion_id,exclusive)
+ SELECT asset.id,$2,asset.id=ANY(coalesce($3::uuid[],'{}')) FROM unnest($1::uuid[]) AS asset(id)
+ ON CONFLICT DO NOTHING`, t.Assets, t.DeletionID, t.ExclusiveAssets); err != nil {
+		return err
+	}
+	// A new pin supersedes an older collection job, even if this entry is
+	// purged again before the worker checks for pins.
+	if _, err := a.tx.Exec(ctx, `DELETE FROM bin_collections WHERE asset_id=ANY($1::uuid[])`, t.Assets); err != nil {
 		return err
 	}
 	outcome.Versions[t.DeletionID] = 1
@@ -194,151 +204,23 @@ func (a fileAccess) binTrash(ctx context.Context, project string, cmd binCommand
 	return nil
 }
 
-type binRow struct {
-	id, kind, entity string
-	facts            binEntryFacts
-	// legacy marks a pre-Bin project deletion that has no bin_entries row.
-	legacy bool
-}
-
-// binFinish restores or purges entries of one project at their expected versions.
-func (a fileAccess) binFinish(ctx context.Context, project string, cmd binCommand, actor binActor, outcome *binOutcome, now time.Time) error {
-	ids := slices.Clone(cmd.DeletionIDs)
-	slices.Sort(ids)
-	if len(ids) == 0 || len(ids) > 100 {
-		return errBinIncomplete
+func validExclusiveAssets(t *binTrash) bool {
+	if len(t.ExclusiveAssets) == 0 {
+		return true
 	}
-	action := binRestore
-	if cmd.Intent == "purge" {
-		action = binPurge
+	if (t.EntityKind != "object" && t.EntityKind != "surface") || len(t.ExclusiveAssets) > len(t.Assets) {
+		return false
 	}
-	if cmd.ExpectedVersions == nil {
-		cmd.ExpectedVersions = map[string]int64{}
+	assets := make(map[string]bool, len(t.Assets))
+	for _, id := range t.Assets {
+		assets[id] = true
 	}
-	rows, err := a.lockFinishRows(ctx, project, ids)
-	if err != nil {
-		return err
-	}
-	whole := false
-	for _, row := range rows {
-		if err := authorizeBin(row.facts, actor, action, now); err != nil {
-			return err
-		}
-		whole = whole || row.kind == "project"
-	}
-	if action == binPurge && whole {
-		// A project purge ends every other retained entry of that project as well.
-		extra, err := a.tx.Query(ctx, `SELECT deletion_id::text FROM bin_entries WHERE project_id=$1 AND state='retained' AND NOT deletion_id=ANY($2::uuid[]) ORDER BY deletion_id`, project, ids)
-		if err != nil {
-			return err
-		}
-		cascaded, err := pgx.CollectRows(extra, pgx.RowTo[string])
-		if err != nil {
-			return err
-		}
-		more, err := a.lockBinEntries(ctx, project, cascaded)
-		if err != nil {
-			return err
-		}
-		if cmd.ExpectedCascade != nil && len(cmd.ExpectedCascade) != len(more) {
-			return errBinStale
-		}
-		for _, row := range more {
-			if cmd.ExpectedCascade != nil && cmd.ExpectedCascade[row.id] != row.facts.version {
-				return errBinStale
-			}
-			cmd.ExpectedVersions[row.id] = row.facts.version
-		}
-		rows = append(rows, more...)
-		outcome.Cascaded = cascaded
-	}
-	if cmd.ExpectedCascade != nil && (action != binPurge || !whole) {
-		return errBinIncomplete
-	}
-	for _, row := range rows {
-		next, err := transitionBin(row.facts, action, cmd.ExpectedVersions[row.id], now)
-		if err != nil {
-			return err
-		}
-		reason := any(nil)
-		if next.state == binPurged {
-			reason = "requested"
-			if slices.Contains(outcome.Cascaded, row.id) {
-				reason = "project_purged"
-			}
-		}
-		if !row.legacy {
-			if _, err := a.tx.Exec(ctx, `UPDATE bin_entries SET state=$2,version=$3,purge_reason=$4 WHERE deletion_id=$1`, row.id, next.state, next.version, reason); err != nil {
-				return err
-			}
-		}
-		fence := `INSERT INTO bin_fences(project_id,entity_id,deletion_id,state,version,digest) VALUES($1,$2,$3,$4,$5,$6)`
-		if row.legacy {
-			// Legacy deletions of one project share the project ID; the fence keeps the latest.
-			fence += ` ON CONFLICT (project_id,entity_id,deletion_id) DO UPDATE SET state=excluded.state,version=excluded.version,digest=excluded.digest,created_at=clock_timestamp()`
-		}
-		if _, err := a.tx.Exec(ctx, fence, project, row.entity, row.id, next.state, next.version, cmd.Digest); err != nil {
-			return err
-		}
-		if _, err := a.tx.Exec(ctx, `DELETE FROM bin_chunks WHERE deletion_id=$1`, row.id); err != nil {
-			return err
-		}
-		if _, err := a.tx.Exec(ctx, `DELETE FROM bin_pins WHERE deletion_id=$1`, row.id); err != nil {
-			return err
-		}
-		outcome.Versions[row.id] = next.version
-	}
-	switch {
-	case whole && action == binRestore:
-		tag, err := a.tx.Exec(ctx, `DELETE FROM project_deletions WHERE id=$1 AND recover_until>clock_timestamp() AND purged_at IS NULL AND forced_account_id IS NULL`, project)
-		if err == nil && tag.RowsAffected() == 0 {
-			err = errBinExpired
-		}
-		if err != nil {
-			return err
-		}
-	case whole:
-		// The existing deletion worker physically removes the project after this deadline.
-		if _, err := a.tx.Exec(ctx, `UPDATE project_deletions SET recover_until=least(recover_until,clock_timestamp()) WHERE id=$1`, project); err != nil {
-			return err
+	for _, id := range t.ExclusiveAssets {
+		if !assets[id] {
+			return false
 		}
 	}
-	if cmd.Head != nil {
-		if err := a.requireLiveProject(ctx, project); err != nil {
-			return err
-		}
-		state, err := a.revisionHead(ctx, project, cmd.Head, true)
-		if errors.Is(err, errRevisionConflict) || errors.Is(err, errRevisionEpoch) {
-			return errBinStale
-		}
-		if err != nil {
-			return err
-		}
-		outcome.Head = state.Head
-	} else if action == binRestore && !whole {
-		return errBinIncomplete
-	}
-	return nil
-}
-
-// lockBinEntries locks entries in ascending deletion ID order (the documented lock order).
-func (a fileAccess) lockBinEntries(ctx context.Context, project string, ids []string) ([]binRow, error) {
-	result := make([]binRow, 0, len(ids))
-	for _, id := range ids {
-		var row binRow
-		row.id = id
-		err := a.tx.QueryRow(ctx, `SELECT entity_kind,entity_id::text,state,version,recover_until,cardinality(coverage_missing)>0,coverage_legacy
- FROM bin_entries WHERE deletion_id=$1 AND project_id=$2 FOR UPDATE`, id, project).
-			Scan(&row.kind, &row.entity, &row.facts.state, &row.facts.version, &row.facts.recoverUntil, &row.facts.coverageGap, &row.facts.legacyCoverage)
-		if errors.Is(err, pgx.ErrNoRows) {
-			return nil, errBinNotRetained
-		}
-		if err != nil {
-			return nil, err
-		}
-		result = append(result, row)
-	}
-	return result, nil
+	return true
 }
 
 // requireLiveProject rejects child graph changes while the whole project is in the Bin.

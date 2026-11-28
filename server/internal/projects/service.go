@@ -12,8 +12,18 @@ import (
 type Service struct {
 	pool     *pgxpool.Pool
 	accounts *identity.Service
+	bin      BinOptions
+}
+
+type BinOptions struct {
+	Writes     bool
+	Collection bool
 }
 
 func New(pool *pgxpool.Pool, accounts *identity.Service) *Service {
-	return &Service{pool: pool, accounts: accounts}
+	return NewWithBin(pool, accounts, BinOptions{Writes: true, Collection: true})
+}
+
+func NewWithBin(pool *pgxpool.Pool, accounts *identity.Service, bin BinOptions) *Service {
+	return &Service{pool: pool, accounts: accounts, bin: bin}
 }

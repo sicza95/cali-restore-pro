@@ -72,12 +72,14 @@ type binCatalogEntry struct {
 	ChunkCount      int                 `json:"chunkCount"`
 	Display         *revisionCiphertext `json:"display"`
 	// Legacy whole-project deletions from before the Bin: surfaced through this adapter only.
-	Legacy       bool                     `json:"legacy"`
-	Capabilities map[string]binCapability `json:"capabilities"`
+	Legacy         bool                     `json:"legacy"`
+	Capabilities   map[string]binCapability `json:"capabilities"`
+	forcedDeletion bool
 }
 
 type binCatalog struct {
 	Entries []binCatalogEntry `json:"entries"`
+	Writes  bool              `json:"writes"`
 	// Next continues the same ordering; AsOf is the watermark the page was read at.
 	Next *string   `json:"next"`
 	AsOf time.Time `json:"asOf"`
@@ -86,10 +88,13 @@ type binCatalog struct {
 // Legacy whole-project trash kept the hosted head (graph and checkpoints) and its files only.
 var legacyMissing = []string{"journals", "estimates", "reports", "issued"}
 
+const binDeletionJoin = ` LEFT JOIN project_deletions d ON d.id=e.project_id AND d.purged_at IS NULL`
+const binEffectiveDeadline = `least(e.recover_until,d.recover_until)`
+
 // binCatalog lists retained entries of one organisation that the account may manage, newest
 // deleted first, including legacy hosted-project deletions without a Bin entry.
 func (a fileAccess) binCatalog(ctx context.Context, organisation string, before *binCursor, limit int) (binCatalog, error) {
-	result := binCatalog{Entries: []binCatalogEntry{}}
+	result := binCatalog{Entries: []binCatalogEntry{}, Writes: a.bin.Writes}
 	if err := a.tx.QueryRow(ctx, `SELECT clock_timestamp()`).Scan(&result.AsOf); err != nil {
 		return result, err
 	}
@@ -104,13 +109,15 @@ func (a fileAccess) binCatalog(ctx context.Context, organisation string, before 
   EXISTS (SELECT 1 FROM organisation_members m WHERE m.organisation_id=p.organisation_id AND m.account_id=$2 AND m.role='admin'))
 ), listed AS (
  SELECT e.deletion_id::text AS deletion_id,e.project_id::text AS project_id,e.entity_kind,e.entity_id::text AS entity_id,e.object_id::text AS object_id,
-  e.state,e.version,e.deleted_at,e.deleted_by::text AS deleted_by,e.recover_until,e.manifest_schema,e.manifest_sha256,e.coverage_missing,
-  e.coverage_legacy,e.source_revision,e.logical_bytes,e.chunk_count,e.display_salt,e.display_ciphertext,false AS legacy
- FROM bin_entries e JOIN managed m ON m.id=e.project_id WHERE e.state='retained'
+  e.state,e.version,e.deleted_at,e.deleted_by::text AS deleted_by,`+binEffectiveDeadline+`,e.manifest_schema,e.manifest_sha256,e.coverage_missing,
+  e.coverage_legacy,e.source_revision,e.logical_bytes,e.chunk_count,e.display_salt,e.display_ciphertext,false AS legacy,d.forced_account_id IS NOT NULL
+ FROM bin_entries e JOIN managed m ON m.id=e.project_id`+binDeletionJoin+` WHERE e.state='retained'
  UNION ALL
- SELECT d.id::text,d.id::text,'project',d.id::text,NULL,'retained',`+legacyVersion+`,d.deleted_at,NULL,d.recover_until,0,'',$5::text[],true,0,0,0,NULL,NULL,true
+ SELECT d.id::text,d.id::text,'project',d.id::text,NULL,'retained',`+legacyVersion+`,d.deleted_at,NULL,d.recover_until,0,'',$5::text[],true,0,
+  (SELECT coalesce(sum(f.charged_bytes),0)::bigint FROM encrypted_files f WHERE f.project_id=d.id AND f.state='committed'),
+  0,NULL,NULL,true,d.forced_account_id IS NOT NULL
  FROM project_deletions d JOIN managed m ON m.id=d.id
- WHERE d.purged_at IS NULL AND NOT EXISTS (SELECT 1 FROM bin_entries e WHERE e.project_id=d.id AND e.entity_kind='project' AND e.state='retained')
+ WHERE `+legacyBinDeletion+`
 )
 SELECT * FROM listed WHERE $3::timestamptz IS NULL OR (deleted_at,deletion_id) < ($3,$4)
 ORDER BY deleted_at DESC,deletion_id DESC LIMIT $6`, organisation, a.account, at, after, legacyMissing, limit+1)
@@ -124,7 +131,7 @@ ORDER BY deleted_at DESC,deletion_id DESC LIMIT $6`, organisation, a.account, at
 		var salt, ciphertext []byte
 		if err := rows.Scan(&e.DeletionID, &e.ProjectID, &e.EntityKind, &e.EntityID, &e.ObjectID, &e.State, &e.Version, &e.DeletedAt,
 			&e.DeletedBy, &e.RecoverUntil, &e.ManifestSchema, &e.ManifestSHA256, &e.CoverageMissing, &e.CoverageLegacy,
-			&e.SourceRevision, &e.LogicalBytes, &e.ChunkCount, &salt, &ciphertext, &e.Legacy); err != nil {
+			&e.SourceRevision, &e.LogicalBytes, &e.ChunkCount, &salt, &ciphertext, &e.Legacy, &e.forcedDeletion); err != nil {
 			return result, err
 		}
 		if salt != nil {
@@ -159,7 +166,7 @@ ORDER BY deleted_at DESC,deletion_id DESC LIMIT $6`, organisation, a.account, at
 
 func (e binCatalogEntry) facts() binEntryFacts {
 	return binEntryFacts{state: e.State, version: e.Version, recoverUntil: e.RecoverUntil,
-		coverageGap: len(e.CoverageMissing) > 0, legacyCoverage: e.CoverageLegacy}
+		coverageGap: len(e.CoverageMissing) > 0, legacyCoverage: e.CoverageLegacy, forcedDeletion: e.forcedDeletion}
 }
 
 func capabilitiesOf(facts binEntryFacts, actor binActor, now time.Time) map[string]binCapability {
@@ -177,6 +184,9 @@ func capabilitiesOf(facts binEntryFacts, actor binActor, now time.Time) map[stri
 // stageBinChunk stores one bounded, hashed chunk before its lifecycle command commits.
 // Committed chunks are immutable; restaging the same index replaces only an uncommitted one.
 func (a fileAccess) stageBinChunk(ctx context.Context, project, deletion string, index int, digest string, body []byte) error {
+	if !a.bin.Writes {
+		return errBinWritesDisabled
+	}
 	if _, err := a.binManager(ctx, project); err != nil {
 		return err
 	}
@@ -206,7 +216,7 @@ func (a fileAccess) binChunk(ctx context.Context, deletion string, index int) ([
 	var project string
 	if err := a.tx.QueryRow(ctx, `SELECT project_id::text FROM bin_entries WHERE deletion_id=$1`, deletion).Scan(&project); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			return nil, errFileMissing
+			return nil, a.legacyBinPayload(ctx, deletion)
 		}
 		return nil, err
 	}
@@ -216,7 +226,7 @@ func (a fileAccess) binChunk(ctx context.Context, deletion string, index int) ([
 	var body []byte
 	var state binState
 	var deadline, now time.Time
-	err := a.tx.QueryRow(ctx, `SELECT e.state,e.recover_until,clock_timestamp(),c.body FROM bin_entries e
+	err := a.tx.QueryRow(ctx, `SELECT e.state,`+binEffectiveDeadline+`,clock_timestamp(),c.body FROM bin_entries e`+binDeletionJoin+`
  LEFT JOIN bin_chunks c ON c.deletion_id=e.deletion_id AND c.idx=$2 AND c.committed
  WHERE e.deletion_id=$1`, deletion, index).Scan(&state, &deadline, &now, &body)
 	if errors.Is(err, pgx.ErrNoRows) {

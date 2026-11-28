@@ -20,8 +20,9 @@ func (s *Service) VerifyRestoredObjects(ctx context.Context, root string) error 
 			return err
 		}
 		var due bool
-		err := s.pool.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM project_deletions WHERE purged_at IS NULL AND recover_until<=clock_timestamp())
- OR EXISTS(SELECT 1 FROM account_deletions WHERE purged_at IS NULL AND recover_until<=clock_timestamp())`).Scan(&due)
+		err := s.pool.QueryRow(ctx, `SELECT EXISTS(`+dueProjectPurge+`)
+ OR EXISTS(SELECT 1 FROM account_deletions d WHERE d.purged_at IS NULL AND d.recover_until<=clock_timestamp()
+ AND NOT EXISTS (SELECT 1 FROM project_owners o WHERE o.account_id=d.id))`, s.bin.Collection).Scan(&due)
 		if err != nil {
 			return err
 		}

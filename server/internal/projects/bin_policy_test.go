@@ -29,7 +29,7 @@ func TestBinAuthorization(t *testing.T) {
 		{"incomplete blocks restore", binEntryFacts{state: binRetained, recoverUntil: now.Add(time.Hour), coverageGap: true}, owner, binRestore, errBinIncomplete},
 		{"legacy restores declared coverage", binEntryFacts{state: binRetained, recoverUntil: now.Add(time.Hour), coverageGap: true, legacyCoverage: true}, owner, binRestore, nil},
 		{"terminal entries are read only", binEntryFacts{state: binPurged}, owner, binPurge, errBinNotRetained},
-		{"device export needs complete recovery", binEntryFacts{state: binRetained, coverageGap: true}, owner, binDeviceExport, errBinIncomplete},
+		{"device export needs complete recovery", binEntryFacts{state: binRetained, recoverUntil: now.Add(time.Hour), coverageGap: true}, owner, binDeviceExport, errBinIncomplete},
 		{"device export works without server hosting or quota", retained, binActor{projectOwner: true}, binDeviceExport, nil},
 	}
 	for _, c := range cases {

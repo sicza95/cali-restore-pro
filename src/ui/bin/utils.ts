@@ -129,7 +129,7 @@ export function mergeHostedRows(
       counts: matching?.counts,
       name: matching?.name ?? display?.name ?? copy.unnamed[remote.entityKind],
       path: matching?.path ?? display?.path,
-      size: remote.manifestSchema ? remote.logicalBytes : undefined,
+      size: remote.manifestSchema || remote.legacy ? remote.logicalBytes : undefined,
       localPreview: matching?.localPreview,
       metadataMissing: !matching && !display,
       limitedRecovery: remote.coverageLegacy || remote.coverageMissing.length > 0,

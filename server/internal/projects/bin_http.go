@@ -51,6 +51,9 @@ func binFailure(w http.ResponseWriter, err error) {
 		if code == "forbidden" {
 			status = 403
 		}
+		if code == "bin_writes_disabled" {
+			status = http.StatusServiceUnavailable
+		}
 		httpjson.Respond(w, status, map[string]string{"error": code})
 		return
 	}
@@ -65,14 +68,15 @@ type binDetail struct {
 func (a fileAccess) binDetail(ctx context.Context, deletion string) (binDetail, error) {
 	var d binDetail
 	var display revisionCiphertext
-	err := a.tx.QueryRow(ctx, `SELECT deletion_id::text,project_id::text,entity_kind,entity_id::text,object_id::text,state,version,deleted_at,
- deleted_by::text,recover_until,manifest_schema,manifest_sha256,coverage_missing,coverage_legacy,source_revision,logical_bytes,chunk_count,
- display_salt,display_ciphertext,manifest_salt,manifest_ciphertext FROM bin_entries WHERE deletion_id=$1`, deletion).
+	err := a.tx.QueryRow(ctx, `SELECT e.deletion_id::text,e.project_id::text,e.entity_kind,e.entity_id::text,e.object_id::text,e.state,e.version,e.deleted_at,
+ e.deleted_by::text,`+binEffectiveDeadline+`,e.manifest_schema,e.manifest_sha256,e.coverage_missing,e.coverage_legacy,e.source_revision,e.logical_bytes,e.chunk_count,
+ e.display_salt,e.display_ciphertext,e.manifest_salt,e.manifest_ciphertext,d.forced_account_id IS NOT NULL
+ FROM bin_entries e`+binDeletionJoin+` WHERE e.deletion_id=$1`, deletion).
 		Scan(&d.DeletionID, &d.ProjectID, &d.EntityKind, &d.EntityID, &d.ObjectID, &d.State, &d.Version, &d.DeletedAt, &d.DeletedBy,
 			&d.RecoverUntil, &d.ManifestSchema, &d.ManifestSHA256, &d.CoverageMissing, &d.CoverageLegacy, &d.SourceRevision,
-			&d.LogicalBytes, &d.ChunkCount, &display.Salt, &display.Ciphertext, &d.Manifest.Salt, &d.Manifest.Ciphertext)
+			&d.LogicalBytes, &d.ChunkCount, &display.Salt, &display.Ciphertext, &d.Manifest.Salt, &d.Manifest.Ciphertext, &d.forcedDeletion)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return d, errFileMissing
+		return d, a.legacyBinPayload(ctx, deletion)
 	}
 	if err != nil {
 		return d, err
@@ -258,7 +262,8 @@ func validBinCommand(cmd binCommand) bool {
 	}
 	if t == nil || !httpjson.UUID(t.DeletionID) || !httpjson.UUID(t.EntityID) || !hexDigest.MatchString(t.ManifestSHA256) ||
 		t.ManifestSchema < 1 || t.SourceRevision < 0 || t.LogicalBytes < 0 || t.ChunkCount < 1 || t.ChunkCount > 64 || len(t.Assets) > 10000 ||
-		len(t.Display.Salt) != 32 || len(t.Manifest.Salt) != 32 || len(t.Display.Ciphertext) < 16 || len(t.Manifest.Ciphertext) < 16 {
+		len(t.Display.Salt) != 32 || len(t.Manifest.Salt) != 32 || len(t.Display.Ciphertext) < 16 || len(t.Manifest.Ciphertext) < 16 ||
+		!validExclusiveAssets(t) {
 		return false
 	}
 	for _, id := range t.Assets {

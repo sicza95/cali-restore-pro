@@ -2,6 +2,7 @@ package config
 
 import (
 	"errors"
+	"fmt"
 	"net"
 	"net/url"
 	"os"
@@ -14,6 +15,7 @@ type Config struct {
 	Mode, Address, Origin, StaticDir, ObjectDir, HeartbeatFile string
 	DatabaseURL                                                string
 	ShutdownTimeout                                            time.Duration
+	BinWrites, BinCollection                                   bool
 }
 
 var (
@@ -21,9 +23,13 @@ var (
 	ErrUnreadablePasswordFile   = errors.New("cannot read DB_PASSWORD_FILE")
 )
 
-func Load() (Config, error) { return load(os.Getenv, os.ReadFile) }
+func Load() (Config, error) { return load(os.LookupEnv, os.ReadFile) }
 
-func load(env func(string) string, read func(string) ([]byte, error)) (Config, error) {
+func load(lookup func(string) (string, bool), read func(string) ([]byte, error)) (Config, error) {
+	env := func(key string) string {
+		value, _ := lookup(key)
+		return value
+	}
 	get := func(key, fallback string) string {
 		if s := env(key); s != "" {
 			return s
@@ -31,6 +37,13 @@ func load(env func(string) string, read func(string) ([]byte, error)) (Config, e
 		return fallback
 	}
 	c := Config{Mode: get("APP_ENV", "development"), Address: get("HTTP_ADDR", ":8080"), Origin: get("APP_ORIGIN", "http://localhost:8080"), StaticDir: get("STATIC_DIR", "/app/web"), ObjectDir: get("OBJECT_DIR", "/data/objects"), HeartbeatFile: get("WORKER_HEARTBEAT_FILE", "/tmp/worker-heartbeat"), ShutdownTimeout: 10 * time.Second}
+	var err error
+	if c.BinWrites, err = binSwitch(lookup, "BIN_WRITES"); err != nil {
+		return c, err
+	}
+	if c.BinCollection, err = binSwitch(lookup, "BIN_PHYSICAL_CLEANUP"); err != nil {
+		return c, err
+	}
 	if c.Mode != "development" && c.Mode != "production" {
 		return c, errors.New("APP_ENV must be development or production")
 	}
@@ -81,4 +94,16 @@ func load(env func(string) string, read func(string) ([]byte, error)) (Config, e
 	db.RawQuery = q.Encode()
 	c.DatabaseURL = db.String()
 	return c, nil
+}
+
+func binSwitch(lookup func(string) (string, bool), key string) (bool, error) {
+	value, set := lookup(key)
+	switch {
+	case !set || value == "on":
+		return true, nil
+	case value == "off":
+		return false, nil
+	default:
+		return false, fmt.Errorf("%s must be on or off", key)
+	}
 }

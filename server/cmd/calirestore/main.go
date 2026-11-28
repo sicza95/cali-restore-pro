@@ -125,7 +125,7 @@ func run(ctx context.Context, args []string) error {
 	if err != nil {
 		return errors.New("identity initialization failed")
 	}
-	hosted := projects.New(pool, identities)
+	hosted := projects.NewWithBin(pool, identities, projects.BinOptions{Writes: c.BinWrites, Collection: c.BinCollection})
 	objectRoot := filepath.Join(c.ObjectDir, "encrypted-v1")
 	if err := os.MkdirAll(objectRoot, 0700); err != nil {
 		return errors.New("cannot initialize encrypted object storage")
