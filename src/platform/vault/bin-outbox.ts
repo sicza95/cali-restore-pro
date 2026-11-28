@@ -25,9 +25,10 @@ export type BinOutboxRow = {
   projectId: string;
   intent: Extract<BinLifecycleIntent, 'trash' | 'restore'>;
   stage: BinPendingStage;
-  /** Set on dispatch and kept unchanged so a lost response is replayed byte for byte. */
+  /** Kept unchanged for receipt lookup and a safe retry if the server did not commit. */
   command?: HostedCommand;
   chunks?: HostedChunk[];
+  assets?: string[];
   /** Sync checkpoint the head was sealed against, and the local revision it carries. */
   checkpoint?: SyncCheckpoint;
   localRevision?: number;

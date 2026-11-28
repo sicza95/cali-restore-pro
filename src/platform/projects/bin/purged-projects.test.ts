@@ -38,7 +38,7 @@ it('forgets a copy another device purged, with its cached Bin entries and sync s
   expect(fake.lookups.at(-1)).toEqual([project.id]);
 });
 
-it('asks only about hosted copies and keeps a purged copy with unsent writes', async () => {
+it('asks only about hosted copies and keeps a purged copy with staged writes', async () => {
   const project = await hosted();
   const own = await localProjects(fake.vault).save(
     newProject('Sketch', null, null, 'EUR', undefined, account),
@@ -53,4 +53,14 @@ it('asks only about hosted copies and keeps a purged copy with unsent writes', a
   expect(result.forgotten.size).toBe(0);
   expect([...result.kept]).toEqual([project.id]);
   expect((await projects()).sort()).toEqual([project.id, own.id].sort());
+});
+
+it('keeps pending Bin recovery data when another device purged the whole project', async () => {
+  const project = await hosted();
+  const { entry } = await trashNorth(project);
+  fake.purged.add(project.id);
+  expect([...(await reconcilePurgedProjects(fake.vault)).kept]).toEqual([project.id]);
+  expect(await projects()).toEqual([project.id]);
+  expect(await entries()).toEqual([expect.objectContaining({ deletionId: entry.deletionId })]);
+  expect((await fake.vault.bin().payload(entry.deletionId)).chunks.length).toBeGreaterThan(0);
 });

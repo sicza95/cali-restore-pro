@@ -47,15 +47,10 @@ export async function reconcilePurgedProjects(
   if (!ids.length) return { forgotten, kept };
   const purged = await readPurgedProjects(ids, signal);
   if (!purged.size) return { forgotten, kept };
-  const unsent = new Set((await vault.revisions().drafts()).map(({ project }) => project));
   for (const id of purged) {
     signal?.throwIfAborted();
-    if (unsent.has(id)) {
-      kept.add(id);
-      continue;
-    }
-    await vault.bin().forgetHostedProject(id);
-    forgotten.add(id);
+    if (await vault.bin().forgetCleanHostedProject(id)) forgotten.add(id);
+    else kept.add(id);
   }
   return { forgotten, kept };
 }

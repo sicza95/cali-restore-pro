@@ -33,6 +33,8 @@ export const itemActionCopy = defineCopy({
     modifiedBy: 'Modified by',
     hostingConfirm:
       'Remove server hosting? This removes the hosted copy and project access for collaborators. The local project is retained.',
+    hostingIncomplete: 'Hosting stays on. This device could not verify a complete recovery copy.',
+    hostingOutdated: 'Hosting stays on. Sync this project and resolve pending Bin changes first.',
     projectScope: 'Sharing and downloads apply to the entire project.',
     paused: 'Sync paused. The hosted copy is retained.',
     copyName: (name: string) => `${name.slice(0, 113)} (copy)`,
@@ -69,6 +71,10 @@ export const itemActionCopy = defineCopy({
     modifiedBy: 'Módosította',
     hostingConfirm:
       'Eltávolítod a szerveres tárolást? A szerveren tárolt másolat és a közreműködők hozzáférése megszűnik. A helyi projekt megmarad.',
+    hostingIncomplete:
+      'A szerveres tárolás megmarad. Ezen az eszközön nem sikerült ellenőrizni a teljes helyreállítási másolatot.',
+    hostingOutdated:
+      'A szerveres tárolás megmarad. Előbb szinkronizáld a projektet, és rendezd a függőben lévő lomtármódosításokat.',
     projectScope: 'A megosztás és a letöltés a teljes projektre vonatkozik.',
     paused: 'A szinkronizálás szünetel. A szerveren tárolt másolat megmarad.',
     copyName: (name: string) => `${name.slice(0, 110)} (másolat)`,

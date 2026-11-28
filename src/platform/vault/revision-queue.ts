@@ -10,7 +10,6 @@ import type {
   RevisionState,
   RevisionWrite,
 } from '../projects/revisions';
-
 import { assertID } from './file-format';
 import type { ProjectRow } from './project-store';
 import { retryRunner } from './revision-runner';
@@ -70,15 +69,23 @@ export function revisionQueue(
           if (next) store.put(next, key);
           else store.delete(key);
           if (ack?.head && current?.editor) {
-            sync.put(
-              {
-                project,
-                epoch: ack.epoch,
-                revision: ack.head.revision,
-                localRevision: current.editor.localRevision,
-              } satisfies SyncCheckpoint,
-              key,
-            );
+            const head = ack.head;
+            const localRevision = current.editor.localRevision;
+            const checkpoint = sync.get(key);
+            checkpoint.onsuccess = () => {
+              sync.put(
+                {
+                  project,
+                  epoch: ack.epoch,
+                  revision: head.revision,
+                  localRevision,
+                  paused: (checkpoint.result as SyncCheckpoint | undefined)?.paused,
+                } satisfies SyncCheckpoint,
+                key,
+              );
+              result(true);
+            };
+            return;
           }
           result(true);
         };
@@ -157,10 +164,11 @@ export function revisionQueue(
   }
 
   let running: Promise<boolean> | undefined;
-  async function drain(csrf: string) {
+  async function drain(csrf: string, manualProject?: string) {
     let retry = false;
     for (const draft of await rows()) {
-      if (draft.blocked || (await isPaused(draft.project))) continue;
+      if (manualProject && draft.project !== manualProject) continue;
+      if (draft.blocked || (!manualProject && (await isPaused(draft.project)))) continue;
       try {
         const ack = await remote.write(draft.project, draft.write, csrf);
         await replace(draft.project, draft.id, undefined, false, ack);
@@ -169,7 +177,6 @@ export function revisionQueue(
         const blocked = revisionBlockFor(error);
         if (blocked) await replace(draft.project, draft.id, { ...draft, blocked });
         else retry = true;
-        continue;
       }
     }
     return retry;
@@ -386,5 +393,7 @@ export function revisionQueue(
     },
     discard: (project: string, reviewed: string) => replace(project, reviewed, undefined, true),
     retry,
+    retryProject: (project: string, csrf: string) =>
+      Promise.resolve(running).then(() => drain(csrf, project)),
   };
 }

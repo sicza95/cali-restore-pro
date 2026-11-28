@@ -1,5 +1,8 @@
 import type { BinEntry } from '../projects/bin/types';
 import type { LocalFile } from './file-store';
+import type { ProjectRow } from './project-store';
+import type { SyncCheckpoint } from './revision-queue';
+import { getThen } from './bin-transaction';
 import {
   accountRange,
   binEntryTable,
@@ -83,6 +86,31 @@ export function binRemoval(account: string, key: Key) {
     removeProjectEntries(tx, id, () => removeProjectRows(tx, id, done));
   }
 
+  /** Checks for unpublished work in the same transaction that removes a clean copy. */
+  function forgetCleanHostedProject(
+    tx: IDBTransaction,
+    id: string,
+    done: (removed: boolean) => void,
+  ) {
+    const project = key(id);
+    const outbox = tx.objectStore(binOutboxTable).getKey(IDBKeyRange.bound(project, key(id, [])));
+    outbox.onsuccess = () => {
+      if (outbox.result !== undefined) return done(false);
+      getThen(tx.objectStore(revisionQueueTable), project, (draft) => {
+        if (draft) return done(false);
+        getThen(tx.objectStore(revisionSyncTable), project, (checkpoint) => {
+          const base = checkpoint as SyncCheckpoint | undefined;
+          if (!base) return done(false);
+          getThen(tx.objectStore(projectTable), project, (document) => {
+            if ((document as ProjectRow | undefined)?.revision !== base.localRevision)
+              return done(false);
+            forgetHostedProject(tx, id, () => done(true));
+          });
+        });
+      });
+    };
+  }
+
   /** Deletes collectable files, skipping any that another Bin entry still pins. */
   function removeFiles(tx: IDBTransaction, ids: readonly string[], done: () => void) {
     const [next, ...rest] = ids;
@@ -97,5 +125,5 @@ export function binRemoval(account: string, key: Key) {
     };
   }
 
-  return { removeProjectRows, forgetHostedProject, removeFiles };
+  return { removeProjectRows, forgetCleanHostedProject, removeFiles };
 }

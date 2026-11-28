@@ -43,6 +43,9 @@ var hexDigest = regexp.MustCompile(`^[0-9a-f]{64}$`)
 
 // binFailure maps typed Bin failures to precise responses instead of a generic retry message.
 func binFailure(w http.ResponseWriter, err error) {
+	if errors.Is(err, errFileQuota) {
+		err = errBinQuotaExceeded
+	}
 	if code := binFailureCode(err); code != "" {
 		status := 409
 		if code == "forbidden" {
@@ -181,7 +184,33 @@ func (h *HTTP) binRoutes(route func(string, bool, http.HandlerFunc)) {
 		}
 		w.WriteHeader(http.StatusNoContent)
 	})
-	route("POST /api/v1/hosted-projects/{project}/bin/operations", true, func(w http.ResponseWriter, r *http.Request) {
+	const operations = "/api/v1/hosted-projects/{project}/bin/operations"
+	route("GET "+operations+"/{operation}", true, func(w http.ResponseWriter, r *http.Request) {
+		project, operation := r.PathValue("project"), r.PathValue("operation")
+		digest := r.URL.Query().Get("digest")
+		if !httpjson.UUID(project) || !httpjson.UUID(operation) || !hexDigest.MatchString(digest) {
+			binFailure(w, errBinIncomplete)
+			return
+		}
+		var outcome *binOutcome
+		err := h.service.withFiles(r.Context(), h.raw(r), func(a fileAccess) error {
+			if _, err := a.binManager(r.Context(), project); err != nil {
+				return err
+			}
+			var err error
+			outcome, err = a.binReceipt(r.Context(), project, operation, digest)
+			return err
+		})
+		if err != nil {
+			binFailure(w, err)
+		} else if outcome == nil {
+			w.Header().Set("Cache-Control", "no-store")
+			w.WriteHeader(http.StatusNoContent)
+		} else {
+			httpjson.Respond(w, http.StatusOK, outcome)
+		}
+	})
+	route("POST "+operations, true, func(w http.ResponseWriter, r *http.Request) {
 		project := r.PathValue("project")
 		var cmd binCommand
 		if !httpjson.UUID(project) {

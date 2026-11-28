@@ -1,6 +1,8 @@
 import { expect, test, type Page } from '@playwright/test';
 import type { BinCatalog } from '../src/platform/api';
-import { aead } from '../src/platform/vault/aead';
+import { openRevision } from '../src/platform/projects/revisions';
+import { aead, plaintextCode } from '../src/platform/vault/aead';
+import { importCode } from '../src/platform/vault/crypto';
 import { chooseLanguage } from './app-navigation';
 import { enableHostingAndSync } from './invitation-hosting';
 import {
@@ -9,7 +11,9 @@ import {
   browserReady,
   createHierarchyViaBrowser,
   followTrail,
+  inspect,
   openProjectSettings,
+  overrideRestoration,
   runItemAction,
 } from './project-browser';
 
@@ -20,7 +24,7 @@ async function toggleSync(page: Page, project: string) {
   await runItemAction(page, 'sync');
 }
 
-test('a deletion made while sync is off waits on the device, survives a restart and is sent once sync is back', async ({
+test('a paused deletion survives restart and can sync once with other saved changes', async ({
   browser,
   baseURL,
 }, info) => {
@@ -60,6 +64,8 @@ test('a deletion made while sync is off waits on the device, survives a restart 
     await expect(
       browserItem(original, 'Paused chapel').locator('[data-status="paused"]'),
     ).toHaveCount(1);
+    await inspect(original, 'Paused chapel');
+    await overrideRestoration(original, 'currency', 'CHF');
     await original.goto(created.projectPath);
     await browserReady(original);
     await browserItem(original, 'Sacristy').click();
@@ -73,7 +79,7 @@ test('a deletion made while sync is off waits on the device, survives a restart 
     await original.goto(binPath);
     await expect(held(original)).toHaveAttribute('data-bin-sync', 'paused');
     await expect(held(original)).toHaveText(
-      'Not on the server yet: syncing is off for this project. Turn it on to send it.',
+      'Not on the server yet: syncing is off for this project.',
     );
     await original.screenshot({ path: info.outputPath('bin-paused-landscape.png') });
     expect(await catalog()).toEqual([]);
@@ -87,9 +93,16 @@ test('a deletion made while sync is off waits on the device, survives a restart 
     await original.setViewportSize({ width: 834, height: 1194 });
     await original.goto(binPath);
     await expect(held(original)).toHaveText(
-      'Még nincs a szerveren: a projekt szinkronizálása ki van kapcsolva. Kapcsold be a küldéshez.',
+      'Még nincs a szerveren: a projekt szinkronizálása ki van kapcsolva.',
+    );
+    const syncEntry = (page: Page) =>
+      browserControl(page.locator('.bin-row').filter({ hasText: 'Sacristy' }), 'bin.sync-once');
+    await syncEntry(original).click();
+    await expect(original.getByRole('dialog')).toContainText(
+      'A projekt többi mentett módosítását is elküldjük. Az automatikus szinkronizálás kikapcsolva marad.',
     );
     await original.screenshot({ path: info.outputPath('bin-paused-portrait.png') });
+    await original.keyboard.press('Escape');
     await chooseLanguage(original, 'en');
     await original.setViewportSize({ width: 1194, height: 834 });
     expect(await catalog()).toEqual([]);
@@ -99,18 +112,43 @@ test('a deletion made while sync is off waits on the device, survives a restart 
     await device.goto(binPath);
     await expect(device.locator('.bin-empty')).toBeVisible();
 
-    // Turning sync back on sends the queued deletion with its recovery copy.
-    await toggleSync(original, 'Paused chapel');
-    await expect(
-      browserItem(original, 'Paused chapel').locator('[data-status="paused"]'),
-    ).toHaveCount(0);
-    await original.goto(binPath);
+    await syncEntry(original).click();
+    const disclosure = original.getByRole('dialog');
+    await expect(disclosure).toContainText(
+      'This also sends other saved changes to this project. Automatic sync stays off.',
+    );
+    await original.screenshot({ path: info.outputPath('bin-sync-once-landscape.png') });
+    expect(await catalog()).toEqual([]);
+    await browserControl(disclosure, 'bin.sync-once.confirm').click();
+    await expect(disclosure).toHaveCount(0);
     await expect.poll(async () => (await catalog()).length, { timeout: 30_000 }).toBe(1);
     expect((await catalog())[0]).toMatchObject({ entityId: created.object, entityKind: 'object' });
     await original.reload();
     await expect(held(original)).toHaveAttribute('data-bin-sync', 'hosted');
     await device.reload();
     await expect(device.locator('.bin-row').filter({ hasText: 'Sacristy' })).toBeVisible();
+    const { account } = await (await receiver.request.get('/api/v1/auth/me')).json();
+    const remote = await receiver.request.get(
+      `/api/v1/hosted-projects/${created.project}/revision`,
+      {
+        headers: { 'X-Sync-Account': account.id },
+      },
+    );
+    expect(remote.ok()).toBe(true);
+    const { epoch, head } = await remote.json();
+    const snapshot = await openRevision(created.project, head, {
+      epoch,
+      key: await importCode(plaintextCode),
+    });
+    expect(JSON.parse(snapshot)).toMatchObject({
+      overrides: { restoration: { currency: 'CHF' } },
+      objects: [],
+    });
+    await original.goto('/projects');
+    await browserReady(original);
+    await expect(
+      browserItem(original, 'Paused chapel').locator('[data-status="paused"]'),
+    ).toHaveCount(1);
   } finally {
     await Promise.all([source.close(), receiver.close()]);
   }

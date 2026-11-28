@@ -94,6 +94,15 @@ export function hostedRemote(signal: AbortSignal) {
     return response;
   }
   return {
+    async lookup(project: string, command: Pick<HostedCommand, 'operationId' | 'digest'>) {
+      assertID(project);
+      assertID(command.operationId);
+      const query = new URLSearchParams({ digest: command.digest });
+      const response = await send(
+        `/api/v1/hosted-projects/${project}/bin/operations/${command.operationId}?${query}`,
+      );
+      return response.status === 204 ? undefined : ((await response.json()) as HostedOutcome);
+    },
     async detail(deletion: string) {
       assertID(deletion);
       return (await (await send(`/api/v1/bin/${deletion}`)).json()) as BinDetail;
@@ -174,5 +183,6 @@ export async function finishHostedEntries(
   const hash = await commandDigest({ ...command, operationId: project });
   const operationId = `${hash.slice(0, 8)}-${hash.slice(8, 12)}-8${hash.slice(13, 16)}-8${hash.slice(17, 20)}-${hash.slice(20, 32)}`;
   const payload = { ...command, operationId };
-  return remote.execute(project, { ...payload, digest: await commandDigest(payload) }, csrf);
+  const sealed = { ...payload, digest: await commandDigest(payload) };
+  return (await remote.lookup(project, sealed)) ?? remote.execute(project, sealed, csrf);
 }

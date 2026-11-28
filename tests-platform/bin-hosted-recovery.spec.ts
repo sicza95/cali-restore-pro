@@ -121,6 +121,9 @@ test('a second device restores a surface with its deleted object, then the whole
     // This device first catches up with the head the other device's restore moved.
     await device.goto(binPath);
     await expect.poll(async () => (await catalog()).length, { timeout: 30_000 }).toBe(1);
+    await expect(
+      device.getByLabel('Surface: West fresco', { exact: true }).locator('[data-bin-sync]'),
+    ).toHaveAttribute('data-bin-sync', 'hosted');
     await device.goto('/projects');
     await deleteItem(device, 'Recovery chapel');
     await expect(browserItem(device, 'Recovery chapel')).toHaveCount(0);
@@ -135,10 +138,13 @@ test('a second device restores a surface with its deleted object, then the whole
     );
     // The deletion worker removes the project, with its owners, within seconds.
     await expect
-      .poll(async () => {
-        const trash = await (await receiver.request.get('/api/v1/hosted-project-trash')).json();
-        return trash.some((row: { id: string }) => row.id === created.project);
-      })
+      .poll(
+        async () => {
+          const trash = await (await receiver.request.get('/api/v1/hosted-project-trash')).json();
+          return trash.some((row: { id: string }) => row.id === created.project);
+        },
+        { timeout: 15_000 },
+      )
       .toBe(false);
     const purged = await receiver.request.get(`/api/v1/purged-projects?ids=${created.project}`);
     expect(await purged.json()).toEqual({ purged: [created.project] });

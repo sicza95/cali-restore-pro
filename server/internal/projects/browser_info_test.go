@@ -71,3 +71,40 @@ func TestRehostingRetainsFilesThatWereQueuedForCleanup(t *testing.T) {
 		t.Fatalf("rehosted file was removed: %v", err)
 	}
 }
+
+func TestHostingRemovalChecksHeadAndRetainedRecovery(t *testing.T) {
+	f := newVisibilityFixture(t)
+	path := "/api/v1/hosted-projects/" + visibilityProject
+	f.exec(`INSERT INTO project_revision_heads(project_id,revision,epoch,salt,ciphertext)
+ SELECT id,2,sync_epoch,decode(repeat('01',32),'hex'),decode(repeat('02',32),'hex')
+ FROM hosted_projects WHERE id=$1`, visibilityProject)
+	var epoch string
+	if err := f.admin.QueryRow(context.Background(), `SELECT sync_epoch FROM hosted_projects WHERE id=$1`, visibilityProject).Scan(&epoch); err != nil {
+		t.Fatal(err)
+	}
+	body := func(revision int) map[string]any {
+		return map[string]any{"confirm": true, "expectedHead": map[string]any{"epoch": epoch, "revision": revision}}
+	}
+	for _, input := range []any{map[string]bool{"confirm": true}, body(1)} {
+		var denial map[string]string
+		f.serve(f.request("DELETE", path+"/hosting", f.owner, input), 409, &denial)
+		if denial["error"] != "stale_revision" {
+			t.Fatalf("stale head denial: %v", denial)
+		}
+	}
+	f.exec(`INSERT INTO bin_entries (deletion_id,project_id,entity_kind,entity_id,deleted_at,
+ recover_until,manifest_schema,manifest_sha256,source_revision,operation_id,logical_bytes,chunk_count,
+ display_salt,display_ciphertext,manifest_salt,manifest_ciphertext)
+ VALUES(gen_random_uuid(),$1,'object',gen_random_uuid(),clock_timestamp(),
+ clock_timestamp()+interval '1 hour',1,repeat('a',64),2,gen_random_uuid(),0,1,
+ decode(repeat('01',32),'hex'),decode(repeat('01',32),'hex'),
+ decode(repeat('01',32),'hex'),decode(repeat('01',32),'hex'))`, visibilityProject)
+	var denial map[string]string
+	f.serve(f.request("DELETE", path+"/hosting", f.owner, body(2)), 409, &denial)
+	if denial["error"] != "incomplete_recovery" {
+		t.Fatalf("retained recovery denial: %v", denial)
+	}
+	f.serve(f.request("GET", path+"/visibility", f.owner, nil), 200, nil)
+	f.exec(`DELETE FROM bin_entries WHERE project_id=$1`, visibilityProject)
+	f.serve(f.request("DELETE", path+"/hosting", f.owner, body(2)), 204, nil)
+}

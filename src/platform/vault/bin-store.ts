@@ -44,7 +44,7 @@ const unbase64 = (text: string) => Uint8Array.from(atob(text), (c) => c.charCode
 export function binDocuments(root: CryptoKey, account: string, stamp: string, signal: AbortSignal) {
   const key = (...parts: (string | number | never[])[]) => [account, ...parts];
   const transact = binTransaction(account, stamp, signal);
-  const { removeProjectRows, removeFiles, forgetHostedProject } = binRemoval(account, key);
+  const { removeProjectRows, removeFiles, forgetCleanHostedProject } = binRemoval(account, key);
 
   function putRecovery(tx: IDBTransaction, sealed: SealedBin) {
     const id = sealed.row.entry.deletionId;
@@ -237,11 +237,11 @@ export function binDocuments(root: CryptoKey, account: string, stamp: string, si
       return header?.ready ? header.sourceBytes + header.manifestBytes : undefined;
     },
 
-    /** Removes this device's copy of a hosted project the server permanently deleted. */
-    forgetHostedProject(id: string) {
+    /** Removes a server-purged copy only when the device holds no pending project writes. */
+    forgetCleanHostedProject(id: string) {
       assertID(id);
-      return transact<void>('readwrite', (tx, finish) =>
-        forgetHostedProject(tx, id, () => finish(undefined)),
+      return transact<boolean>('readwrite', (tx, finish) =>
+        forgetCleanHostedProject(tx, id, finish),
       );
     },
 

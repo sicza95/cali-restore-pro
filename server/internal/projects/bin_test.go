@@ -92,8 +92,12 @@ func TestPostgresBinLifecycle(t *testing.T) {
 		return
 	}
 	trash := func(op, deletion, kind string, h *revisionWrite, objectID *string) binCommand {
+		entity := "c0000000" + deletion[8:]
+		if kind == "project" {
+			entity = project
+		}
 		return binCommand{OperationID: op, Digest: digest([]byte(op)), WriterProtocol: binWriterProtocol, Intent: "trash", Head: h,
-			Trash: &binTrash{DeletionID: deletion, EntityKind: kind, EntityID: uuid(90), ObjectID: objectID, ManifestSchema: 1,
+			Trash: &binTrash{DeletionID: deletion, EntityKind: kind, EntityID: entity, ObjectID: objectID, ManifestSchema: 1,
 				ManifestSHA256: digest([]byte(deletion)), SourceRevision: 0, LogicalBytes: 256, ChunkCount: 1,
 				Assets: []string{uuid(80)}, Display: sealed(), Manifest: sealed()}}
 	}
@@ -129,6 +133,12 @@ func TestPostgresBinLifecycle(t *testing.T) {
 	}
 	is(stage(memberSession, d1), errBinForbidden, "member stages")
 	cmd := trash(uuid(101), d1, "surface", head(0), &object)
+	// A host can lose quota or server access after staging, before the atomic command.
+	exec(`UPDATE accounts SET quota_mib=0 WHERE id=$1`, host)
+	is(oneErr(run(hostSession, cmd)), errBinQuotaExceeded, "zero quota after staging")
+	exec(`UPDATE accounts SET quota_mib=10,server_features=false WHERE id=$1`, host)
+	is(oneErr(run(hostSession, cmd)), errBinHostingUnavailable, "disabled features after staging")
+	exec(`UPDATE accounts SET server_features=true WHERE id=$1`, host)
 	first, err := run(hostSession, cmd)
 	if err != nil || first.Versions[d1] != 1 || first.Head == nil || first.Head.Revision != 1 {
 		t.Fatalf("trash: %+v %v", first, err)
@@ -271,6 +281,9 @@ func TestPostgresBinLifecycle(t *testing.T) {
  FROM bin_entries WHERE deletion_id=$1`, d8, uuid(9)).Scan(&state, &reason, &leftovers); err != nil || state != "purged" || reason != "expired" || leftovers != 0 {
 		t.Fatalf("worker expiry %s %s %d: %v", state, reason, leftovers, err)
 	}
+	recreate := trash(uuid(118), uuid(9), "object", head(revision), nil)
+	recreate.Trash.EntityID = trash(uuid(116), d8, "object", nil, nil).Trash.EntityID
+	is(oneErr(run(hostSession, recreate)), errBinNotRetained, "new command for a purged identity")
 	d6, d7 := uuid(6), uuid(7)
 	for _, d := range []string{d6, d7} {
 		if err := stage(hostSession, d); err != nil {

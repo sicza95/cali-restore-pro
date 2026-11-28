@@ -60,7 +60,11 @@ it('permanently deletes an accepted entry on the server and then locally', async
   expect(await entries()).toHaveLength(1);
   await bin().purge(target);
   expect(fake.commands[1]).toMatchObject({ intent: 'purge', head: null });
-  expect(fake.commands[2]).toEqual(fake.commands[1]);
+  expect(fake.commands).toHaveLength(2);
+  expect(fake.receiptLookups).toEqual([
+    fake.commands[1]!.operationId,
+    fake.commands[1]!.operationId,
+  ]);
   expect(await entries()).toEqual([]);
 });
 
@@ -72,7 +76,8 @@ it('finishes a restore whose response was lost from the stored receipt', async (
   await expect(bin().restore(entry.deletionId)).rejects.toThrow();
   expect((await entries())[0]!.pending).toMatchObject({ intent: 'restore', stage: 'dispatched' });
   expect(await bin().dispatch('csrf')).toBe(false);
-  expect(fake.commands[2]).toEqual(fake.commands[1]);
+  expect(fake.commands).toHaveLength(2);
+  expect(fake.receiptLookups).toEqual([fake.commands[1]!.operationId]);
   expect(fake.head).toBe(3);
   expect((await local()).objects[0]!.surfaces.map(({ id }) => id)).toContain(surface.id);
   expect(await checkpoint()).toMatchObject({ revision: 3, localRevision: synced + 1 });

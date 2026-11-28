@@ -28,6 +28,7 @@ export const fake = {
   head: 0,
   fails: [] as Fail[],
   commands: [] as HostedCommand[],
+  receiptLookups: [] as string[],
   revisions: [] as RevisionWrite[],
   staged: [] as string[],
   savedHead: undefined as unknown as RevisionHead,
@@ -54,6 +55,16 @@ async function server(input: string | URL | Request, init?: RequestInit) {
     const ids = path.split('=')[1]!.split(',');
     fake.lookups.push(ids);
     return Response.json({ purged: ids.filter((id) => fake.purged.has(id)) });
+  }
+  if (path.includes('/bin/operations/')) {
+    const url = new URL(path, 'http://localhost');
+    const id = url.pathname.split('/').at(-1)!;
+    fake.receiptLookups.push(id);
+    const saved = fake.receipts.get(id);
+    if (!saved) return new Response(null, { status: 204 });
+    if (saved.digest !== url.searchParams.get('digest'))
+      return Response.json({ error: 'digest_mismatch' }, { status: 409 });
+    return Response.json(saved.outcome);
   }
   if (path.endsWith('/revision')) {
     if (init?.method === 'GET') return Response.json({ epoch, head: fake.savedHead });
@@ -160,6 +171,7 @@ export function useHostedFixture() {
       head: 0,
       fails: [],
       commands: [],
+      receiptLookups: [],
       revisions: [],
       staged: [],
       lookups: [],

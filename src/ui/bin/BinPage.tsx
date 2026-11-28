@@ -18,6 +18,7 @@ import { Field } from '../controls/field/Field';
 import { organisationCopy } from '../organisations/organisation-copy';
 import { useOrganisations } from '../organisations/organisation-state';
 import { organisationLabel } from '../organisations/OrganisationSwitcher';
+import { DialogShell } from '../projects/browser/dialogs/DialogShell';
 import { binCopy } from './bin-copy';
 import { BinInfoDialog, BinPurgeDialog } from './BinDialogs';
 import { BinList } from './BinList';
@@ -87,6 +88,7 @@ export function BinPage(props: { vault: LocalVault; account: string; organisatio
   const [busy, setBusy] = createSignal<string | null>(null);
   const [info, setInfo] = createSignal<BinRow>();
   const [purging, setPurging] = createSignal<BinRow>();
+  const [syncing, setSyncing] = createSignal<BinRow>();
   const [error, setError] = createSignal<string>();
   const [announcement, setAnnouncement] = createSignal('');
   const organisation = () => orgs.list().find(({ id }) => id === props.organisation);
@@ -182,6 +184,20 @@ export function BinPage(props: { vault: LocalVault; account: string; organisatio
     }
   }
 
+  async function syncOnce(row: BinRow) {
+    setBusy(row.entry.deletionId);
+    setError(undefined);
+    try {
+      await bin.syncOnce(row.entry.entity.projectId);
+      setSyncing(undefined);
+    } catch (failure) {
+      setError(failureText(copy(), failure));
+    } finally {
+      await refetch();
+      setBusy(null);
+    }
+  }
+
   return (
     <div class="bin-page">
       <header class="bin-header">
@@ -207,7 +223,7 @@ export function BinPage(props: { vault: LocalVault; account: string; organisatio
           </div>
         </div>
       </div>
-      <Show when={error() && !purging()}>
+      <Show when={error() && !purging() && !syncing()}>
         <p role="alert" class="browser-diagnostics">
           {error()}
         </p>
@@ -248,6 +264,10 @@ export function BinPage(props: { vault: LocalVault; account: string; organisatio
               setPurging(row);
             }}
             onInfo={setInfo}
+            onSyncOnce={(row) => {
+              setError(undefined);
+              setSyncing(row);
+            }}
           />
         </Match>
       </Switch>
@@ -270,6 +290,35 @@ export function BinPage(props: { vault: LocalVault; account: string; organisatio
             onConfirm={() => void purge(row)}
             onClose={() => setPurging(undefined)}
           />
+        )}
+      </Show>
+      <Show when={syncing()} keyed>
+        {(row) => (
+          <DialogShell
+            title={copy().syncOnce}
+            closeLabel={copy().close}
+            onClose={() => {
+              if (busy()) return;
+              setError(undefined);
+              setSyncing(undefined);
+            }}
+          >
+            <p>{copy().syncOnceHelp}</p>
+            <Show when={error()}>
+              <p role="alert">{error()}</p>
+            </Show>
+            <div class="cr-dialog-actions">
+              <button
+                type="button"
+                class="cr-button"
+                data-control-id="bin.sync-once.confirm"
+                disabled={busy() !== null}
+                onClick={() => void syncOnce(row)}
+              >
+                {busy() ? copy().working : copy().syncOnce}
+              </button>
+            </div>
+          </DialogShell>
         )}
       </Show>
     </div>

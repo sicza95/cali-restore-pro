@@ -194,6 +194,7 @@ test('the hosted Bin loads every catalog page and reports an incomplete refresh'
   child.display = { salt, ciphertext };
   let unavailable = false;
   let purged = false;
+  await page.route('**/bin/operations/*?digest=*', (route) => route.fulfill({ status: 204 }));
   await page.route(`**/api/v1/hosted-projects/${projectId}/bin/operations`, (route) => {
     expect(route.request().headers()['x-csrf-token']).toBe('synthetic-csrf');
     expect(route.request().postDataJSON()).toMatchObject({

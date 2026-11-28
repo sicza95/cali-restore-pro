@@ -5085,6 +5085,10 @@ export type GetProjectStorageResponse =
 export type RemoveProjectHostingData = {
   body: {
     confirm: true;
+    expectedHead?: {
+      epoch: string;
+      revision: number;
+    };
   };
   headers: {
     Origin: string;
@@ -5114,6 +5118,10 @@ export type RemoveProjectHostingErrors = {
    * Project missing, deleted, or not owned by this account
    */
   404: ProjectBrowserError;
+  /**
+   * Client head is stale or retained Bin recovery data would be removed
+   */
+  409: ProjectBrowserError;
   /**
    * Service unavailable
    */
@@ -5540,3 +5548,58 @@ export type ListPurgedProjectsResponses = {
 
 export type ListPurgedProjectsResponse =
   ListPurgedProjectsResponses[keyof ListPurgedProjectsResponses];
+
+export type LookupBinOperationData = {
+  body?: never;
+  path: {
+    project: string;
+    operation: string;
+  };
+  query: {
+    digest: string;
+  };
+  url: '/api/v1/hosted-projects/{project}/bin/operations/{operation}';
+};
+
+export type LookupBinOperationErrors = {
+  /**
+   * Typed Bin failure or request rejected
+   */
+  401: {
+    error: string;
+  };
+  /**
+   * Typed Bin failure or request rejected
+   */
+  403: {
+    error: string;
+  };
+  /**
+   * Typed Bin failure or request rejected
+   */
+  404: {
+    error: string;
+  };
+  /**
+   * Typed Bin failure or request rejected
+   */
+  409: {
+    error: string;
+  };
+};
+
+export type LookupBinOperationError = LookupBinOperationErrors[keyof LookupBinOperationErrors];
+
+export type LookupBinOperationResponses = {
+  /**
+   * Stored committed outcome
+   */
+  200: BinOutcome;
+  /**
+   * No committed operation
+   */
+  204: void;
+};
+
+export type LookupBinOperationResponse =
+  LookupBinOperationResponses[keyof LookupBinOperationResponses];

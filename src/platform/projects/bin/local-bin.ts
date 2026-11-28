@@ -226,6 +226,7 @@ export function localBin(
     },
     /** Sends queued hosted commands; true when something should be retried later. */
     dispatch: (csrfToken: string) => hosted().dispatch(csrfToken),
+    syncOnce: (project: string) => hosted().syncOnce(project, token()),
     /** A whole hosted project purge also removes the device copy the Bin kept hidden. */
     async purgeRemote(
       project: string,
@@ -233,7 +234,7 @@ export function localBin(
       whole = false,
     ) {
       const outcome = await hosted().purgeRemote(project, entry, token());
-      if (whole) await store().forgetHostedProject(project);
+      if (whole) await store().forgetCleanHostedProject(project);
       return outcome;
     },
     restoreProject: (project: string, entry: { deletionId: string; version: number }) =>

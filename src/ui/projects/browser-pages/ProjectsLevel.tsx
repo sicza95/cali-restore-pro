@@ -222,8 +222,8 @@ export function ProjectsLevel(props: { ws: Workspace }) {
       );
     } catch (error) {
       if (!isBinError(error)) throw new ShownError(c().trashFailed);
-      // Already deleted elsewhere or earlier: the old endpoint reports the existing deadline.
-      if (['pending_sync', 'incomplete_recovery', 'not_retained'].includes(error.code)) return;
+      // Keep the hosted source live when this device cannot capture its complete recovery copy.
+      if (error.code === 'not_retained') return;
       throw new ShownError(failureText(binCopy[ws.language], error));
     }
   }

@@ -69,7 +69,14 @@ test('a second device restores hosted work and reconciles a lost receipt after r
 
     const device = await receiver.newPage();
     let committed = 0;
+    let posts = 0;
+    let operationId: string;
+    let receiptDigest: string;
     await device.route('**/api/v1/hosted-projects/*/bin/operations', async (route) => {
+      posts++;
+      const command = route.request().postDataJSON();
+      operationId = command.operationId;
+      receiptDigest = command.digest;
       const response = await route.fetch();
       expect(response.ok()).toBe(true);
       expect(await response.json()).toMatchObject({ versions: { [entry.deletionId]: 2 } });
@@ -81,11 +88,19 @@ test('a second device restores hosted work and reconciles a lost receipt after r
       device.locator('.bin-row').filter({ hasText: 'Choir loft' }),
       'bin.restore',
     ).click();
-    await expect.poll(() => committed).toBeGreaterThan(0);
+    await expect.poll(() => committed).toBe(1);
     expect((await catalog()).find((row) => row.deletionId === entry.deletionId)).toBeUndefined();
-    await device.unroute('**/api/v1/hosted-projects/*/bin/operations');
+    const receipt = device.waitForResponse(
+      (response) =>
+        response.request().method() === 'GET' &&
+        response.url().endsWith(`/bin/operations/${operationId}?digest=${receiptDigest}`),
+    );
     await device.reload();
+    const recovered = await receipt;
+    expect(recovered.status()).toBe(200);
+    expect(await recovered.json()).toMatchObject({ versions: { [entry.deletionId]: 2 } });
     await expect(device.locator('.bin-empty')).toBeVisible();
+    expect(posts).toBe(1);
     await device.goto(created.objectPath);
     await browserReady(device);
     await expect(browserItem(device, 'East plaster')).toHaveAttribute(

@@ -72,6 +72,8 @@ Task language for every screen, in English and Hungarian. Written for the [copy 
 - **Encrypted backup** (_titkosított biztonsági mentés_): the user must keep the backup key, so the word tells them something they act on.
 - **Assessment, checkpoint, phase, layer, mask, calibration**: conservation and editor vocabulary the user works with. The estimate calls the layer a work phase is measured on a **phase layer** (_munkafázisréteg_), in its label and in every value of its select ("No phase layer assigned", _Nincs munkafázisréteg_), not a mask, and the editor and surface pages use the same names (**Damage layer**, _Kárréteg_).
 
+- **Sync once** (_Egyszeri szinkronizálás_): sends a pending hosted deletion and the project's other saved changes while leaving automatic sync paused.
+
 ## Guard
 
 The banned terms above live in `src/platform/i18n/banned-terms.ts` and are checked twice: in every catalogue string by `npm run test:unit` (`src/platform/i18n/catalogue.test.ts`, since the [i18n catalogue](plan/i18n-catalogue.md)), and in rendered text by `tests-platform/copy-guard.ts` (copy audit commit 7). English terms are matched as whole words, case-insensitively. Hungarian terms are matched as phrases, because _előnézet_ alone is allowed. A UUID pattern and revision numbers (`r4`) are checked as well. Text in an open dialog is skipped (rule 5). It runs on the screens the copy audit covered and on empty and filled admin pages, including expanded mail jobs (EN/HU). Account and vault coverage remains separate. Add a term to both this table and `banned-terms.ts`.

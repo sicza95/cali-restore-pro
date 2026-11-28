@@ -58,17 +58,10 @@ func (a fileAccess) binExecute(ctx context.Context, project string, cmd binComma
 	if err != nil {
 		return outcome, err
 	}
-	var stored string
-	var saved []byte
-	err = a.tx.QueryRow(ctx, `SELECT digest,outcome FROM bin_receipts WHERE operation_id=$1 AND project_id=$2`, cmd.OperationID, project).Scan(&stored, &saved)
-	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+	if saved, err := a.binReceipt(ctx, project, cmd.OperationID, cmd.Digest); err != nil {
 		return outcome, err
-	}
-	if replay, err := binReplay(stored, cmd.Digest); err != nil || replay {
-		if err == nil {
-			err = json.Unmarshal(saved, &outcome)
-		}
-		return outcome, err
+	} else if saved != nil {
+		return *saved, nil
 	}
 	now, err := a.now(ctx)
 	if err != nil {
@@ -76,7 +69,9 @@ func (a fileAccess) binExecute(ctx context.Context, project string, cmd binComma
 	}
 	switch cmd.Intent {
 	case "trash":
-		err = a.binTrash(ctx, project, cmd, &outcome, now)
+		if err = a.binGrowth(ctx, project, 0); err == nil {
+			err = a.binTrash(ctx, project, cmd, &outcome, now)
+		}
 	case "restore", "purge":
 		err = a.binFinish(ctx, project, cmd, actor, &outcome, now)
 	default:
@@ -94,6 +89,23 @@ func (a fileAccess) binExecute(ctx context.Context, project string, cmd binComma
 	return outcome, err
 }
 
+func (a fileAccess) binReceipt(ctx context.Context, project, operation, digest string) (*binOutcome, error) {
+	var stored string
+	var saved []byte
+	err := a.tx.QueryRow(ctx, `SELECT digest,outcome FROM bin_receipts WHERE operation_id=$1 AND project_id=$2`, operation, project).Scan(&stored, &saved)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	if _, err := binReplay(stored, digest); err != nil {
+		return nil, err
+	}
+	var outcome binOutcome
+	return &outcome, json.Unmarshal(saved, &outcome)
+}
+
 func (a fileAccess) now(ctx context.Context) (now time.Time, err error) {
 	err = a.tx.QueryRow(ctx, `SELECT clock_timestamp()`).Scan(&now)
 	return
@@ -107,6 +119,14 @@ func (a fileAccess) binTrash(ctx context.Context, project string, cmd binCommand
 	// New hosted deletions must be completely recoverable; nothing incomplete is accepted.
 	if len(t.CoverageMissing) > 0 {
 		return errBinIncomplete
+	}
+	var purged bool
+	if err := a.tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM bin_fences
+ WHERE project_id=$1 AND state='purged' AND entity_id IN ($2::uuid,$3::uuid))`, project, t.EntityID, t.ObjectID).Scan(&purged); err != nil {
+		return err
+	}
+	if purged {
+		return errBinNotRetained
 	}
 	var missingAsset bool
 	if err := a.tx.QueryRow(ctx, `SELECT EXISTS (

@@ -1,5 +1,6 @@
 import { expect, it, vi } from 'vitest';
 import { aead } from '../../vault/aead';
+import { localProjects } from '../projects';
 import { readHostedCatalog } from './hosted-catalog';
 import {
   account,
@@ -16,6 +17,30 @@ import {
 } from './hosted-bin-fixture';
 
 useHostedFixture();
+
+it('syncs an ordinary draft before a one-time Bin command without resuming automatic sync', async () => {
+  const project = await hosted();
+  const queue = fake.vault.revisions();
+  const changed = await localProjects(fake.vault).save({ ...project, name: 'Revised chapel' });
+  expect(await sync().stagePending()).toEqual([]);
+  await queue.setPaused(project.id, true);
+  const deleted = await trashNorth(changed);
+
+  await bin().dispatch('csrf');
+  expect(fake.head).toBe(1);
+  expect(fake.commands).toEqual([]);
+  await bin().syncOnce(project.id);
+
+  expect(fake.revisions).toHaveLength(2);
+  expect(fake.commands).toHaveLength(1);
+  expect(fake.commands[0]?.head).toMatchObject({ expected: 2 });
+  expect(await checkpoint()).toMatchObject({
+    paused: true,
+    revision: 3,
+    localRevision: deleted.project?.revision,
+  });
+  expect(await queue.drafts()).toEqual([]);
+});
 
 it('holds ordinary sync and sends the deletion with its Bin entry in one command', async () => {
   const { entry } = await trashNorth(await hosted());
@@ -50,14 +75,14 @@ it('holds ordinary sync and sends the deletion with its Bin entry in one command
   expect(await fake.vault.binOutbox().list()).toEqual([]);
 });
 
-it('replays the identical command after a lost response instead of a new revision', async () => {
+it('looks up the receipt after a lost response without reposting the command', async () => {
   await trashNorth(await hosted());
   fake.fails = ['lost'];
   expect(await bin().dispatch('csrf')).toBe(true);
   expect((await entries())[0]!.pending).toMatchObject({ stage: 'dispatched' });
   expect(await bin().dispatch('csrf')).toBe(false);
-  expect(fake.commands).toHaveLength(2);
-  expect(fake.commands[1]).toEqual(fake.commands[0]);
+  expect(fake.commands).toHaveLength(1);
+  expect(fake.receiptLookups).toEqual([fake.commands[0]!.operationId]);
   expect(fake.head).toBe(2);
   expect((await entries())[0]).toMatchObject({ provisional: false, pending: null });
 });

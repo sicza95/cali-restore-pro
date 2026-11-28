@@ -10,6 +10,11 @@ export async function uploadBinAssets(
 ) {
   for (const id of ids) {
     try {
+      // A clean cloud snapshot may reference an original this device has never downloaded.
+      if ((await vault.bin().assetBytes(id)) === undefined) {
+        if (await vault.files().hostedOriginalExists({ project, id })) continue;
+        throw new BinError('incomplete_recovery');
+      }
       await vault.files().upload({ project, id }, { csrf });
     } catch (error) {
       if (error instanceof TransferError) {

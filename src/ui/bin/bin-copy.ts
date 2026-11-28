@@ -13,7 +13,7 @@ const en = {
   limitedRecovery: 'Some saved content was unavailable when this item was deleted.',
   sync: {
     queued: 'Waiting to sync to the server',
-    paused: 'Not on the server yet: syncing is off for this project. Turn it on to send it.',
+    paused: 'Not on the server yet: syncing is off for this project.',
     offline: 'Not on the server yet: this device is offline. It is sent when you reconnect.',
     dispatched: 'Sending to the server…',
     conflict: (reason: string) =>
@@ -40,6 +40,8 @@ const en = {
   close: 'Close',
   cancel: 'Cancel',
   working: 'Working…',
+  syncOnce: 'Sync once',
+  syncOnceHelp: 'This also sends other saved changes to this project. Automatic sync stays off.',
   loading: 'Loading the Bin…',
   failed: 'The Bin could not be read on this device.',
   retry: 'Try again',
@@ -111,8 +113,7 @@ export const binCopy = defineCopy({
     limitedRecovery: 'A törléskor a mentett tartalom egy része nem volt elérhető.',
     sync: {
       queued: 'Szinkronizálásra vár a szerverre',
-      paused:
-        'Még nincs a szerveren: a projekt szinkronizálása ki van kapcsolva. Kapcsold be a küldéshez.',
+      paused: 'Még nincs a szerveren: a projekt szinkronizálása ki van kapcsolva.',
       offline: 'Még nincs a szerveren: az eszköz offline. Az újracsatlakozáskor elküldjük.',
       dispatched: 'Küldés a szerverre…',
       conflict: (reason: string) =>
@@ -138,6 +139,9 @@ export const binCopy = defineCopy({
     close: 'Bezárás',
     cancel: 'Mégse',
     working: 'Folyamatban…',
+    syncOnce: 'Egyszeri szinkronizálás',
+    syncOnceHelp:
+      'A projekt többi mentett módosítását is elküldjük. Az automatikus szinkronizálás kikapcsolva marad.',
     loading: 'A lomtár betöltése…',
     failed: 'A lomtár nem olvasható ezen az eszközön.',
     retry: 'Újra',

@@ -8914,7 +8914,7 @@
       "delete": {
         "operationId": "removeProjectHosting",
         "summary": "Remove server hosting while retaining the local project",
-        "description": "Current hosting owner only. Explicit confirmation required. Revokes all remote access immediately; server file cleanup is queued transactionally. This is separate from project deletion and creates no trash entry.",
+        "description": "Current hosting owner only. Explicit confirmation required. Revokes all remote access immediately; server file cleanup is queued transactionally. This is separate from project deletion and creates no trash entry. The caller must identify the current synced head when one exists. Hosting stays in place when retained Bin recovery data exists.",
         "security": [
           {
             "sessionCookie": []
@@ -8949,6 +8949,20 @@
                   "confirm": {
                     "type": "boolean",
                     "enum": [true]
+                  },
+                  "expectedHead": {
+                    "type": "object",
+                    "required": ["epoch", "revision"],
+                    "properties": {
+                      "epoch": {
+                        "type": "string",
+                        "format": "uuid"
+                      },
+                      "revision": {
+                        "type": "integer",
+                        "minimum": 1
+                      }
+                    }
                   }
                 }
               }
@@ -8991,6 +9005,16 @@
           },
           "404": {
             "description": "Project missing, deleted, or not owned by this account",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectBrowserError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Client head is stale or retained Bin recovery data would be removed",
             "content": {
               "application/json": {
                 "schema": {
@@ -9941,6 +9965,124 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/IdentityError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/hosted-projects/{project}/bin/operations/{operation}": {
+      "get": {
+        "operationId": "lookupBinOperation",
+        "summary": "Look up a committed Bin operation by ID and digest",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "in": "path",
+            "name": "operation",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "in": "query",
+            "name": "digest",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Stored committed outcome",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BinOutcome"
+                }
+              }
+            }
+          },
+          "204": {
+            "description": "No committed operation"
+          },
+          "401": {
+            "description": "Typed Bin failure or request rejected",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": ["error"],
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Typed Bin failure or request rejected",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": ["error"],
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Typed Bin failure or request rejected",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": ["error"],
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Typed Bin failure or request rejected",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": ["error"],
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  }
                 }
               }
             }

@@ -3,6 +3,7 @@ import { seal } from '../../vault/crypto';
 import type { SyncCheckpoint } from '../../vault/revision-queue';
 import type { BinDisplay } from '../../vault/bin-store';
 import type { LocalVault } from '../../vault/vault';
+import { projectAssetIds } from '../browser/assets';
 import { upgradeProject } from '../projects';
 import { sealRevision, type RevisionKey } from '../revisions';
 import type { SavedProject } from '../types';
@@ -46,10 +47,10 @@ export function hostedBin(
   const outbox = () => vault.binOutbox();
   const checkpointOf = async (project: string) =>
     (await queue.checkpoints()).find((row) => row.project === project);
-  /** A checkpoint ready for a lifecycle head: not paused and no ordinary write in flight. */
-  async function ready(project: string) {
+  /** A lifecycle head waits for ordinary writes, and for consent when sync is paused. */
+  async function ready(project: string, allowPaused = false) {
     const checkpoint = await checkpointOf(project);
-    if (!checkpoint || checkpoint.paused) return;
+    if (!checkpoint || (checkpoint.paused && !allowPaused)) return;
     if ((await queue.drafts()).some((row) => row.project === project)) return;
     return checkpoint;
   }
@@ -130,6 +131,7 @@ export function hostedBin(
       conflictAt: undefined,
       command: { ...command, digest: await commandDigest(command) },
       chunks: await sealChunks(key, row.projectId, id, chunks),
+      assets: [...new Set([...manifest.assets, ...projectAssetIds(upgradeProject(current.saved))])],
       checkpoint,
       localRevision: current.saved.revision,
     } satisfies BinOutboxRow;
@@ -161,22 +163,18 @@ export function hostedBin(
     });
   }
 
-  async function send(row: BinOutboxRow, csrf: string) {
+  async function send(row: BinOutboxRow, csrf: string, reconcile = false) {
     try {
-      let committed = false;
-      for (const [index, chunk] of (row.chunks ?? []).entries()) {
-        try {
-          await remote.stage(row.projectId, row.deletionId, index, chunk, csrf);
-        } catch (error) {
-          if (!isBinError(error) || error.code !== 'not_retained') throw error;
-          // The server already committed this entry. Ask for the receipt without new uploads.
-          committed = true;
-          break;
-        }
+      const command = row.command!;
+      if (reconcile) {
+        const outcome = await remote.lookup(row.projectId, command);
+        if (outcome) return outcome;
       }
-      if (!committed && row.command?.trash)
-        await uploadBinAssets(vault, row.projectId, row.command.trash.assets, csrf);
-      return await remote.execute(row.projectId, row.command!, csrf);
+      for (const [index, chunk] of (row.chunks ?? []).entries())
+        await remote.stage(row.projectId, row.deletionId, index, chunk, csrf);
+      if (command.trash)
+        await uploadBinAssets(vault, row.projectId, row.assets ?? command.trash.assets, csrf);
+      return await remote.execute(row.projectId, command, csrf);
     } catch (error) {
       if (!isBinError(error)) throw error;
       if (row.intent === 'restore') await outbox().settle(row);
@@ -194,30 +192,32 @@ export function hostedBin(
   }
 
   /** One pass over the outbox; true when something should be retried later. */
-  async function dispatch(csrf: string) {
+  async function dispatch(csrf: string, manualProject?: string) {
     let retry = false;
     const rows = await outbox().list();
     const counts = new Map<string, number>();
     for (const { projectId } of rows) counts.set(projectId, (counts.get(projectId) ?? 0) + 1);
     for (let row of rows) {
+      if (manualProject && row.projectId !== manualProject) continue;
       try {
         // Older clients could queue multiple deletions in the same graph. A new head can
         // carry just one deletion until the others have been undone on this device.
         if (row.stage !== 'dispatched' && counts.get(row.projectId)! > 1) continue;
-        const checkpoint = await ready(row.projectId);
+        const checkpoint = await ready(row.projectId, manualProject === row.projectId);
         if (!checkpoint) continue;
         if (row.stage === 'conflict') {
           // Only a stale head is retried, once ordinary sync has moved the checkpoint on.
           if (row.failure !== 'stale_revision' || checkpoint.revision === row.conflictAt) continue;
         }
-        if (row.stage !== 'dispatched') {
+        const reconcile = row.stage === 'dispatched';
+        if (!reconcile) {
           if (row.intent !== 'trash') continue;
           const sealed = await sealTrash(row, checkpoint);
           if (!sealed) continue;
           await outbox().replace(row, sealed);
           row = sealed;
         }
-        const outcome = await send(row, csrf);
+        const outcome = await send(row, csrf, reconcile);
         if (row.intent === 'trash') await outbox().acceptTrash(row, outcome);
         else await commitRestore(row, outcome);
       } catch (error) {
@@ -226,6 +226,18 @@ export function hostedBin(
       }
     }
     return retry;
+  }
+
+  async function syncOnce(project: string, csrf: string) {
+    const pending = async () => (await outbox().list()).find((row) => row.projectId === project);
+    if (!navigator.onLine) throw new BinError('offline');
+    if (!(await checkpointOf(project))?.paused || !(await pending()))
+      throw new BinError('pending_sync');
+    // This draft was sealed before the Bin edit and can safely advance the checkpoint first.
+    await queue.retryProject(project, csrf);
+    await dispatch(csrf, project);
+    const remaining = await pending();
+    if (remaining) throw new BinError(remaining.failure ?? 'pending_sync');
   }
 
   /** Server-first restore of an accepted hosted entry; the local graph changes after it accepts. */
@@ -345,6 +357,7 @@ export function hostedBin(
 
   return {
     dispatch,
+    syncOnce,
     restore,
     purge,
     trashProject,

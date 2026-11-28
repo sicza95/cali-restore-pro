@@ -15,6 +15,7 @@ export type BinListProps = {
   onRestore: (row: BinRow) => void;
   onPurge: (row: BinRow) => void;
   onInfo: (row: BinRow) => void;
+  onSyncOnce?: (row: BinRow) => void;
 };
 
 /** One row per retained deletion. Enter or double-click opens Info, never restore or editing. */
@@ -90,6 +91,23 @@ export function BinList(props: BinListProps) {
                 </Show>
               </div>
               <div class="bin-row-actions">
+                <Show
+                  when={
+                    props.onSyncOnce &&
+                    props.paused?.has(row.entry.entity.projectId) &&
+                    (pending()?.stage === 'queued' || pending()?.stage === 'dispatched')
+                  }
+                >
+                  <button
+                    type="button"
+                    class="cr-button"
+                    data-control-id="bin.sync-once"
+                    disabled={!props.online || props.busy !== null}
+                    onClick={() => props.onSyncOnce?.(row)}
+                  >
+                    {copy().syncOnce}
+                  </button>
+                </Show>
                 <button
                   type="button"
                   class="cr-button"

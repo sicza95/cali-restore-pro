@@ -15,7 +15,7 @@ import {
 } from './file-format';
 import type { FileShape } from './file-format';
 import { localFiles } from './file-store';
-import { readBounded, transferRequest as request } from './file-transfer';
+import { readBounded, TransferError, transferRequest as request } from './file-transfer';
 import { imageFromOriginal } from './original-image';
 import { createThumbnailService } from '../projects/browser/thumbnails';
 import { vaultThumbnailCache } from '../projects/browser/thumbnail-store';
@@ -294,6 +294,15 @@ export function encryptedFiles(
       const { sourceBytes, manifestBytes } = await ready(ref);
       const shape = { sourceBytes, manifestBytes };
       await uploadParts(ref, shape, options, (part) => readPart(ref.id, shape, part));
+    },
+    async hostedOriginalExists(ref: Ref) {
+      try {
+        await request(filePath(ref), signalFor({}));
+        return true;
+      } catch (error) {
+        if (error instanceof TransferError && error.status === 404) return false;
+        throw error;
+      }
     },
     async cancelUpload(ref: Ref, options: RemoteOptions) {
       await request(filePath(ref), signalFor(options), 'DELETE', options.csrf);
