@@ -302,7 +302,28 @@ func TestPostgresBinLifecycle(t *testing.T) {
 	if c := catalog(hostSession); len(c.Entries) != 3 {
 		t.Fatalf("no duplicate legacy row for a Bin project entry: %+v", c.Entries)
 	}
-	purged, err := run(adminSession, finish(uuid(115), "purge", nil, map[string]int64{d7: 1}))
+	// A child restore behind the project's deletion reads the sealed head through its entry only.
+	restoreHead := func(raw, deletion string) error {
+		return s.withFiles(ctx, raw, func(a fileAccess) error {
+			state, err := a.binRestoreHead(ctx, deletion)
+			if err == nil && state.Head == nil {
+				t.Fatalf("restore head: %+v", state)
+			}
+			return err
+		})
+	}
+	is(restoreHead(adminSession, d6), nil, "manager reads the head behind a deleted project")
+	is(restoreHead(adminSession, d7), errBinForbidden, "a project entry has no child head")
+	if restoreHead(memberSession, d6) == nil || restoreHead(strangerSession, d6) == nil {
+		t.Fatal("restore head readable without restore rights")
+	}
+	purge := finish(uuid(115), "purge", nil, map[string]int64{d7: 1})
+	purge.ExpectedCascade = map[string]int64{}
+	is(oneErr(run(adminSession, purge)), errBinStale, "unconfirmed descendant")
+	purge.ExpectedCascade[d6] = 2
+	is(oneErr(run(adminSession, purge)), errBinStale, "changed descendant")
+	purge.ExpectedCascade[d6] = 1
+	purged, err := run(adminSession, purge)
 	if err != nil || len(purged.Cascaded) != 1 || purged.Cascaded[0] != d6 {
 		t.Fatalf("project purge: %+v %v", purged, err)
 	}
@@ -310,6 +331,22 @@ func TestPostgresBinLifecycle(t *testing.T) {
 	if err := admin.QueryRow(ctx, `SELECT recover_until<=clock_timestamp() FROM project_deletions WHERE id=$1`, project).Scan(&due); err != nil || !due {
 		t.Fatalf("purge deadline: %v %v", due, err)
 	}
+	exec("DELETE FROM hosted_projects WHERE id=$1", project)
+	exec("UPDATE project_deletions SET purged_at=clock_timestamp() WHERE id=$1", project)
+	receipt := func(raw string) error {
+		return s.withFiles(ctx, raw, func(a fileAccess) error {
+			if err := a.allowBinReceipt(ctx, project, purge.OperationID); err != nil {
+				return err
+			}
+			outcome, err := a.binReceipt(ctx, project, purge.OperationID, purge.Digest)
+			if err == nil && (outcome == nil || outcome.Versions[d6] != 2) {
+				t.Fatalf("missing purge receipt: %+v", outcome)
+			}
+			return err
+		})
+	}
+	is(receipt(adminSession), nil, "issuer can recover purge receipt")
+	is(receipt(hostSession), errFileMissing, "another manager cannot recover purge receipt after deletion")
 }
 
 func oneErr(_ binOutcome, err error) error { return err }

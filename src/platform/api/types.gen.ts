@@ -738,6 +738,12 @@ export type BinCommand = {
   writerProtocol: number;
   intent: 'trash' | 'restore' | 'purge';
   deletionIds?: Array<string>;
+  /**
+   * For project purge, require exactly these additional retained deletion IDs and versions. An empty map requires no descendants.
+   */
+  expectedCascade?: {
+    [key: string]: number;
+  };
   expectedVersions?: {
     [key: string]: number;
   };
@@ -5317,6 +5323,66 @@ export type GetBinEntryResponses = {
 };
 
 export type GetBinEntryResponse = GetBinEntryResponses[keyof GetBinEntryResponses];
+
+export type GetBinRestoreHeadData = {
+  body?: never;
+  path: {
+    deletion: string;
+  };
+  query?: never;
+  url: '/api/v1/bin/{deletion}/revision';
+};
+
+export type GetBinRestoreHeadErrors = {
+  /**
+   * Typed Bin failure or request rejected
+   */
+  400: {
+    error: string;
+  };
+  /**
+   * Typed Bin failure or request rejected
+   */
+  401: {
+    error: string;
+  };
+  /**
+   * Typed Bin failure or request rejected
+   */
+  403: {
+    error: string;
+  };
+  /**
+   * Typed Bin failure or request rejected
+   */
+  404: {
+    error: string;
+  };
+  /**
+   * Typed Bin failure or request rejected
+   */
+  409: {
+    error: string;
+  };
+  /**
+   * Typed Bin failure or request rejected
+   */
+  503: {
+    error: string;
+  };
+};
+
+export type GetBinRestoreHeadError = GetBinRestoreHeadErrors[keyof GetBinRestoreHeadErrors];
+
+export type GetBinRestoreHeadResponses = {
+  /**
+   * Current project key epoch and sealed head
+   */
+  200: ProjectRevisionState;
+};
+
+export type GetBinRestoreHeadResponse =
+  GetBinRestoreHeadResponses[keyof GetBinRestoreHeadResponses];
 
 export type GetBinChunkData = {
   body?: never;

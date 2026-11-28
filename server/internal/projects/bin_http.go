@@ -95,6 +95,7 @@ func (a fileAccess) binDetail(ctx context.Context, deletion string) (binDetail, 
 }
 
 func (h *HTTP) binRoutes(route func(string, bool, http.HandlerFunc)) {
+	route("GET /api/v1/bin/{deletion}/revision", true, h.readBinRestoreHead)
 	route("GET /api/v1/organisations/{org}/bin", true, func(w http.ResponseWriter, r *http.Request) {
 		org := r.PathValue("org")
 		limit, err := strconv.Atoi(r.URL.Query().Get("limit"))
@@ -194,7 +195,7 @@ func (h *HTTP) binRoutes(route func(string, bool, http.HandlerFunc)) {
 		}
 		var outcome *binOutcome
 		err := h.service.withFiles(r.Context(), h.raw(r), func(a fileAccess) error {
-			if _, err := a.binManager(r.Context(), project); err != nil {
+			if err := a.allowBinReceipt(r.Context(), project, operation); err != nil {
 				return err
 			}
 			var err error

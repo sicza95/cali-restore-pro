@@ -33,6 +33,7 @@ type binCommand struct {
 	WriterProtocol   int              `json:"writerProtocol"`
 	Intent           string           `json:"intent"`
 	DeletionIDs      []string         `json:"deletionIds"`
+	ExpectedCascade  map[string]int64 `json:"expectedCascade"`
 	ExpectedVersions map[string]int64 `json:"expectedVersions"`
 	// Head is the child graph change committed with the lifecycle transition.
 	Head  *revisionWrite `json:"head"`
@@ -84,8 +85,9 @@ func (a fileAccess) binExecute(ctx context.Context, project string, cmd binComma
 	if err != nil {
 		return outcome, err
 	}
-	_, err = a.tx.Exec(ctx, `INSERT INTO bin_receipts(operation_id,project_id,digest,outcome) VALUES($1,$2,$3,$4)`,
-		cmd.OperationID, project, cmd.Digest, encoded)
+	_, err = a.tx.Exec(ctx, `INSERT INTO bin_receipts(operation_id,project_id,digest,outcome,purge_issuer)
+VALUES($1,$2,$3,$4,CASE WHEN $5='purge' AND EXISTS(SELECT 1 FROM bin_fences WHERE project_id=$2 AND entity_id=$2 AND digest=$3 AND state='purged')
+ THEN $6::uuid ELSE NULL END)`, cmd.OperationID, project, cmd.Digest, encoded, cmd.Intent, a.account)
 	return outcome, err
 }
 
@@ -238,11 +240,20 @@ func (a fileAccess) binFinish(ctx context.Context, project string, cmd binComman
 		if err != nil {
 			return err
 		}
+		if cmd.ExpectedCascade != nil && len(cmd.ExpectedCascade) != len(more) {
+			return errBinStale
+		}
 		for _, row := range more {
+			if cmd.ExpectedCascade != nil && cmd.ExpectedCascade[row.id] != row.facts.version {
+				return errBinStale
+			}
 			cmd.ExpectedVersions[row.id] = row.facts.version
 		}
 		rows = append(rows, more...)
 		outcome.Cascaded = cascaded
+	}
+	if cmd.ExpectedCascade != nil && (action != binPurge || !whole) {
+		return errBinIncomplete
 	}
 	for _, row := range rows {
 		next, err := transitionBin(row.facts, action, cmd.ExpectedVersions[row.id], now)
