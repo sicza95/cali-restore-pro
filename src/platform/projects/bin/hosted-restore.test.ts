@@ -139,6 +139,7 @@ it('restores a surface together with its deleted object on another device', asyn
     deletionId: entry.deletionId,
     version: 1,
   });
+  if ('deferred' in plan) throw new Error('Expected a completed restore');
   expect(plan.group.map(({ deletionId }) => deletionId)).toEqual([
     parent.deletionId,
     entry.deletionId,

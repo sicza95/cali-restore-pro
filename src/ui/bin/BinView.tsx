@@ -294,6 +294,7 @@ export function BinView(props: {
               language={props.language}
               busy={busy()}
               online={props.online !== false}
+              paused={props.paused?.has(row.entry.entity.projectId) ?? false}
               error={error()}
               onConfirm={() => void confirm(action, row)}
               onClose={close}

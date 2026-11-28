@@ -1,10 +1,14 @@
 import type { HostedChunk, HostedCommand, HostedOutcome } from '../projects/bin/hosted-remote';
 import type { RestoreOptions } from '../projects/bin/restore-prep';
 import type { BinFailureCode, BinLifecycleIntent, BinPendingStage } from '../projects/bin/types';
+import { advanceCheckpoint, checkBinProject } from './bin-checkpoint';
+import { commitBinRebase } from './bin-rebase';
+import { outboxPending, sameCheckpoint, sameOutboxRow } from './bin-outbox-state';
 import type { BinEntryRow } from './bin-store';
 import { binTransaction, getThen } from './bin-transaction';
 import type { SyncCheckpoint } from './revision-queue';
 import type { ProjectRow } from './project-store';
+import type { RevisionHead } from '../projects/revisions';
 import {
   accountRange,
   binEntryTable,
@@ -16,8 +20,7 @@ import {
 
 /**
  * A hosted lifecycle command waiting for, or sent to, the server. The local change is already
- * committed for trash; while a row remains in the outbox, ordinary sync waits, so the
- * graph change reaches the server only together with its Bin entry.
+ * committed for trash, and ordinary sync waits until its Bin entry reaches the server.
  */
 export type BinOutboxRow = {
   operationId: string;
@@ -35,46 +38,17 @@ export type BinOutboxRow = {
   failure?: BinFailureCode;
   /** Server head revision when the conflict was seen; retried once the checkpoint moves on. */
   conflictAt?: number;
+  conflictEpoch?: string;
+  baseLocalRevision?: number;
+  trashRevision?: number;
+  cancel?: { options: RestoreOptions; at: number };
   /** Restore choices, reapplied when a lost restore response is reconciled. */
   restore?: RestoreOptions;
   restoreAt?: number;
+  inverseOf?: string;
 };
 
-const sameCheckpoint = (a: SyncCheckpoint | undefined, b: SyncCheckpoint) =>
-  a?.epoch === b.epoch && a.revision === b.revision && a.localRevision === b.localRevision;
-
-/** Moves the checkpoint past an accepted head; aborts if sync moved it meanwhile. */
-export function advanceCheckpoint(
-  tx: IDBTransaction,
-  key: (...parts: string[]) => IDBValidKey,
-  base: SyncCheckpoint,
-  head: HostedOutcome['head'],
-  localRevision: number,
-  next: () => void,
-  abort: () => void,
-  requireUnpaused = false,
-) {
-  const sync = tx.objectStore(revisionSyncTable);
-  getThen(sync, key(base.project), (value) => {
-    const current = value as SyncCheckpoint | undefined;
-    if (
-      !sameCheckpoint(current, base) ||
-      head?.epoch !== base.epoch ||
-      (requireUnpaused && current?.paused)
-    )
-      return abort();
-    sync.put(
-      {
-        ...base,
-        paused: current?.paused,
-        revision: head.revision,
-        localRevision,
-      } satisfies SyncCheckpoint,
-      key(base.project),
-    );
-    next();
-  });
-}
+export { advanceCheckpoint } from './bin-checkpoint';
 
 export function binOutbox(account: string, stamp: string, signal: AbortSignal) {
   const transact = binTransaction(account, stamp, signal);
@@ -87,13 +61,13 @@ export function binOutbox(account: string, stamp: string, signal: AbortSignal) {
     getThen(entries, key(row.deletionId), (value) => {
       const saved = value as BinEntryRow | undefined;
       if (!saved) return abort();
-      const pending = {
-        intent: row.intent,
-        operationId: row.operationId,
-        stage: row.stage,
-        ...(row.failure ? { failure: row.failure } : {}),
-      };
-      entries.put({ ...saved, entry: { ...saved.entry, pending } }, key(row.deletionId));
+      entries.put(
+        {
+          ...saved,
+          entry: { ...saved.entry, pending: outboxPending(row), restoreFailure: undefined },
+        },
+        key(row.deletionId),
+      );
     });
   }
   /** Replaces a row only while it is still the one the caller read. */
@@ -101,15 +75,26 @@ export function binOutbox(account: string, stamp: string, signal: AbortSignal) {
     transact<void>('readwrite', (tx, finish, abort) => {
       const outbox = tx.objectStore(binOutboxTable);
       getThen(outbox, rowKey(previous), (value) => {
-        const current = value as BinOutboxRow | undefined;
+        if (!sameOutboxRow(value as BinOutboxRow | undefined, previous)) return abort();
+        const commit = () => {
+          outbox.put(next, rowKey(next));
+          mirror(tx, next, abort);
+          finish(undefined);
+        };
         if (
-          current?.stage !== previous.stage ||
-          current.command?.digest !== previous.command?.digest
+          previous.intent === 'restore' &&
+          previous.stage === 'queued' &&
+          next.stage === 'dispatched'
         )
-          return abort();
-        outbox.put(next, rowKey(next));
-        mirror(tx, next, abort);
-        finish(undefined);
+          checkBinProject(
+            tx,
+            key(next.projectId),
+            next.checkpoint!,
+            next.localRevision!,
+            commit,
+            abort,
+          );
+        else commit();
       });
     });
 
@@ -156,13 +141,35 @@ export function binOutbox(account: string, stamp: string, signal: AbortSignal) {
         request.onsuccess = () => finish(request.result as BinOutboxRow[]);
       }),
     replace,
+    rebase: (
+      row: BinOutboxRow,
+      base: SyncCheckpoint,
+      head: RevisionHead,
+      project: ProjectRow,
+      requeued?: BinOutboxRow,
+    ) => commitBinRebase(transact, key, row, base, head, project, requeued),
     /** Commits an accepted trash: checkpoint, entry deadline and version, and the row together. */
-    acceptTrash: (row: BinOutboxRow, outcome: HostedOutcome) =>
-      transact<void>('readwrite', (tx, finish, abort) => {
+    acceptTrash: (row: BinOutboxRow, outcome: HostedOutcome, inverseId: string) =>
+      transact<BinOutboxRow | undefined>('readwrite', (tx, finish, abort) => {
         const outbox = tx.objectStore(binOutboxTable);
         getThen(outbox, rowKey(row), (value) => {
           const current = value as BinOutboxRow | undefined;
-          if (current?.command?.digest !== row.command?.digest || !row.checkpoint) return abort();
+          if (
+            !current?.command ||
+            current.command.digest !== row.command?.digest ||
+            !row.checkpoint
+          )
+            return abort();
+          const inverse: BinOutboxRow | undefined = current.cancel && {
+            operationId: inverseId,
+            deletionId: row.deletionId,
+            projectId: row.projectId,
+            intent: 'restore',
+            stage: 'queued',
+            restore: current.cancel.options,
+            restoreAt: current.cancel.at,
+            inverseOf: row.operationId,
+          };
           advanceCheckpoint(
             tx,
             key,
@@ -181,7 +188,7 @@ export function binOutbox(account: string, stamp: string, signal: AbortSignal) {
                     entry: {
                       ...entryRow.entry,
                       provisional: false,
-                      pending: null,
+                      pending: inverse ? outboxPending(inverse) : null,
                       recoverUntil: Date.parse(deadline),
                       version: outcome.versions[row.deletionId] ?? entryRow.entry.version,
                     },
@@ -189,7 +196,8 @@ export function binOutbox(account: string, stamp: string, signal: AbortSignal) {
                   key(row.deletionId),
                 );
                 outbox.delete(rowKey(row));
-                finish(undefined);
+                if (inverse) outbox.add(inverse, rowKey(inverse));
+                finish(inverse);
               });
             },
             abort,
@@ -228,19 +236,24 @@ export function binOutbox(account: string, stamp: string, signal: AbortSignal) {
     /** Ends a hosted trash that no longer applies; the entry stays as a local recovery copy. */
     release: (row: BinOutboxRow) => end(row, { scope: 'local', provisional: false, pending: null }),
     /** A refused restore changed nothing on the server; the entry stays as it was. */
-    settle: (row: BinOutboxRow) => end(row, { pending: null }),
+    settle: (row: BinOutboxRow, failure?: BinFailureCode) =>
+      end(row, { pending: null, ...(failure ? { restoreFailure: failure } : {}) }),
     rowKey,
   };
 
   function end(row: BinOutboxRow, patch: Partial<BinEntryRow['entry']>) {
     return transact<void>('readwrite', (tx, finish, abort) => {
       const entries = tx.objectStore(binEntryTable);
-      getThen(entries, key(row.deletionId), (value) => {
-        const saved = value as BinEntryRow | undefined;
-        if (!saved) return abort();
-        entries.put({ ...saved, entry: { ...saved.entry, ...patch } }, key(row.deletionId));
-        tx.objectStore(binOutboxTable).delete(rowKey(row));
-        finish(undefined);
+      const outbox = tx.objectStore(binOutboxTable);
+      getThen(outbox, rowKey(row), (value) => {
+        if (!sameOutboxRow(value as BinOutboxRow | undefined, row)) return abort();
+        getThen(entries, key(row.deletionId), (value) => {
+          const saved = value as BinEntryRow | undefined;
+          if (!saved) return abort();
+          entries.put({ ...saved, entry: { ...saved.entry, ...patch } }, key(row.deletionId));
+          outbox.delete(rowKey(row));
+          finish(undefined);
+        });
       });
     });
   }

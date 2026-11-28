@@ -14,6 +14,7 @@ import {
   sync,
   trashNorth,
   useHostedFixture,
+  writeRemote,
 } from './hosted-bin-fixture';
 
 useHostedFixture();
@@ -115,13 +116,17 @@ it('opens catalog display data using the saved project key and the deletion iden
 });
 
 it('holds ordinary sync on a stale head until the deletion is undone locally', async () => {
-  const { entry } = await trashNorth(await hosted());
-  fake.head = 5; // another device wrote meanwhile
+  const project = await hosted();
+  const { entry } = await trashNorth(project);
+  project.objects[0]!.surfaces[0]!.name = 'Edited on another device';
+  await writeRemote(project);
   await bin().dispatch('csrf');
   expect((await entries())[0]!.pending).toMatchObject({
     stage: 'conflict',
     failure: 'stale_revision',
   });
+  await bin().dispatch('csrf');
+  expect(fake.commands).toHaveLength(1);
   await sync().stagePending();
   expect(await fake.vault.revisions().drafts()).toHaveLength(0);
   await bin().restore(entry.deletionId);

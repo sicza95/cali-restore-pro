@@ -2,6 +2,7 @@ import { validateProject } from './projects';
 import { openRevision } from './revisions';
 import type { Project, SavedProject } from './types';
 import type { LocalVault } from '../vault/vault';
+import { holdsOrdinarySync } from '../vault/bin-outbox-state';
 
 function snapshot({ revision, ...project }: SavedProject) {
   return { revision, text: JSON.stringify(project) };
@@ -25,9 +26,10 @@ export function editorSync(vault: LocalVault) {
 
   async function stagePending() {
     const { checkpoints, drafts } = await status();
-    // A queued Bin command carries the graph head itself: the deletion must not reach the
-    // server as an ordinary revision without its recoverable entry.
-    const held = new Set((await vault.binOutbox().list()).map((row) => row.projectId));
+    // A deletion needs its recoverable entry on the server before ordinary sync resumes.
+    const held = new Set(
+      (await vault.binOutbox().list()).filter(holdsOrdinarySync).map((row) => row.projectId),
+    );
     const available = checkpoints.filter(
       (base) =>
         !base.paused &&

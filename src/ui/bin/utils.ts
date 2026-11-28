@@ -14,7 +14,14 @@ import type { BinCopy } from './bin-copy';
 export type BinOrder = 'newest' | 'oldest' | 'deadline' | 'name';
 type BinRowEntry = Pick<
   BinEntry,
-  'deletionId' | 'scope' | 'state' | 'version' | 'deletedAt' | 'recoverUntil' | 'pending'
+  | 'deletionId'
+  | 'scope'
+  | 'state'
+  | 'version'
+  | 'deletedAt'
+  | 'recoverUntil'
+  | 'pending'
+  | 'restoreFailure'
 > & {
   entity: Pick<BinEntry['entity'], 'kind' | 'projectId'> & { objectId?: string };
 };
@@ -117,6 +124,7 @@ export function mergeHostedRows(
         deletedAt,
         recoverUntil,
         pending: null,
+        restoreFailure: matching?.entry.restoreFailure,
       },
       counts: matching?.counts,
       name: matching?.name ?? display?.name ?? copy.unnamed[remote.entityKind],
@@ -135,14 +143,18 @@ export function mergeHostedRows(
     });
   }
   return [
-    ...local.filter(({ entry }) => entry.scope === 'local' || entry.pending),
+    ...local.filter(
+      ({ entry }) =>
+        entry.scope === 'local' ||
+        entry.pending ||
+        (entry.restoreFailure && !accepted.has(entry.deletionId)),
+    ),
     ...accepted.values(),
   ];
 }
 
 function localRestoreReason(entry: BinEntry, now: number) {
-  const cancelsTrash = entry.pending?.intent === 'trash' && entry.pending.stage !== 'dispatched';
-  if (entry.pending && !cancelsTrash) return 'pending_sync';
+  if (restoreAlreadyPending(entry.pending)) return 'pending_sync';
   const capability = binCapabilities(
     { ...entry, scope: 'local', pending: null },
     deviceBinActor,
@@ -153,13 +165,12 @@ function localRestoreReason(entry: BinEntry, now: number) {
 
 export function restoreReason(copy: BinCopy, row: BinRow) {
   if (row.state === 'expired') return copy.failures.expired;
-  if (
-    row.entry.pending &&
-    (row.entry.pending.stage === 'dispatched' || row.entry.pending.intent !== 'trash')
-  )
-    return copy.failures.pending_sync;
+  if (restoreAlreadyPending(row.entry.pending)) return copy.failures.pending_sync;
   return commandReason(copy, row.restoreDenied);
 }
+
+const restoreAlreadyPending = (pending: BinEntry['pending']) =>
+  !!pending && (pending.intent !== 'trash' || pending.cancelRequested);
 
 export function purgeReason(copy: BinCopy, row: BinRow) {
   return row.entry.pending ? copy.failures.pending_sync : commandReason(copy, row.purgeDenied);

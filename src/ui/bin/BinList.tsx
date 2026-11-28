@@ -83,7 +83,12 @@ function BinItem(props: BinListProps & { row: () => BinRow }) {
   const hold = () => syncHold(row(), props.paused ?? emptyPaused, props.online ?? true);
   const syncText = () => {
     const pending = entry().pending;
+    const failure = entry().restoreFailure;
+    if (failure) return copy().sync.restoreFailed(copy().failures[failure]);
     if (!pending) return entry().scope === 'hosted' ? copy().hosted : copy().onDevice;
+    if (pending.cancelRequested) return copy().sync.restoreRequested;
+    if (pending.intent === 'restore' && pending.stage !== 'conflict')
+      return copy().sync[pending.stage === 'queued' ? 'restoreQueued' : 'restoreDispatched'];
     const held = hold();
     if (held) return copy().sync[held];
     if (pending.stage !== 'conflict') return copy().sync[pending.stage];
@@ -184,15 +189,18 @@ function BinItem(props: BinListProps & { row: () => BinRow }) {
           <dd>
             <span
               data-bin-sync={hold() ?? entry().pending?.stage ?? entry().scope}
-              role={entry().pending?.stage === 'conflict' ? 'note' : undefined}
+              role={
+                entry().pending?.stage === 'conflict' || entry().restoreFailure ? 'note' : undefined
+              }
             >
               {syncText()}
             </span>
             <Show
               when={
                 props.onSyncOnce &&
-                props.paused?.has(entry().entity.projectId) &&
-                (entry().pending?.stage === 'queued' || entry().pending?.stage === 'dispatched')
+                entry().pending &&
+                (entry().pending?.stage === 'conflict' ||
+                  props.paused?.has(entry().entity.projectId))
               }
             >
               <button

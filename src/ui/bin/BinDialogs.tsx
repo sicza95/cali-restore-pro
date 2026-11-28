@@ -14,6 +14,7 @@ export function BinSyncOnceDialog(props: {
   language: Language;
   busy: boolean;
   online: boolean;
+  paused: boolean;
   error?: string;
   onConfirm: () => void;
   onClose: () => void;
@@ -27,7 +28,7 @@ export function BinSyncOnceDialog(props: {
       onClose={props.onClose}
       fallbackFocus={props.fallbackFocus}
     >
-      <p>{copy().syncOnceHelp}</p>
+      <p>{props.paused ? copy().syncOnceHelp : copy().syncRetryHelp}</p>
       <Show when={props.error}>
         <p role="alert">{props.error}</p>
       </Show>

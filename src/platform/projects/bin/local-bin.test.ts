@@ -131,6 +131,7 @@ it('restores a surface through its trashed project as one dependency group', asy
   const child = await bin().trash(project, { kind: 'surface', objectId, surfaceId: south.id });
   await bin().trash(child.project!, { kind: 'project' });
   const plan = await bin().restore(child.entry.deletionId);
+  if ('deferred' in plan) throw new Error('Expected a completed restore');
   expect(plan.group).toHaveLength(2);
   const [back] = await projects();
   expect(back!.objects[0]!.surfaces.map(({ id }) => id)).toContain(south.id);

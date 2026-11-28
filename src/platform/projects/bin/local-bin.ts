@@ -16,7 +16,13 @@ import { prepareHostedRestore } from './hosted-restore';
 import { planExpiry, planPurge, terminalFence } from './plan-purge';
 import { planTrash, type BinCommandContext } from './plan-trash';
 import { reachableAssets } from './reachability';
-import { decodedEntry, prepareRestore, stripRevision, type RestoreOptions } from './restore-prep';
+import {
+  decodedEntry,
+  finishLocalCancel,
+  prepareRestore,
+  stripRevision,
+  type RestoreOptions,
+} from './restore-prep';
 import { entityRef, findEntity, surfacesOf } from './subtree';
 import type { BinActor, BinEntry, BinScope } from './types';
 
@@ -96,7 +102,7 @@ export function localBin(
   async function trash(project: SavedProject, target: BrowserTarget) {
     const synced =
       target.kind !== 'project' &&
-      (await vault.revisions().checkpoints()).some((row) => row.project === project.id);
+      (await vault.revisions().checkpoints()).find((row) => row.project === project.id);
     if (
       synced &&
       (await vault.binOutbox().list()).some(({ projectId }) => projectId === project.id)
@@ -136,6 +142,8 @@ export function localBin(
           projectId: project.id,
           intent: 'trash' as const,
           stage: 'queued' as const,
+          baseLocalRevision: synced.localRevision,
+          trashRevision: write.next.revision,
         }
       : undefined;
     await store().trash(sealed, write, journals, outbox);
@@ -146,27 +154,33 @@ export function localBin(
   async function restore(deletionId: string, options: RestoreOptions = {}) {
     const listed = (await store().list()).find(({ entry }) => entry.deletionId === deletionId);
     if (!listed) throw new Error('Bin entry not found');
+    const pending = listed.entry.pending;
+    const now = clock();
+    const outbox = vault.binOutbox();
+    const row =
+      pending && (await outbox.list()).find((item) => item.operationId === pending.operationId);
+    if (pending && !row) throw new BinError('stale_revision');
+    if (row) {
+      if (row.intent !== 'trash') throw new BinError('pending_sync');
+      if (row.stage === 'dispatched' || row.cancel) {
+        if (!row.cancel) await outbox.replace(row, { ...row, cancel: { options, at: now } });
+        return { deferred: true } as const;
+      }
+    }
     const prep = await prepareRestore(
       store(),
       await live(listed.entry.entity.projectId),
       deletionId,
       options,
       (entry) => context(entry.organisationId, entry.scope),
-      clock(),
+      now,
       vault,
     );
     const { entry } = prep;
-    if (entry.scope === 'local') await store().finish(prep.change);
-    else if (entry.pending?.stage === 'dispatched') throw new BinError('pending_sync');
-    else if (entry.pending) {
-      // Not accepted by the server: restoring cancels the queued trash on this device only.
-      if (prep.change.transitions.length !== 1) throw new BinError('pending_sync');
-      const row = (await vault.binOutbox().list()).find(
-        ({ operationId }) => operationId === entry.pending!.operationId,
-      );
-      if (!row) throw new BinError('stale_revision');
-      await store().finish({ ...prep.change, cancel: row });
-    } else await hosted().restore(prep, options, token());
+    if (row) await finishLocalCancel(store(), prep, row);
+    else if (entry.pending) throw new BinError('stale_revision');
+    else if (entry.scope === 'local') await store().finish(prep.change);
+    else await hosted().restore(prep, options, token());
     return prep.plan;
   }
 

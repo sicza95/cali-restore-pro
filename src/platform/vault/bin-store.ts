@@ -6,6 +6,7 @@ import { assertID } from './file-format';
 import type { LocalFile } from './file-store';
 import type { JournalWrite, ProjectRow } from './project-store';
 import { advanceCheckpoint, type BinOutboxRow } from './bin-outbox';
+import { sameOutboxRow } from './bin-outbox-state';
 import { binTransaction, getThen as get } from './bin-transaction';
 import type { HostedOutcome } from '../projects/bin/hosted-remote';
 import type { SyncCheckpoint } from './revision-queue';
@@ -310,7 +311,10 @@ export function binDocuments(root: CryptoKey, account: string, stamp: string, si
           const cancel = change.cancel;
           if (cancel)
             return get(rows, key(cancel.projectId, cancel.operationId), (value) => {
-              if ((value as BinOutboxRow | undefined)?.stage === 'dispatched' || !value)
+              if (
+                cancel.stage === 'dispatched' ||
+                !sameOutboxRow(value as BinOutboxRow | undefined, cancel)
+              )
                 return abort();
               rows.delete(key(cancel.projectId, cancel.operationId));
               commit();

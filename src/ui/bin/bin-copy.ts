@@ -36,13 +36,16 @@ const en = {
     paused: 'Not on the server yet: syncing is off for this project.',
     offline: 'Not on the server yet: this device is offline. It is sent when you reconnect.',
     dispatched: 'Sending to the server…',
+    restoreRequested: 'Restore requested. It runs once the server confirms the deletion.',
+    restoreQueued: 'Restore requested. Waiting to sync the project.',
+    restoreDispatched: 'Restoring on the server…',
+    restoreFailed: (reason: string) => `The item is still in the Bin. ${reason}`,
     conflict: (reason: string) =>
       `Not on the server yet. ${reason} Restore it to undo the deletion.`,
   },
   /** Why the server refused a deletion; other codes use the general failure text. */
   syncFailures: {
-    stale_revision:
-      'The project changed on another device. Restore this item here before syncing the project.',
+    stale_revision: 'The project changed on another device.',
     quota_exceeded: 'There is not enough server storage for its recovery copy.',
     forbidden: 'You can no longer change this project on the server.',
   } as Partial<Record<BinFailureCode, string>>,
@@ -62,6 +65,7 @@ const en = {
   working: 'Working…',
   syncOnce: 'Sync once',
   syncOnceHelp: 'This also sends other saved changes to this project. Automatic sync stays off.',
+  syncRetryHelp: 'Try sending this change to the server again.',
   loading: 'Loading the Bin…',
   failed: 'The Bin could not be read on this device.',
   retry: 'Try again',
@@ -158,12 +162,15 @@ export const binCopy = defineCopy({
       paused: 'Még nincs a szerveren: a projekt szinkronizálása ki van kapcsolva.',
       offline: 'Még nincs a szerveren: az eszköz offline. Az újracsatlakozáskor elküldjük.',
       dispatched: 'Küldés a szerverre…',
+      restoreRequested: 'A visszaállítás a törlés szerveres megerősítésére vár.',
+      restoreQueued: 'A visszaállítás a projekt szinkronizálására vár.',
+      restoreDispatched: 'Visszaállítás a szerveren…',
+      restoreFailed: (reason: string) => `Az elem a lomtárban maradt. ${reason}`,
       conflict: (reason: string) =>
         `Még nincs a szerveren. ${reason} Visszaállítással visszavonhatod a törlést.`,
     },
     syncFailures: {
-      stale_revision:
-        'A projekt egy másik eszközön megváltozott. Szinkronizálás előtt állítsd vissza itt ezt az elemet.',
+      stale_revision: 'A projekt egy másik eszközön megváltozott.',
       quota_exceeded: 'Nincs elég tárhely a szerveren a helyreállítási másolatához.',
       forbidden: 'Ezt a projektet már nem módosíthatod a szerveren.',
     },
@@ -182,6 +189,7 @@ export const binCopy = defineCopy({
     cancel: 'Mégse',
     working: 'Folyamatban…',
     syncOnce: 'Egyszeri szinkronizálás',
+    syncRetryHelp: 'Próbáld újra elküldeni ezt a módosítást a szerverre.',
     syncOnceHelp:
       'A projekt többi mentett módosítását is elküldjük. Az automatikus szinkronizálás kikapcsolva marad.',
     loading: 'A lomtár betöltése…',

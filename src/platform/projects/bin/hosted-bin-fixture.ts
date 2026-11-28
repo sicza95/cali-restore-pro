@@ -11,17 +11,18 @@ import { connect, estimateTable, reportTable, vaultTable } from '../../vault/sto
 import type { LocalVault } from '../../vault/vault';
 import { editorSync } from '../editor-sync';
 import { localProjects, newObject, newProject, newSurface } from '../projects';
-import type { RevisionHead, RevisionWrite } from '../revisions';
+import { sealRevision, type RevisionHead, type RevisionWrite } from '../revisions';
 import type { SavedProjectV2 } from '../types';
 import type { HostedChunk, HostedCommand } from './hosted-remote';
 import { localBin } from './local-bin';
+import { stripRevision } from './restore-prep';
 
 /** Test-only fake of the hosted Bin and revision endpoints with one synthetic device. */
 export const account = '11111111-1111-4111-8111-111111111111';
 export const epoch = '22222222-2222-4222-8222-222222222222';
 export const deadline = '2027-01-01T00:00:00Z';
 
-type Fail = { status: number; error: string } | 'lost';
+type Fail = { status: number; error: string } | 'lost' | 'unsent';
 type Retained = { trash: NonNullable<HostedCommand['trash']>; version: number };
 
 export const fake = {
@@ -113,11 +114,16 @@ async function server(input: string | URL | Request, init?: RequestInit) {
     });
   }
   const command = body as HostedCommand;
+  if (fake.fails[0] === 'unsent') {
+    fake.fails.shift();
+    throw new TypeError('Failed to fetch');
+  }
   fake.commands.push(command);
   const saved = fake.receipts.get(command.operationId);
   if (saved?.digest === command.digest) return Response.json(saved.outcome);
   const fail = fake.fails.shift();
-  if (fail && fail !== 'lost') return Response.json({ error: fail.error }, { status: fail.status });
+  if (typeof fail === 'object')
+    return Response.json({ error: fail.error }, { status: fail.status });
   if (command.head && command.head.expected !== fake.head)
     return Response.json({ error: 'stale_revision' }, { status: 409 });
   if (command.head) fake.savedHead = { ...command.head, revision: ++fake.head };
@@ -191,6 +197,13 @@ export const sync = () => editorSync(fake.vault);
 export const local = async () => (await localProjects(fake.vault).list())[0]!;
 export const checkpoint = async () => (await fake.vault.revisions().checkpoints())[0]!;
 export const entries = async () => (await bin().list()).map(({ entry }) => entry);
+
+export async function writeRemote(project: SavedProjectV2) {
+  const key = await fake.vault.revisions().projectKey(project.id, epoch);
+  const base = { epoch, head: fake.savedHead };
+  const write = await sealRevision(project.id, base, key, JSON.stringify(stripRevision(project)));
+  fake.savedHead = { ...write, revision: ++fake.head };
+}
 
 export async function hosted(): Promise<SavedProjectV2> {
   const value = newProject('Chapel', null, null, 'EUR', undefined, account);

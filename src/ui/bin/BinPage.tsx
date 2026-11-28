@@ -109,7 +109,11 @@ export function BinPage(props: { vault: LocalVault; account: string; organisatio
   };
 
   async function inspectRestore(row: BinRow) {
-    if (row.entry.scope === 'hosted' && !row.entry.pending) return;
+    if (
+      row.entry.scope === 'hosted' &&
+      (!row.entry.pending || row.entry.pending.stage === 'dispatched')
+    )
+      return;
     const local = device();
     if (local?.status !== 'fulfilled') throw new BinError('stale_revision');
     const entries = local.value.map(({ entry }) => entry);
@@ -139,7 +143,11 @@ export function BinPage(props: { vault: LocalVault; account: string; organisatio
           ? await bin.restoreRemote(props.organisation, entity.projectId, target)
           : await bin.restore(deletionId);
         message =
-          plan.group.length > 1 ? copy().restoredWithParent(row.name) : copy().restored(row.name);
+          'deferred' in plan
+            ? copy().sync.restoreRequested
+            : plan.group.length > 1
+              ? copy().restoredWithParent(row.name)
+              : copy().restored(row.name);
       }
     } else {
       if (current.remotePurge) {

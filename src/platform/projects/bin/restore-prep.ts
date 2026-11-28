@@ -1,4 +1,5 @@
 import type { BinDocuments, ProjectWrite } from '../../vault/bin-store';
+import type { BinOutboxRow } from '../../vault/bin-outbox';
 import { upgradeProject } from '../projects';
 import type { ProjectV2, SavedProject, SavedProjectV2 } from '../types';
 import { decodeBundle } from './bundle';
@@ -66,6 +67,12 @@ export function planRestores(
   return combined;
 }
 export type PreparedRestore = Awaited<ReturnType<typeof prepareRestore>>;
+
+/** Cancels an unaccepted trash and restores its subtree in the same local commit. */
+export function finishLocalCancel(store: BinDocuments, prep: PreparedRestore, row: BinOutboxRow) {
+  if (prep.change.transitions.length !== 1) throw new BinError('pending_sync');
+  return store.finish({ ...prep.change, cancel: row });
+}
 
 /**
  * Plans a restore against the current local graph and seals the next project row, without

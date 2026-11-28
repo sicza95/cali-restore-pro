@@ -25,6 +25,7 @@ export type BinPending = {
   stage: BinPendingStage;
   /** Why a hosted command stopped; shown until it is retried or cancelled. */
   failure?: BinFailureCode;
+  cancelRequested?: true;
 };
 
 /** Saved-content classes a recovery bundle may declare. */
@@ -90,6 +91,8 @@ export type BinEntry = {
   sourceRevision: number;
   operationId: string;
   pending: BinPending | null;
+  /** Last refusal of a deferred restore, shown on the retained entry. */
+  restoreFailure?: BinFailureCode;
 };
 
 /** Kept for the project's lifetime so stale writers cannot resurrect an identity. */

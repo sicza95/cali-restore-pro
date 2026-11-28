@@ -1,6 +1,7 @@
 import { importCode, newCode, open, seal } from './crypto';
 import type { Envelope } from './crypto';
-import { accountRange, binOutboxTable, projectTable } from './store';
+import { checkOrdinarySync } from './bin-outbox-state';
+import { accountRange, projectTable } from './store';
 import { revisionBlockFor, revisionRemote, sealRevision } from '../projects/revisions';
 import type {
   RevisionBase,
@@ -102,15 +103,10 @@ export function revisionQueue(
             commit();
           };
         };
-        const checkBin = () => {
-          const pending = store.transaction
-            .objectStore(binOutboxTable)
-            .getKey(IDBKeyRange.bound(key, [...key, []]));
-          pending.onsuccess = () => {
-            if (pending.result === undefined) commitReviewed();
-            else result(false);
-          };
-        };
+        const checkBin = () =>
+          checkOrdinarySync(store.transaction, key, (held) =>
+            held ? result(false) : commitReviewed(),
+          );
         if (next?.editor && !next.blocked) {
           const check = sync.get(key);
           check.onsuccess = () => {
