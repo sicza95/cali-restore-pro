@@ -245,7 +245,8 @@ it('rejects unknown versions, malformed headers and oversized indexes', () => {
   const header = backupHeader(32);
   expect(backupVersion(header)).toBe(2);
   expect(() => indexSize(header.slice(1))).toThrow();
-  header[7] = 51;
+  expect(backupVersion(backupHeader(32, 3))).toBe(3);
+  header[7] = 52;
   expect(() => indexSize(header)).toThrow();
   expect(() => indexSize(backupHeader(maxIndexBytes + 1))).toThrow();
 });

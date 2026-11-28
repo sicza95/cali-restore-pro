@@ -1,4 +1,4 @@
-import { createSignal, onCleanup, Show } from 'solid-js';
+import { createSignal, createUniqueId, onCleanup, Show } from 'solid-js';
 import type { SavedProject } from '../../platform/projects/types';
 import { plaintextCode } from '../../platform/vault/aead';
 import type { LocalVault } from '../../platform/vault/vault';
@@ -12,8 +12,8 @@ type Props = {
   busy: boolean;
   run: (task: () => Promise<void>) => Promise<boolean>;
 } & (
-  | { project: string; onRestored?: never }
-  | { project?: never; onRestored: (project: SavedProject) => void }
+  | { project: string; onRestored?: never; onOpen?: never }
+  | { project?: never; onRestored: (project: SavedProject) => void; onOpen: (id: string) => void }
 );
 
 export function ProjectBackup(props: Props) {
@@ -24,6 +24,9 @@ export function ProjectBackup(props: Props) {
   const [error, setError] = createSignal('');
   const [cancelled, setCancelled] = createSignal(false);
   const [download, setDownload] = createSignal<string>();
+  const [includeBin, setIncludeBin] = createSignal(false);
+  const [restored, setRestored] = createSignal<{ id: string; expired: number }>();
+  const binHint = createUniqueId();
 
   function clearDownload() {
     const url = download();
@@ -45,6 +48,7 @@ export function ProjectBackup(props: Props) {
       setProgress(0);
       setError('');
       setCancelled(false);
+      setRestored(undefined);
       clearDownload();
       try {
         await work({ signal: controller.signal, progress: setProgress });
@@ -73,54 +77,93 @@ export function ProjectBackup(props: Props) {
       <Show
         when={props.project}
         fallback={
-          <form
-            class="project-fields"
-            onSubmit={(event) => {
-              event.preventDefault();
-              const form = event.currentTarget;
-              const fields = new FormData(form);
-              const file = fields.get('archive');
-              if (!(file instanceof File)) return;
-              execute(async (options) => {
-                // No backup key while encryption is off (aead.ts).
-                const project = await props.vault
-                  .projectBackups()
-                  .import(file, plaintextCode, options);
-                form.reset();
-                props.onRestored?.(project);
-              });
-            }}
+          <Show
+            when={restored()}
+            fallback={
+              <form
+                class="project-fields"
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  const form = event.currentTarget;
+                  const fields = new FormData(form);
+                  const file = fields.get('archive');
+                  if (!(file instanceof File)) return;
+                  execute(async (options) => {
+                    // No backup key while encryption is off (aead.ts).
+                    const project = await props.vault
+                      .projectBackups()
+                      .import(file, plaintextCode, options);
+                    form.reset();
+                    props.onRestored?.(project);
+                    if (project.skippedExpiredBinEntries)
+                      setRestored({ id: project.id, expired: project.skippedExpiredBinEntries });
+                    else props.onOpen?.(project.id);
+                  });
+                }}
+              >
+                <label>
+                  {c().file}
+                  <input
+                    type="file"
+                    name="archive"
+                    accept=".crproject"
+                    required
+                    disabled={props.busy}
+                  />
+                </label>
+                <button data-control-id="backup.restore" disabled={props.busy}>
+                  {c().restore}
+                </button>
+              </form>
+            }
           >
-            <label>
-              {c().file}
-              <input
-                type="file"
-                name="archive"
-                accept=".crproject"
-                required
-                disabled={props.busy}
-              />
-            </label>
-            <button data-control-id="backup.restore" disabled={props.busy}>
-              {c().restore}
-            </button>
-          </form>
+            {(result) => (
+              <div class="project-backup-result">
+                <p role="status">{c().expiredBin(result().expired)}</p>
+                <button type="button" onClick={() => props.onOpen?.(result().id)}>
+                  {c().openProject}
+                </button>
+              </div>
+            )}
+          </Show>
         }
       >
         {(id) => (
-          <button
-            data-control-id="backup.export"
-            disabled={props.busy}
-            onClick={() =>
-              execute(async (options) => {
-                const { blob } = await props.vault.projectBackups().export(id(), options);
-                options.signal.throwIfAborted();
-                setDownload(URL.createObjectURL(blob));
-              })
-            }
-          >
-            {c().prepare}
-          </button>
+          <>
+            <label class="project-backup-bin">
+              <input
+                type="checkbox"
+                data-control-id="backup.include-bin"
+                aria-describedby={binHint}
+                checked={includeBin()}
+                disabled={props.busy}
+                onChange={(event) => {
+                  setIncludeBin(event.currentTarget.checked);
+                  clearDownload();
+                }}
+              />
+              {c().includeBin}
+            </label>
+            <small id={binHint} class="project-backup-bin-hint">
+              {c().binHint}
+            </small>
+            <button
+              data-control-id="backup.export"
+              disabled={props.busy}
+              onClick={() =>
+                execute(async (options) => {
+                  const { blob } = await props.vault.projectBackups().export(id(), {
+                    ...options,
+                    includeBin: includeBin(),
+                  });
+                  options.signal.throwIfAborted();
+                  setDownload(URL.createObjectURL(blob));
+                })
+              }
+            >
+              {c().prepare}
+            </button>
+          </>
         )}
       </Show>
       <Show when={transfer()}>

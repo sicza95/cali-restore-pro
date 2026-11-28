@@ -23,15 +23,38 @@ export async function encodeBundle(
   epoch: number | null,
   chunkBytes = binChunkBytes,
 ): Promise<BinBundle> {
-  const bytes = new TextEncoder().encode(canonical(capture.body));
+  return encodeRecoveryBody(
+    {
+      schema: binManifestSchema,
+      deletionId: plan.entry.deletionId,
+      entity: plan.entry.entity,
+      roots: subtreeIds(plan.captured),
+      assets: plan.pins,
+      documents: capture.documents,
+      coverage: captureCoverage(plan, capture),
+      sourceRevision: plan.entry.sourceRevision,
+      sourceEpoch: epoch,
+      counts: plan.entry.counts,
+    },
+    capture.body,
+    capture.assetBytes,
+    chunkBytes,
+  );
+}
+
+/** Rebuilds the digest and chunk descriptors after a portable restore rebinds the body. */
+export async function encodeRecoveryBody(
+  metadata: Omit<BinManifest, 'chunks' | 'logicalBytes'>,
+  body: BinRecoveryBody,
+  assetBytes: number,
+  chunkBytes: number,
+): Promise<BinBundle> {
+  const bytes = new TextEncoder().encode(canonical(body));
   const chunks: Bytes[] = [];
   for (let offset = 0; offset < bytes.length; offset += chunkBytes)
     chunks.push(bytes.slice(offset, offset + chunkBytes));
   const manifest: BinManifest = {
-    schema: binManifestSchema,
-    deletionId: plan.entry.deletionId,
-    entity: plan.entry.entity,
-    roots: subtreeIds(plan.captured),
+    ...metadata,
     chunks: await Promise.all(
       chunks.map(async (chunk, index) => ({
         index,
@@ -39,13 +62,7 @@ export async function encodeBundle(
         bytes: chunk.length,
       })),
     ),
-    assets: plan.pins,
-    documents: capture.documents,
-    coverage: captureCoverage(plan, capture),
-    sourceRevision: plan.entry.sourceRevision,
-    sourceEpoch: epoch,
-    logicalBytes: bytes.length + capture.assetBytes,
-    counts: plan.entry.counts,
+    logicalBytes: bytes.length + assetBytes,
   };
   const ref = { schema: manifest.schema, sha256: await manifestDigest(manifest) };
   return { manifest, ref, chunks };

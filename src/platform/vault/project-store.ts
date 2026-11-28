@@ -13,11 +13,19 @@ import {
   journalTable,
   patternTable,
   thumbnailTable,
+  binFenceTable,
 } from './store';
 import type { VaultRow } from './store';
 import { abortOnSignal, abortTransaction } from './transaction-abort';
 import type { LocalFile } from './file-store';
 import type { BackupDocuments } from './backup-documents';
+import {
+  backupBinTables,
+  captureBin,
+  restoreBin,
+  type CapturedBin,
+  type RestoredBin,
+} from './backup-bin-store';
 
 export type JournalRef = { project: string; surface: string; source: string };
 export type JournalWrite = { ref: JournalRef; expected: number; text: string };
@@ -58,13 +66,14 @@ export function projectDocuments(
     withJournal = false,
     withDocuments = false,
     withThumbnails = false,
+    extraTables: string[] = [],
   ) {
     operation.throwIfAborted();
     const db = await connect();
     try {
       operation.throwIfAborted();
       return await new Promise<T>((resolve, reject) => {
-        const tables = [vaultTable, table];
+        const tables = [vaultTable, table, ...extraTables];
         if (withFiles) tables.push(fileTable);
         if (withJournal) tables.push(journalTable);
         if (withDocuments) tables.push(estimateTable, reportTable);
@@ -159,6 +168,7 @@ export function projectDocuments(
       text: string,
       originals: RestoredOriginal[],
       documents: BackupDocuments = {},
+      bin?: { entries: RestoredBin[]; liveAssets: ReadonlySet<string> },
     ) {
       assertID(id);
       if (table !== projectTable) throw new Error('Invalid restore store');
@@ -181,31 +191,38 @@ export function projectDocuments(
               ],
         ),
       );
-      await transact<void>(
+      return transact<number>(
         'readwrite',
         (store, finish, abort) => {
-          try {
-            store.add({ id, revision: 1, envelope } satisfies ProjectRow, [account, id]);
-            for (const { table, envelope } of prepared)
-              store.transaction
-                .objectStore(table)
-                .add({ id, revision: 1, envelope } satisfies ProjectRow, [account, id]);
-            const files = store.transaction.objectStore(fileTable);
-            for (const original of originals) {
-              files.add(original.header, [account, original.id]);
-              original.parts.forEach((part, index) =>
-                files.add(part, [account, original.id, index]),
-              );
+          const write = (assets: Set<string>, skippedExpired: number) => {
+            try {
+              store.add({ id, revision: 1, envelope } satisfies ProjectRow, [account, id]);
+              for (const { table, envelope } of prepared)
+                store.transaction
+                  .objectStore(table)
+                  .add({ id, revision: 1, envelope } satisfies ProjectRow, [account, id]);
+              const files = store.transaction.objectStore(fileTable);
+              for (const original of originals) {
+                if (bin && !bin.liveAssets.has(original.id) && !assets.has(original.id)) continue;
+                files.add(original.header, [account, original.id]);
+                original.parts.forEach((part, index) =>
+                  files.add(part, [account, original.id, index]),
+                );
+              }
+              finish(skippedExpired);
+            } catch {
+              abort();
             }
-            finish(undefined);
-          } catch {
-            abort();
-          }
+          };
+          if (bin?.entries.length) restoreBin(store.transaction, account, bin.entries, write);
+          else write(new Set(), 0);
         },
         true,
         signal,
         false,
         true,
+        false,
+        bin?.entries.length ? [...backupBinTables, binFenceTable] : [],
       );
     },
     /**
@@ -248,20 +265,29 @@ export function projectDocuments(
         true,
       );
     },
-    async backupRows(id: string) {
+    async backupRows(id: string, includeBin = false) {
       assertID(id);
       if (table !== projectTable) throw new Error('Invalid backup store');
+      let bin: CapturedBin[] = [];
       const rows = await transact<(ProjectRow | undefined)[]>(
         'readonly',
         (store, finish) => {
           const tables = [projectTable, estimateTable, reportTable];
           const values: (ProjectRow | undefined)[] = [];
-          let remaining = tables.length;
+          let remaining = tables.length + Number(includeBin);
+          const complete = () => {
+            if (--remaining === 0) finish(values);
+          };
+          if (includeBin)
+            captureBin(store.transaction, account, id, (entries) => {
+              bin = entries;
+              complete();
+            });
           tables.forEach((name, index) => {
             const request = store.transaction.objectStore(name).get([account, id]);
             request.onsuccess = () => {
               values[index] = request.result as ProjectRow | undefined;
-              if (--remaining === 0) finish(values);
+              complete();
             };
           });
         },
@@ -269,6 +295,8 @@ export function projectDocuments(
         signal,
         false,
         true,
+        false,
+        includeBin ? backupBinTables : [],
       );
       const texts = await Promise.all(
         rows.map((row, index) => {
@@ -287,6 +315,7 @@ export function projectDocuments(
         project: texts[0],
         estimate: texts[1],
         report: texts[2],
+        ...(includeBin ? { bin } : {}),
       };
     },
     async changed(id: string, after: number) {

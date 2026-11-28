@@ -314,10 +314,10 @@ export function ProjectsLevel(props: { ws: Workspace }) {
             language={ws.language}
             busy={ws.busy()}
             run={ws.run}
-            onRestored={(project) => {
-              ws.update(project);
+            onRestored={ws.update}
+            onOpen={(id) => {
               setDialog(undefined);
-              ws.navigate(projectHref(project.id));
+              ws.navigate(projectHref(id));
             }}
           />
         </DialogShell>

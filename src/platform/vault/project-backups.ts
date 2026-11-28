@@ -1,4 +1,3 @@
-import { remapSurfaceImages } from '../projects/surface-attachments';
 import { validateProject } from '../projects/projects';
 import { projectAssetIds, remapEntityAssets } from '../projects/browser/assets';
 import type { Project } from '../projects/types';
@@ -18,6 +17,22 @@ import type { RestoredOriginal } from './project-store';
 import { documentShapes, restoreDocuments } from './backup-documents';
 import type { BackupDocuments, DocumentShape } from './backup-documents';
 import {
+  binFrameBytes,
+  binIndex,
+  decodeBinEntry,
+  openBackupBin,
+  type BackupBin,
+  type DecodedBackupBin,
+} from './backup-bin';
+import {
+  backupGraphRemap,
+  backupIdentities,
+  rebindBackupBin,
+  type CopyOptions,
+} from './backup-bin-remap';
+import { binDocuments } from './bin-store';
+import { existingBinIds } from './backup-bin-store';
+import {
   backupCipher,
   backupHeader,
   backupHeaderBytes,
@@ -33,11 +48,13 @@ type BackupIndex = {
   projectRevision?: number;
   originals: Original[];
   documents?: DocumentShape[];
+  bin?: BackupBin;
 };
 type Options = {
   signal?: AbortSignal;
   progress?: (fraction: number) => void;
-  copy?: { name: string; createdBy: string | null };
+  copy?: CopyOptions;
+  includeBin?: boolean;
 };
 const encode = new TextEncoder();
 const decode = new TextDecoder('utf-8', { fatal: true });
@@ -76,10 +93,18 @@ function attachmentIds(project: Project) {
   return ids;
 }
 
-function archiveSize(indexBytes: number, originals: Original[], documents: DocumentShape[] = []) {
+function archiveSize(
+  indexBytes: number,
+  originals: Original[],
+  documents: DocumentShape[],
+  bin?: BackupBin,
+) {
   const bytes = originals.reduce(
     (total, shape) => total + shape.manifestBytes + shape.sourceBytes + 16 * chunkCount(shape),
-    backupHeaderBytes + indexBytes + documents.reduce((total, shape) => total + shape.bytes, 0),
+    backupHeaderBytes +
+      indexBytes +
+      binFrameBytes(bin) +
+      documents.reduce((total, shape) => total + shape.bytes, 0),
   );
   if (indexBytes > maxIndexBytes || bytes > maxBackupBytes) throw new Error('Backup is too large');
   return bytes;
@@ -98,11 +123,20 @@ export function projectBackups(
   return {
     async export(projectId: string, options: Options = {}) {
       const signal = signalFor(options);
-      const captured = await projectDocuments(root, account, stamp, signal).backupRows(projectId);
+      const includeBin = options.includeBin === true;
+      const captured = await projectDocuments(root, account, stamp, signal).backupRows(
+        projectId,
+        includeBin,
+      );
       if (!captured.project) throw new Error('Project unavailable');
       const project = validateProject(JSON.parse(captured.project) as Project, projectId);
+      const bin = includeBin
+        ? await openBackupBin(captured.bin ?? [], root, account, project, signal)
+        : undefined;
+      const ids = attachmentIds(project);
+      for (const { pins } of bin?.bin.entries ?? []) for (const pin of pins) ids.add(pin);
       const originals: Original[] = [];
-      for (const id of attachmentIds(project)) {
+      for (const id of ids) {
         signal.throwIfAborted();
         const row = await files.header(id);
         if (!row?.ready || row.project !== projectId) throw new Error('Original unavailable');
@@ -124,19 +158,23 @@ export function projectBackups(
           projectRevision: captured.revision,
           originals,
           documents,
+          ...(bin ? { bin: bin.bin } : {}),
         } satisfies BackupIndex),
       );
-      const total = archiveSize(index.byteLength + 16, originals, documents);
-      const header = backupHeader(index.byteLength + 16);
+      const total = archiveSize(index.byteLength + 16, originals, documents, bin?.bin);
+      const header = backupHeader(index.byteLength + 16, includeBin ? 3 : 2);
       const code = newCode();
       const archive = await backupCipher(code, header);
       const parts: BlobPart[] = [header, await archive.seal(index)];
       let offset = header.length + index.byteLength + 16;
-      for (const record of records) {
+      for (const plain of [...records.map(({ bytes }) => bytes), ...(bin?.frames ?? [])]) {
         signal.throwIfAborted();
-        parts.push(await archive.seal(record.bytes));
-        offset += record.bytes.length + 16;
-        record.bytes.fill(0);
+        try {
+          parts.push(await archive.seal(plain));
+          offset += plain.length + 16;
+        } finally {
+          plain.fill(0);
+        }
         options.progress?.(offset / total);
       }
       for (const shape of originals) {
@@ -177,22 +215,22 @@ export function projectBackups(
         return plain;
       };
 
-      const {
-        project,
-        projectRevision,
-        originals,
-        documents: shapes,
-      } = JSON.parse(decode.decode(await read(indexBytes))) as BackupIndex;
-      const documents = backupVersion(header) === 1 ? [] : documentShapes(shapes);
-      if (backupVersion(header) === 1 && shapes !== undefined)
-        throw new Error('Invalid legacy index');
+      const index = JSON.parse(decode.decode(await read(indexBytes))) as BackupIndex;
+      const { project, projectRevision, originals, documents: shapes } = index;
+      const version = backupVersion(header);
+      const documents = version === 1 ? [] : documentShapes(shapes);
+      if (version === 1 && shapes !== undefined) throw new Error('Invalid legacy index');
       if (!Array.isArray(originals)) throw new Error('Invalid original index');
       const ids = attachmentIds(project);
+      const bin = binIndex(index, version, project.id);
+      for (const { pins } of bin?.entries ?? []) for (const pin of pins) ids.add(pin);
+      const assetSizes = new Map<string, number>();
       for (const shape of originals) {
         assertShape(shape);
         if (!ids.delete(shape.id)) throw new Error('Unexpected or repeated original');
+        assetSizes.set(shape.id, shape.sourceBytes + shape.manifestBytes);
       }
-      if (ids.size || archiveSize(indexBytes, originals, documents) !== blob.size)
+      if (ids.size || archiveSize(indexBytes, originals, documents, bin) !== blob.size)
         throw new Error('Incomplete or oversized backup');
 
       const id = crypto.randomUUID();
@@ -203,6 +241,24 @@ export function projectBackups(
           records[shape.kind] = decode.decode(plain);
         } finally {
           new Uint8Array(plain).fill(0);
+        }
+      }
+      const entries: DecodedBackupBin[] = [];
+      for (const item of bin?.entries ?? []) {
+        const chunks: Uint8Array<ArrayBuffer>[] = [];
+        const assetBytes = item.pins.reduce((total, id) => total + assetSizes.get(id)!, 0);
+        let payloadBytes = 0;
+        try {
+          for (const { bytes } of item.manifest.chunks) {
+            chunks.push(new Uint8Array(await read(bytes + 16)));
+            payloadBytes += bytes;
+            options.progress?.(offset / blob.size);
+          }
+          if (item.manifest.logicalBytes !== payloadBytes + assetBytes)
+            throw new Error('Invalid backup Bin size');
+          entries.push(await decodeBinEntry(project, item, chunks));
+        } finally {
+          for (const chunk of chunks) chunk.fill(0);
         }
       }
       const fileIds = new Map<string, string>();
@@ -234,6 +290,8 @@ export function projectBackups(
           parts,
         });
       }
+      const identities = backupIdentities(options.copy);
+      const graph = backupGraphRemap(fileIds, identities);
       const next = validateProject(
         {
           ...remapEntityAssets(project, fileIds),
@@ -241,48 +299,43 @@ export function projectBackups(
           ...(project.assets
             ? { assets: project.assets.map((asset) => ({ ...asset, id: fileIds.get(asset.id)! })) }
             : {}),
-          objects: project.objects.map((object) => ({
-            ...remapEntityAssets(object, fileIds),
-            surfaces: object.surfaces.map((surface) =>
-              remapEntityAssets(remapSurfaceImages(surface, fileIds), fileIds),
-            ),
-          })),
+          objects: project.objects.map(graph.object),
         },
         id,
       );
       if (options.copy) {
-        const fresh = () => ({
-          id: crypto.randomUUID(),
-          createdAt: Date.now(),
-          updatedAt: Date.now(),
-          createdBy: options.copy!.createdBy,
-        });
         next.name = options.copy.name;
         next.archived = false;
         next.createdAt = Date.now();
         next.updatedAt = Date.now();
         next.createdBy = options.copy.createdBy;
-        next.objects = next.objects.map((object) => ({
-          ...object,
-          ...fresh(),
-          surfaces: object.surfaces.map((surface) => ({
-            ...surface,
-            ...fresh(),
-            checkpoints: surface.checkpoints?.map((checkpoint) => ({
-              ...checkpoint,
-              id: crypto.randomUUID(),
-            })),
-          })),
-        }));
-        validateProject(next, id);
       }
-      await projectDocuments(root, account, stamp, signal).restore(
+      const existing =
+        !options.copy && entries.length
+          ? await existingBinIds(account, stamp, signal)
+          : new Set<string>();
+      const recovery = await rebindBackupBin(
+        binDocuments(root, account, stamp, signal),
+        entries,
+        next,
+        fileIds,
+        identities,
+        assetSizes,
+        existing,
+        signal,
+      );
+      const skippedExpiredBinEntries = await projectDocuments(root, account, stamp, signal).restore(
         id,
         JSON.stringify(next),
         restored,
         options.copy ? {} : restoreDocuments(records, project.id, id, fileIds, projectRevision),
+        bin ? { entries: recovery, liveAssets: projectAssetIds(next) } : undefined,
       );
-      return { ...next, revision: 1 };
+      const result = { ...next, revision: 1 };
+      // Import callers can save this as a project. Keep the transfer result out of its document.
+      return Object.defineProperty(result, 'skippedExpiredBinEntries', {
+        value: skippedExpiredBinEntries,
+      }) as typeof result & { skippedExpiredBinEntries: number };
     },
   };
 }

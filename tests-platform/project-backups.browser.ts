@@ -2,6 +2,7 @@ import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 import { aead } from '../src/platform/vault/aead';
+import { chooseLanguage } from './app-navigation';
 import { previewOrigin } from './files-origins';
 import { dng } from './fixtures/images';
 import { offlineSwitch } from './go-offline';
@@ -67,6 +68,14 @@ test('download and restore an encrypted project through the controls in a fresh 
   await page.locator('[data-control-id="surface.project"]').click();
   await openProjectSettings(page);
   await page.getByText('Export backup', { exact: true }).click();
+  const includeBin = page.getByRole('checkbox', { name: 'Include Bin' });
+  await expect(includeBin).not.toBeChecked();
+  await expect(includeBin).toHaveAccessibleDescription(/original recovery deadlines/);
+  await includeBin.focus();
+  await includeBin.press('Space');
+  await expect(includeBin).toBeChecked();
+  await page.getByRole('button', { name: 'Prepare backup' }).scrollIntoViewIfNeeded();
+  await page.screenshot({ path: info.outputPath('include-bin-landscape.png') });
   await page.getByRole('button', { name: 'Prepare backup' }).click();
   const downloaded = page.waitForEvent('download');
   await page.getByRole('link', { name: 'Download backup' }).click();
@@ -116,6 +125,51 @@ test('download and restore an encrypted project through the controls in a fresh 
   } finally {
     await fresh.close();
   }
+});
+
+test('shows the skipped Bin count before opening a restored project', async ({ page }, info) => {
+  await page.setViewportSize({ width: 834, height: 1194 });
+  await openFreshVault(page);
+  await chooseLanguage(page, 'hu');
+  await browserReady(page);
+  const bytes = await page.evaluate(async () => {
+    const load = (path: string): Promise<unknown> => import(path);
+    const { LocalVault } = (await load(
+      '/src/platform/vault/vault.ts',
+    )) as typeof import('../src/platform/vault/vault');
+    const { localProjects, newProject } = (await load(
+      '/src/platform/projects/projects.ts',
+    )) as typeof import('../src/platform/projects/projects');
+    const { localBin } = (await load(
+      '/src/platform/projects/bin/local-bin.ts',
+    )) as typeof import('../src/platform/projects/bin/local-bin');
+    const vault = new LocalVault('expired-bin-fixture', () => undefined);
+    await vault.create('ab'.repeat(32), false);
+    try {
+      const project = await localProjects(vault).save(
+        newProject('Expired Bin', 'Old object', null, 'EUR'),
+      );
+      const bin = localBin(vault, 'expired-bin-fixture', () => 0);
+      await bin.trash(project, { kind: 'object', objectId: project.objects[0]!.id });
+      const { blob } = await vault.projectBackups().export(project.id, { includeBin: true });
+      return Array.from(new Uint8Array(await blob.arrayBuffer()));
+    } finally {
+      vault.close();
+    }
+  });
+  await browserControl(page, 'browser.import').click();
+  const dialog = page.getByRole('dialog');
+  await browserControl(dialog, 'projects.restore').click();
+  await dialog.getByLabel('Biztonsági mentés fájlja').setInputFiles({
+    name: 'expired.crproject',
+    mimeType: 'application/octet-stream',
+    buffer: Buffer.from(bytes),
+  });
+  await dialog.getByRole('button', { name: 'Visszaállítás helyi másolatként' }).click();
+  await expect(dialog.getByRole('status')).toHaveText('1 lejárt lomtárelem kimaradt.');
+  await page.screenshot({ path: info.outputPath('expired-bin-portrait.png') });
+  await dialog.getByRole('button', { name: 'Visszaállított projekt megnyitása' }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Expired Bin' })).toBeVisible();
 });
 
 test('authenticates all original chunks and rolls back a cancelled or aborted import', async ({

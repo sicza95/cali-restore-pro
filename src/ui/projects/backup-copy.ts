@@ -13,6 +13,11 @@ export const backupCopy = defineCopy({
     importFailed:
       'Restore failed. Try an intact backup file up to 512 MiB, and make sure this device has enough storage.',
     cancelled: 'Backup operation cancelled.',
+    includeBin: 'Include Bin',
+    binHint: 'Local Bin items keep their original recovery deadlines.',
+    expiredBin: (count: number) =>
+      count === 1 ? 'Skipped 1 expired Bin item.' : `Skipped ${count} expired Bin items.`,
+    openProject: 'Open restored project',
   },
   hu: {
     export: 'Biztonsági mentés exportálása',
@@ -26,5 +31,9 @@ export const backupCopy = defineCopy({
     importFailed:
       'A visszaállítás sikertelen. Használjon sértetlen, legfeljebb 512 MiB-os mentést, és ellenőrizze a szabad tárhelyet.',
     cancelled: 'A biztonsági mentési művelet megszakadt.',
+    includeBin: 'Lomtár belefoglalása',
+    binHint: 'A helyi lomtárelemek megőrzik eredeti visszaállítási határidejüket.',
+    expiredBin: (count: number) => `${count} lejárt lomtárelem kimaradt.`,
+    openProject: 'Visszaállított projekt megnyitása',
   },
 });

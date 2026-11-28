@@ -121,6 +121,12 @@ export const projectOperationControls = [
         'Open local project with its originals',
       ],
       [
+        'backup.include-bin',
+        'includeBin',
+        'Include retained local Bin entries in the project backup',
+        'Open local project',
+      ],
+      [
         'backup.cancel',
         'cancel',
         'Cancel the in-flight backup operation',
