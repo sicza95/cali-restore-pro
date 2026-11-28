@@ -69,9 +69,11 @@ test('a second device restores a surface with its deleted object, then the whole
     const device = await receiver.newPage();
     await device.goto(binPath);
     const surfaceRow = device.locator('.bin-row').filter({ hasText: 'West fresco' });
-    await browserControl(surfaceRow, 'bin.restore').click();
+    await browserControl(surfaceRow, 'bin.select').click();
+    await browserControl(device.locator('.bin-toolbar'), 'bin.restore').click();
+    await browserControl(device.getByRole('dialog'), 'bin.restore.confirm').click();
     await expect(device.locator('.bin-page [aria-live="polite"]')).toHaveText(
-      'Restored “West fresco” and the deleted object it belongs to.',
+      'Restored “West fresco” and the deleted items that contain it.',
     );
     await expect(device.locator('.bin-empty')).toBeVisible();
     expect(await catalog()).toEqual([]);
@@ -98,7 +100,9 @@ test('a second device restores a surface with its deleted object, then the whole
     await expect(projectRow).toBeVisible();
     await expect(original.locator('.bin-row')).toHaveCount(1);
     await original.screenshot({ path: info.outputPath('bin-project-landscape.png') });
-    await browserControl(projectRow, 'bin.restore').click();
+    await browserControl(projectRow, 'bin.select').click();
+    await browserControl(original.locator('.bin-toolbar'), 'bin.restore').click();
+    await browserControl(original.getByRole('dialog'), 'bin.restore.confirm').click();
     await expect(original.locator('.bin-page [aria-live="polite"]')).toHaveText(
       'Restored “Recovery chapel”.',
     );
@@ -122,16 +126,14 @@ test('a second device restores a surface with its deleted object, then the whole
     await device.goto(binPath);
     await expect.poll(async () => (await catalog()).length, { timeout: 30_000 }).toBe(1);
     await expect(
-      device.getByLabel('Surface: West fresco', { exact: true }).locator('[data-bin-sync]'),
+      device.locator('.bin-row').filter({ hasText: 'West fresco' }).locator('[data-bin-sync]'),
     ).toHaveAttribute('data-bin-sync', 'hosted');
     await device.goto('/projects');
     await deleteItem(device, 'Recovery chapel');
     await expect(browserItem(device, 'Recovery chapel')).toHaveCount(0);
     await original.goto(binPath);
-    await browserControl(
-      original.getByLabel('Project: Recovery chapel', { exact: true }),
-      'bin.purge',
-    ).click();
+    await original.getByRole('button', { name: 'Project: Recovery chapel', exact: true }).click();
+    await browserControl(original.locator('.bin-toolbar'), 'bin.purge').click();
     await browserControl(original.getByRole('dialog'), 'bin.purge.confirm').click();
     await expect(original.locator('.bin-page [aria-live="polite"]')).toHaveText(
       'Permanently deleted “Recovery chapel”.',

@@ -1,8 +1,9 @@
 import { createSignal } from 'solid-js';
 import type { Meta, StoryObj } from 'storybook-solidjs-vite';
 import type { BinEntry } from '../platform/projects/bin/types';
-import { BinList } from '../ui';
-import type { BinRow } from '../ui';
+import { BinView, type BinRow } from '../ui';
+
+import { binCopy } from '../ui/bin/bin-copy';
 
 const meta = { title: 'Projects/Bin', parameters: { layout: 'fullscreen' } } satisfies Meta;
 export default meta;
@@ -57,7 +58,7 @@ function row(
     days: Math.max(0, Math.ceil((recoverUntil - now) / day)),
   };
 }
-const rows = [
+const entries = [
   row(
     1,
     'surface',
@@ -69,43 +70,6 @@ const rows = [
   row(3, 'project', 'Manor staircase', [], 29),
   row(4, 'surface', 'Ceiling', ['Manor staircase', 'Hall'], 31),
 ];
-
-export const Entries: Story = {
-  render: () => {
-    const [busy, setBusy] = createSignal<string | null>(null);
-    return (
-      <main class="cr-story-page">
-        <header class="cr-story-title">
-          <h1>Bin</h1>
-          <p>Deleted work stays recoverable for 30 days; expired entries wait for removal.</p>
-        </header>
-        <BinList
-          language="en"
-          rows={rows}
-          busy={busy()}
-          onRestore={(entry) => setBusy(entry.entry.deletionId)}
-          onPurge={() => undefined}
-          onInfo={() => undefined}
-        />
-      </main>
-    );
-  },
-};
-
-export const Hungarian: Story = {
-  render: () => (
-    <main class="cr-story-page">
-      <BinList
-        language="hu"
-        rows={rows}
-        busy={null}
-        onRestore={() => undefined}
-        onPurge={() => undefined}
-        onInfo={() => undefined}
-      />
-    </main>
-  ),
-};
 
 const pending = (stage: 'queued' | 'dispatched' | 'conflict', failure?: 'quota_exceeded') => ({
   scope: 'hosted' as const,
@@ -126,22 +90,97 @@ const hostedRows = [
   row(8, 'surface', 'Door panel', ['Chapel restoration', 'Door'], 2, { scope: 'hosted' }),
 ];
 
-/** Hosted deletions: waiting, sending, refused by the server, and kept on the server. */
-export const SyncStates: Story = {
-  render: () => (
-    <main class="cr-story-page">
-      <header class="cr-story-title">
-        <h1>Bin sync states</h1>
-        <p>Deletions in synchronised projects reach the server Bin with their recovery data.</p>
-      </header>
-      <BinList
-        language="en"
-        rows={hostedRows}
-        busy={null}
-        onRestore={() => undefined}
-        onPurge={() => undefined}
-        onInfo={() => undefined}
-      />
-    </main>
-  ),
+const limited: BinRow = {
+  ...row(9, 'project', 'Manor staircase and painted ceiling', [], 14, { scope: 'hosted' }),
+  path: undefined,
+  limitedRecovery: true,
+  metadataMissing: true,
+  restoreDenied: 'incomplete_recovery',
 };
+const denied: BinRow = {
+  ...row(10, 'object', 'Main altar', ['Chapel restoration'], 5, { scope: 'hosted' }),
+  restoreDenied: 'hosting_unavailable',
+  purgeDenied: 'forbidden',
+};
+
+function composition(
+  rows: readonly BinRow[],
+  catalog: Parameters<typeof BinView>[0]['catalog'] = 'ready',
+  language: 'en' | 'hu' = 'en',
+  initialView: 'list' | 'grid' = 'list',
+  paused?: ReadonlySet<string>,
+): Story {
+  return {
+    render: () => {
+      const [current, setCurrent] = createSignal(rows);
+      const [status, setStatus] = createSignal(catalog);
+      const preview = async (item: BinRow) =>
+        item.entry.entity.kind === 'surface' ? { cover: '/photos/painted-plaster.png' } : {};
+      const change = async (action: 'restore' | 'purge', item: BinRow) => {
+        setCurrent((all) => all.filter((row) => row !== item));
+        return action === 'restore'
+          ? binCopy[language].restored(item.name)
+          : binCopy[language].purged(item.name);
+      };
+      const syncOnce = async (item: BinRow) => {
+        setCurrent((all) =>
+          all.map((row) =>
+            row.entry.entity.projectId === item.entry.entity.projectId
+              ? { ...row, entry: { ...row.entry, pending: null } }
+              : row,
+          ),
+        );
+      };
+      return (
+        <main class="cr-story-page">
+          <header class="cr-story-title">
+            <h1>{binCopy[language].title}</h1>
+          </header>
+          <BinView
+            language={language}
+            rows={current()}
+            catalog={status()}
+            online={status() !== 'offline'}
+            paused={paused}
+            initialView={initialView}
+            loadPreview={preview}
+            onRetry={() => setStatus('ready')}
+            onChange={change}
+            onSyncOnce={paused ? syncOnce : undefined}
+          />
+        </main>
+      );
+    },
+  };
+}
+
+export const Entries = composition(entries);
+export const Hungarian = composition(
+  [
+    {
+      ...entries[0]!,
+      name: 'A szentély északi falának felső, festett regisztere',
+      path: ['A kápolna falképeinek restaurálása', 'A főoltár mögötti falszakasz'],
+    },
+    ...entries.slice(1),
+  ],
+  'ready',
+  'hu',
+  'grid',
+);
+export const SyncStates = composition(hostedRows);
+export const PausedSync = composition(
+  hostedRows.slice(0, 1),
+  'ready',
+  'en',
+  'list',
+  new Set([hostedRows[0]!.entry.entity.projectId]),
+);
+export const Empty = composition([]);
+export const Loading = composition([], 'loading');
+export const Expired = composition(entries.filter((item) => item.state === 'expired'));
+export const LegacyIncomplete = composition([limited]);
+export const Disconnected = composition([entries[0]!, hostedRows[0]!], 'offline');
+export const Denied = composition([], 'denied');
+export const DeniedActions = composition([denied]);
+export const PartialCatalog = composition(entries.slice(0, 2), 'unavailable');

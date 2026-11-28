@@ -1,8 +1,10 @@
 import { isBinError } from '../../platform/projects/bin/errors';
 import type { HostedCatalogItem } from '../../platform/projects/bin/hosted-catalog';
+import { binCapabilities } from '../../platform/projects/bin/policy';
 import { availability } from '../../platform/projects/bin/states';
 import type {
   BinAvailability,
+  BinActor,
   BinCounts,
   BinEntry,
   BinFailureCode,
@@ -14,7 +16,7 @@ type BinRowEntry = Pick<
   BinEntry,
   'deletionId' | 'scope' | 'state' | 'version' | 'deletedAt' | 'recoverUntil' | 'pending'
 > & {
-  entity: Pick<BinEntry['entity'], 'kind' | 'projectId'>;
+  entity: Pick<BinEntry['entity'], 'kind' | 'projectId'> & { objectId?: string };
 };
 export type BinRow = {
   entry: BinRowEntry;
@@ -22,6 +24,8 @@ export type BinRow = {
   name: string;
   path?: string[];
   size?: number;
+  localPreview?: boolean;
+  metadataMissing?: boolean;
   limitedRecovery?: boolean;
   restoreDenied?: BinFailureCode;
   purgeDenied?: BinFailureCode;
@@ -38,6 +42,16 @@ export type BinRow = {
 };
 
 const day = 24 * 60 * 60 * 1000;
+export const deviceBinActor: BinActor = {
+  accountId: 'device',
+  localVaultAccount: 'device',
+  projectOwner: false,
+  organisationRole: null,
+  hostingEntitled: false,
+  quotaAvailable: false,
+  exportAllowed: false,
+  online: true,
+};
 
 export function binRows(
   entries: readonly { entry: BinEntry; display: { name: string; path: string[] } }[],
@@ -50,6 +64,10 @@ export function binRows(
       counts: entry.counts,
       name: display.name,
       path: display.path,
+      localPreview: !!entry.manifest,
+      limitedRecovery: entry.coverage.legacy || entry.coverage.missing.length > 0,
+      restoreDenied:
+        entry.scope === 'local' || entry.pending ? localRestoreReason(entry, now) : undefined,
       state: availability(entry, now),
       days: Math.max(0, Math.ceil((entry.recoverUntil - now) / day)),
     }));
@@ -91,7 +109,11 @@ export function mergeHostedRows(
         scope: 'hosted',
         state: remote.state,
         version: remote.version,
-        entity: { kind: remote.entityKind, projectId: remote.projectId },
+        entity: matching?.entry.entity ?? {
+          kind: remote.entityKind,
+          projectId: remote.projectId,
+          objectId: remote.entityKind === 'object' ? remote.entityId : remote.objectId,
+        },
         deletedAt,
         recoverUntil,
         pending: null,
@@ -100,6 +122,8 @@ export function mergeHostedRows(
       name: matching?.name ?? display?.name ?? copy.unnamed[remote.entityKind],
       path: matching?.path ?? display?.path,
       size: remote.manifestSchema ? remote.logicalBytes : undefined,
+      localPreview: matching?.localPreview,
+      metadataMissing: !matching && !display,
       limitedRecovery: remote.coverageLegacy || remote.coverageMissing.length > 0,
       restoreDenied: reason('restore'),
       remoteRestore: whole ? undefined : true,
@@ -114,6 +138,31 @@ export function mergeHostedRows(
     ...local.filter(({ entry }) => entry.scope === 'local' || entry.pending),
     ...accepted.values(),
   ];
+}
+
+function localRestoreReason(entry: BinEntry, now: number) {
+  const cancelsTrash = entry.pending?.intent === 'trash' && entry.pending.stage !== 'dispatched';
+  if (entry.pending && !cancelsTrash) return 'pending_sync';
+  const capability = binCapabilities(
+    { ...entry, scope: 'local', pending: null },
+    deviceBinActor,
+    now,
+  ).restore;
+  return capability.allowed ? undefined : capability.reason;
+}
+
+export function restoreReason(copy: BinCopy, row: BinRow) {
+  if (row.state === 'expired') return copy.failures.expired;
+  if (
+    row.entry.pending &&
+    (row.entry.pending.stage === 'dispatched' || row.entry.pending.intent !== 'trash')
+  )
+    return copy.failures.pending_sync;
+  return commandReason(copy, row.restoreDenied);
+}
+
+export function purgeReason(copy: BinCopy, row: BinRow) {
+  return row.entry.pending ? copy.failures.pending_sync : commandReason(copy, row.purgeDenied);
 }
 
 /** Find matches name and original path; ordering never drops rows. */

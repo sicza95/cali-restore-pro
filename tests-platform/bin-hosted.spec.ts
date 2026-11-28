@@ -86,8 +86,10 @@ test('a second device restores hosted work and reconciles a lost receipt after r
     await device.goto(`/organisations/${personal}/bin`);
     await browserControl(
       device.locator('.bin-row').filter({ hasText: 'Choir loft' }),
-      'bin.restore',
+      'bin.select',
     ).click();
+    await browserControl(device.locator('.bin-toolbar'), 'bin.restore').click();
+    await browserControl(device.getByRole('dialog'), 'bin.restore.confirm').click();
     await expect.poll(() => committed).toBe(1);
     expect((await catalog()).find((row) => row.deletionId === entry.deletionId)).toBeUndefined();
     const receipt = device.waitForResponse(

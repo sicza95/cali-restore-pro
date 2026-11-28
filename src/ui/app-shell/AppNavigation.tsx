@@ -7,6 +7,7 @@ import {
 } from '../account-access/navigation-controls';
 import { languageNames, languages, parseLanguage } from '../../platform/i18n/language';
 import { useApp } from '../app-context/AppContext';
+import { binCopy } from '../bin/bin-copy';
 import { Icon } from '../icon/Icon';
 import { ThemeToggle } from './ThemeToggle';
 import { AccountMenu } from './AccountMenu';
@@ -17,7 +18,7 @@ import { organisationCopy } from '../organisations/organisation-copy';
 import { setSidebarPinned, sidebarPinned } from './sidebar-state';
 import type { IconName } from '../icon/types';
 import { accountPaths } from '../router/constants';
-import { followLink } from '../router/routes';
+import { binHref, followLink } from '../router/routes';
 import './shell.css';
 import './browser-shell.css';
 
@@ -143,33 +144,41 @@ function Sidebar(props: { rail: boolean }) {
     });
   const settingsRoutes: readonly string[] = ['profile', 'security', 'preferences'];
   const current = (key: string) => {
-    const name = app.router.route().name;
-    return key === 'settings' ? settingsRoutes.includes(name) : name === key;
+    const route = app.router.route();
+    if (route.name === 'organisations' && route.bin) return false;
+    return key === 'settings' ? settingsRoutes.includes(route.name) : route.name === key;
   };
   const Links = (linkProps: { rail: boolean }) => (
     <nav id="app-navigation" class="app-nav-links" aria-label={c().menu}>
       <For each={links()}>
         {(control) => (
-          <a
-            href={control.href}
-            onClick={(event) => followLink(event, app.router.navigate)}
-            data-control-id={control.id}
-            title={linkProps.rail ? c()[control.labelKey] : undefined}
-            aria-current={current(control.labelKey) ? 'page' : undefined}
-          >
-            <Icon name={destinationIcons[control.labelKey]} size={18} />
-            <span class="app-nav-label">{c()[control.labelKey]}</span>
-            <Show when={control.labelKey === 'organisations' && orgs.invitations().length}>
-              {(count) => (
-                <span class="app-nav-badge">
-                  <span aria-hidden="true">{count()}</span>
-                  <span class="account-visually-hidden">
-                    , {organisationCopy[app.lang()].waiting(count())}
+          <>
+            <a
+              href={control.href}
+              onClick={(event) => followLink(event, app.router.navigate)}
+              data-control-id={control.id}
+              title={linkProps.rail ? c()[control.labelKey] : undefined}
+              aria-current={current(control.labelKey) ? 'page' : undefined}
+            >
+              <Icon name={destinationIcons[control.labelKey]} size={18} />
+              <span class="app-nav-label">{c()[control.labelKey]}</span>
+              <Show when={control.labelKey === 'organisations' && orgs.invitations().length}>
+                {(count) => (
+                  <span class="app-nav-badge">
+                    <span aria-hidden="true">{count()}</span>
+                    <span class="account-visually-hidden">
+                      , {organisationCopy[app.lang()].waiting(count())}
+                    </span>
                   </span>
-                </span>
+                )}
+              </Show>
+            </a>
+            <Show when={control.labelKey === 'organisations' && orgs.selected()}>
+              {(organisation) => (
+                <SidebarBinLink selected={organisation().id} rail={linkProps.rail} />
               )}
             </Show>
-          </a>
+          </>
         )}
       </For>
     </nav>
@@ -208,6 +217,36 @@ function Sidebar(props: { rail: boolean }) {
         <Links rail={props.rail} />
       </aside>
     </Show>
+  );
+}
+
+function SidebarBinLink(props: { selected: string; rail: boolean }) {
+  const app = useApp();
+  const route = () => app.router.route();
+  const isBin = () => {
+    const current = route();
+    return current.name === 'organisations' && !!current.bin;
+  };
+  const href = () => {
+    const current = route();
+    return binHref(
+      current.name === 'organisations' && current.organisation
+        ? current.organisation
+        : props.selected,
+    );
+  };
+  const label = () => binCopy[app.lang()].title;
+  return (
+    <a
+      href={href()}
+      onClick={(event) => followLink(event, app.router.navigate)}
+      data-control-id="app.nav.bin"
+      title={props.rail ? label() : undefined}
+      aria-current={isBin() ? 'page' : undefined}
+    >
+      <Icon name="trash" size={18} />
+      <span class="app-nav-label">{label()}</span>
+    </a>
   );
 }
 

@@ -1,36 +1,18 @@
-import {
-  createMemo,
-  createResource,
-  createSignal,
-  Match,
-  onCleanup,
-  Show,
-  Switch,
-  untrack,
-} from 'solid-js';
-import { BinError } from '../../platform/projects/bin/errors';
+import { createMemo, createResource, createSignal, onCleanup, untrack } from 'solid-js';
+import { BinError, isBinError } from '../../platform/projects/bin/errors';
 import { readHostedCatalog } from '../../platform/projects/bin/hosted-catalog';
 import { reconcilePurgedProjects } from '../../platform/projects/bin/purged-projects';
 import { localBin } from '../../platform/projects/bin/local-bin';
 import type { LocalVault } from '../../platform/vault/vault';
 import { useApp } from '../app-context/AppContext';
-import { Field } from '../controls/field/Field';
 import { organisationCopy } from '../organisations/organisation-copy';
 import { useOrganisations } from '../organisations/organisation-state';
 import { organisationLabel } from '../organisations/OrganisationSwitcher';
-import { DialogShell } from '../projects/browser/dialogs/DialogShell';
 import { binCopy } from './bin-copy';
-import { BinInfoDialog, BinPurgeDialog } from './BinDialogs';
-import { BinList } from './BinList';
-import {
-  binRows,
-  failureText,
-  forOrganisation,
-  mergeHostedRows,
-  visibleRows,
-  type BinOrder,
-  type BinRow,
-} from './utils';
+import { BinView } from './BinView';
+import { inspectDeviceRestore } from './inspect-restore';
+import { loadBinPreview } from './previews';
+import { binRows, forOrganisation, mergeHostedRows, type BinRow } from './utils';
 
 /** Local and hosted deletions for one organisation. */
 export function BinPage(props: { vault: LocalVault; account: string; organisation: string }) {
@@ -43,35 +25,42 @@ export function BinPage(props: { vault: LocalVault; account: string; organisatio
     Date.now,
     () => app.csrf(),
   );
+  const loadPreview = loadBinPreview(untrack(() => props.vault));
   const lifetime = new AbortController();
   let request: AbortController | undefined;
   const [online, setOnline] = createSignal(navigator.onLine);
+  const [device, setDevice] =
+    createSignal<PromiseSettledResult<Awaited<ReturnType<typeof bin.list>>>>();
   const [entries, { refetch }] = createResource(async () => {
     request?.abort();
     const current = (request = new AbortController());
     const signal = AbortSignal.any([lifetime.signal, current.signal]);
+    const connected = navigator.onLine;
+    setOnline(connected);
     const token = app.csrf();
-    if (token && navigator.onLine) await bin.dispatch(token).catch(() => undefined);
+    if (token && connected) await bin.dispatch(token).catch(() => undefined);
     signal.throwIfAborted();
-    setOnline(navigator.onLine);
-    const [device, hosted, checkpoints] = await Promise.allSettled([
-      // Copies and cached entries of projects another device purged go first.
-      (navigator.onLine ? reconcilePurgedProjects(props.vault, signal) : Promise.resolve())
-        .catch(() => undefined)
-        .then(() => bin.expire())
-        .catch(() => undefined)
-        .then(() => bin.list()),
-      navigator.onLine
+    const local = (connected ? reconcilePurgedProjects(props.vault, signal) : Promise.resolve())
+      .catch(() => undefined)
+      .then(() => bin.expire())
+      .catch(() => undefined)
+      .then(() => bin.list());
+    void Promise.allSettled([local]).then(([result]) => {
+      if (!signal.aborted) setDevice(result);
+    });
+    const [hosted, checkpoints] = await Promise.allSettled([
+      connected
         ? readHostedCatalog(props.organisation, props.vault, signal)
         : Promise.reject(new BinError('offline')),
       props.vault.revisions().checkpoints(),
+      local,
     ]);
     const paused = new Set(
       checkpoints.status === 'fulfilled'
         ? checkpoints.value.filter((row) => row.paused).map((row) => row.project)
         : [],
     );
-    return { device, hosted, paused };
+    return { hosted, paused };
   });
   const refresh = () => void refetch();
   window.addEventListener('online', refresh);
@@ -83,16 +72,7 @@ export function BinPage(props: { vault: LocalVault; account: string; organisatio
     window.removeEventListener('offline', refresh);
     window.removeEventListener('focus', refresh);
   });
-  const [find, setFind] = createSignal('');
-  const [order, setOrder] = createSignal<BinOrder>('newest');
-  const [busy, setBusy] = createSignal<string | null>(null);
-  const [info, setInfo] = createSignal<BinRow>();
-  const [purging, setPurging] = createSignal<BinRow>();
-  const [syncing, setSyncing] = createSignal<BinRow>();
-  const [error, setError] = createSignal<string>();
-  const [announcement, setAnnouncement] = createSignal('');
   const organisation = () => orgs.list().find(({ id }) => id === props.organisation);
-  // The breadcrumb names the organisation, as its own page does.
   app.provideNames(() => {
     const shown = organisation();
     return shown
@@ -102,225 +82,97 @@ export function BinPage(props: { vault: LocalVault; account: string; organisatio
   const rows = createMemo(() => {
     const known = new Set(orgs.list().map(({ id }) => id));
     const now = Date.now();
-    const result = entries.latest;
-    const device = result?.device.status === 'fulfilled' ? result.device.value : [];
-    const local = forOrganisation(
-      device,
+    const local = device();
+    const scoped = forOrganisation(
+      local?.status === 'fulfilled' ? local.value : [],
       props.organisation,
       organisation()?.personal ?? false,
       known,
     );
-    const hosted =
-      !entries.loading && result?.hosted.status === 'fulfilled' ? result.hosted.value : [];
-    return mergeHostedRows(binRows(local, now), hosted, copy(), now);
-  });
-  const incomplete = () =>
-    entries.latest?.device.status === 'rejected' || entries.latest?.hosted.status === 'rejected';
-  const shown = () => visibleRows(rows(), find(), order(), app.lang());
-  const cascade = (row: BinRow) =>
-    row.entry.entity.kind === 'project'
-      ? rows().filter(
-          (other) =>
-            other.entry.entity.projectId === row.entry.entity.projectId &&
-            other.entry.deletionId !== row.entry.deletionId,
-        ).length
-      : 0;
-
-  async function restore(row: BinRow) {
-    if (!rows().some((current) => current === row && !current.restoreDenied)) return;
-    setBusy(row.entry.deletionId);
-    setError(undefined);
-    try {
-      const { deletionId, version, entity } = row.entry;
-      if (row.hostedProject) {
-        await bin.restoreProject(entity.projectId, { deletionId, version });
-        setAnnouncement(copy().restored(row.name));
-      } else {
-        const plan = row.remoteRestore
-          ? await bin.restoreRemote(props.organisation, entity.projectId, { deletionId, version })
-          : await bin.restore(deletionId);
-        // A surface whose object was also in the Bin brings that object back with it.
-        setAnnouncement(
-          plan.group.length > 1 ? copy().restoredWithParent(row.name) : copy().restored(row.name),
-        );
-      }
-      await refetch();
-    } catch (failure) {
-      setError(failureText(copy(), failure));
-    } finally {
-      setBusy(null);
-    }
-  }
-  async function purge(row: BinRow) {
-    const current = rows().find(
-      (current) =>
-        current.entry.deletionId === row.entry.deletionId &&
-        current.entry.version === row.entry.version &&
-        !current.entry.pending &&
-        !current.purgeDenied,
+    const hosted = entries.latest?.hosted;
+    return mergeHostedRows(
+      binRows(scoped, now),
+      online() && hosted?.status === 'fulfilled' ? hosted.value : [],
+      copy(),
+      now,
     );
-    if (!current) {
-      setError(copy().failures.stale_revision);
-      return;
-    }
-    setBusy(row.entry.deletionId);
-    setError(undefined);
-    try {
-      const { deletionId, version, entity } = current.entry;
-      const target = { deletionId, version };
-      if (current.remotePurge)
+  });
+  const catalog = () => {
+    if (!online()) return 'offline';
+    if (entries.loading || (!orgs.loaded() && !orgs.failed())) return 'loading';
+    const hosted = entries.latest?.hosted;
+    if (hosted?.status === 'fulfilled') return 'ready';
+    if (hosted && isBinError(hosted.reason) && hosted.reason.code === 'forbidden') return 'denied';
+    return 'unavailable';
+  };
+
+  async function inspectRestore(row: BinRow) {
+    if (row.entry.scope === 'hosted' && !row.entry.pending) return;
+    const local = device();
+    if (local?.status !== 'fulfilled') throw new BinError('stale_revision');
+    const entries = local.value.map(({ entry }) => entry);
+    const entry = entries.find(
+      ({ deletionId, version }) =>
+        deletionId === row.entry.deletionId && version === row.entry.version,
+    );
+    if (!entry) throw new BinError('stale_revision');
+    return inspectDeviceRestore(props.vault, entry, entries);
+  }
+
+  async function change(action: 'restore' | 'purge', row: BinRow) {
+    const current = rows().find(
+      ({ entry }) =>
+        entry.deletionId === row.entry.deletionId && entry.version === row.entry.version,
+    );
+    if (!current) throw new BinError('stale_revision');
+    const { deletionId, version, entity } = current.entry;
+    const target = { deletionId, version };
+    let message: string;
+    if (action === 'restore') {
+      if (current.hostedProject) {
+        await bin.restoreProject(entity.projectId, target);
+        message = copy().restored(row.name);
+      } else {
+        const plan = current.remoteRestore
+          ? await bin.restoreRemote(props.organisation, entity.projectId, target)
+          : await bin.restore(deletionId);
+        message =
+          plan.group.length > 1 ? copy().restoredWithParent(row.name) : copy().restored(row.name);
+      }
+    } else {
+      if (current.remotePurge) {
         await bin.purgeRemote(entity.projectId, target, !!current.hostedProject);
-      else {
+      } else {
         const plan = await bin.purge([target]);
         if (plan.denied.length) throw new BinError(plan.denied[0]!.reason);
       }
-      setPurging(undefined);
-      setAnnouncement(copy().purged(row.name));
-      await refetch();
-    } catch (failure) {
-      setError(failureText(copy(), failure));
-    } finally {
-      setBusy(null);
+      message = copy().purged(row.name);
     }
+    await refetch();
+    return message;
   }
 
   async function syncOnce(row: BinRow) {
-    setBusy(row.entry.deletionId);
-    setError(undefined);
     try {
       await bin.syncOnce(row.entry.entity.projectId);
-      setSyncing(undefined);
-    } catch (failure) {
-      setError(failureText(copy(), failure));
     } finally {
       await refetch();
-      setBusy(null);
     }
   }
 
   return (
-    <div class="bin-page">
-      <header class="bin-header">
-        <p>{copy().intro}</p>
-        <p class="bin-scope">{copy().scope}</p>
-      </header>
-      <div class="bin-toolbar" role="search">
-        <Field label={copy().find} value={find()} onInput={setFind} />
-        <div class="cr-field">
-          <label for="bin-order">{copy().sort}</label>
-          <div class="cr-field-input">
-            <select
-              id="bin-order"
-              value={order()}
-              data-control-id="bin.order"
-              onChange={(event) => setOrder(event.currentTarget.value as BinOrder)}
-            >
-              <option value="newest">{copy().newest}</option>
-              <option value="oldest">{copy().oldest}</option>
-              <option value="deadline">{copy().deadline}</option>
-              <option value="name">{copy().name}</option>
-            </select>
-          </div>
-        </div>
-      </div>
-      <Show when={error() && !purging() && !syncing()}>
-        <p role="alert" class="browser-diagnostics">
-          {error()}
-        </p>
-      </Show>
-      <Show when={!entries.loading && incomplete()}>
-        <div class="browser-diagnostics" role="status">
-          <Show when={entries.latest?.device.status === 'rejected'}>
-            <p>{copy().failed}</p>
-          </Show>
-          <Show when={entries.latest?.hosted.status === 'rejected'}>
-            <p>{copy().hostedUnavailable}</p>
-          </Show>
-          <button type="button" class="cr-button" data-control-id="bin.retry" onClick={refresh}>
-            {copy().retry}
-          </button>
-        </div>
-      </Show>
-      <Switch>
-        <Match when={entries.loading && !rows().length}>
-          <p role="status">{copy().loading}</p>
-        </Match>
-        <Match when={!rows().length && !incomplete()}>
-          <p class="bin-empty">{copy().empty}</p>
-        </Match>
-        <Match when={!shown().length && !incomplete() && !entries.loading}>
-          <p class="bin-empty">{copy().noMatch}</p>
-        </Match>
-        <Match when={shown().length > 0}>
-          <BinList
-            language={app.lang()}
-            rows={shown()}
-            paused={entries.latest?.paused}
-            online={online()}
-            busy={busy()}
-            onRestore={(row) => void restore(row)}
-            onPurge={(row) => {
-              setError(undefined);
-              setPurging(row);
-            }}
-            onInfo={setInfo}
-            onSyncOnce={(row) => {
-              setError(undefined);
-              setSyncing(row);
-            }}
-          />
-        </Match>
-      </Switch>
-      <p class="visually-hidden" role="status" aria-live="polite">
-        {announcement()}
-      </p>
-      <Show when={info()} keyed>
-        {(row) => (
-          <BinInfoDialog language={app.lang()} row={row} onClose={() => setInfo(undefined)} />
-        )}
-      </Show>
-      <Show when={purging()} keyed>
-        {(row) => (
-          <BinPurgeDialog
-            language={app.lang()}
-            row={row}
-            cascade={cascade(row)}
-            busy={busy() === row.entry.deletionId}
-            error={error()}
-            onConfirm={() => void purge(row)}
-            onClose={() => setPurging(undefined)}
-          />
-        )}
-      </Show>
-      <Show when={syncing()} keyed>
-        {(row) => (
-          <DialogShell
-            title={copy().syncOnce}
-            closeLabel={copy().close}
-            onClose={() => {
-              if (busy()) return;
-              setError(undefined);
-              setSyncing(undefined);
-            }}
-          >
-            <p>{copy().syncOnceHelp}</p>
-            <Show when={error()}>
-              <p role="alert">{error()}</p>
-            </Show>
-            <div class="cr-dialog-actions">
-              <button
-                type="button"
-                class="cr-button"
-                data-control-id="bin.sync-once.confirm"
-                disabled={busy() !== null}
-                onClick={() => void syncOnce(row)}
-              >
-                {busy() ? copy().working : copy().syncOnce}
-              </button>
-            </div>
-          </DialogShell>
-        )}
-      </Show>
-    </div>
+    <BinView
+      language={app.lang()}
+      rows={rows()}
+      catalog={catalog()}
+      deviceFailed={device()?.status === 'rejected'}
+      online={online()}
+      paused={entries.latest?.paused}
+      loadPreview={loadPreview}
+      inspectRestore={inspectRestore}
+      onRetry={refresh}
+      onChange={change}
+      onSyncOnce={syncOnce}
+    />
   );
 }

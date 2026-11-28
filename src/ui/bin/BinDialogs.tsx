@@ -1,27 +1,76 @@
-import { Show } from 'solid-js';
+import { createUniqueId, For, Show } from 'solid-js';
 import type { Language } from '../../platform/i18n/language';
 import { formatFileSize } from '../../platform/format/number';
 import { DialogItem } from '../projects/browser/dialogs/DialogItem';
 import { DialogShell } from '../projects/browser/dialogs/DialogShell';
 import { binCopy } from './bin-copy';
-import { commandReason, pathText, type BinRow } from './utils';
+import { useBinPreview, type BinPreviewLoader } from './previews';
+import { pathText, restoreReason, type BinRow } from './utils';
 
 const date = (language: Language, value: number) =>
   new Intl.DateTimeFormat(language, { dateStyle: 'long', timeStyle: 'short' }).format(value);
 
-/** Read-only details: no editing, renaming or thumbnail controls. */
-export function BinInfoDialog(props: { language: Language; row: BinRow; onClose: () => void }) {
+export function BinSyncOnceDialog(props: {
+  language: Language;
+  busy: boolean;
+  online: boolean;
+  error?: string;
+  onConfirm: () => void;
+  onClose: () => void;
+  fallbackFocus: () => void;
+}) {
   const copy = () => binCopy[props.language];
+  return (
+    <DialogShell
+      title={copy().syncOnce}
+      closeLabel={copy().close}
+      onClose={props.onClose}
+      fallbackFocus={props.fallbackFocus}
+    >
+      <p>{copy().syncOnceHelp}</p>
+      <Show when={props.error}>
+        <p role="alert">{props.error}</p>
+      </Show>
+      <div class="cr-dialog-actions">
+        <button
+          type="button"
+          class="cr-button"
+          data-control-id="bin.sync-once.confirm"
+          disabled={props.busy || !props.online}
+          onClick={() => props.onConfirm()}
+        >
+          {props.busy ? copy().working : copy().syncOnce}
+        </button>
+      </div>
+    </DialogShell>
+  );
+}
+
+/** Read-only details: no editing, renaming or thumbnail controls. */
+export function BinInfoDialog(props: {
+  language: Language;
+  row: BinRow;
+  loadPreview?: BinPreviewLoader;
+  onClose: () => void;
+  fallbackFocus: () => void;
+}) {
+  const copy = () => binCopy[props.language];
+  const preview = useBinPreview(
+    () => props.row,
+    () => props.loadPreview,
+  );
   return (
     <DialogShell
       title={copy().info}
       closeLabel={copy().close}
       onClose={props.onClose}
+      fallbackFocus={props.fallbackFocus}
       sidebar={
         <DialogItem
           language={props.language}
           kind={props.row.entry.entity.kind}
           name={props.row.name}
+          preview={preview()}
         />
       }
     >
@@ -38,10 +87,10 @@ export function BinInfoDialog(props: { language: Language; row: BinRow; onClose:
         <dd>
           {props.row.state === 'expired'
             ? copy().expired
-            : (commandReason(copy(), props.row.restoreDenied) ?? copy().recoverable)}
+            : (restoreReason(copy(), props.row) ?? copy().recoverable)}
         </dd>
         <Show when={props.row.limitedRecovery}>
-          <dd>{copy().limitedRecovery}</dd>
+          <dd class="bin-info-note">{copy().limitedRecovery}</dd>
         </Show>
         <Show when={props.row.entry.entity.kind !== 'surface' && props.row.counts} keyed>
           {(counts) => (
@@ -74,44 +123,116 @@ export function BinInfoDialog(props: { language: Language; row: BinRow; onClose:
   );
 }
 
-/** Irreversible: names the item, the cascade and uses the danger action. */
-export function BinPurgeDialog(props: {
+/** Restore and permanent delete share a fixed entity rail and a scrollable consequence panel. */
+export function BinConfirmDialog(props: {
   language: Language;
   row: BinRow;
-  cascade: number;
+  rows: readonly BinRow[];
+  catalogIncomplete: boolean;
+  checkedAncestors?: readonly string[];
+  action: 'restore' | 'purge';
+  loadPreview?: BinPreviewLoader;
   busy: boolean;
+  disabledReason?: string;
   error?: string;
   onConfirm: () => void;
   onClose: () => void;
+  fallbackFocus: () => void;
 }) {
   const copy = () => binCopy[props.language];
+  const preview = useBinPreview(
+    () => props.row,
+    () => props.loadPreview,
+  );
+  const purge = () => props.action === 'purge';
+  const entity = () => props.row.entry.entity;
+  const siblings = () =>
+    props.rows.filter(
+      ({ entry }) =>
+        entry.entity.projectId === entity().projectId &&
+        entry.deletionId !== props.row.entry.deletionId,
+    );
+  const ancestors = () =>
+    props.checkedAncestors
+      ? props.checkedAncestors.flatMap((id) =>
+          siblings().filter(({ entry }) => entry.deletionId === id),
+        )
+      : entity().kind === 'project'
+        ? []
+        : siblings()
+            .filter(
+              ({ entry }) =>
+                entry.entity.kind === 'project' ||
+                (entity().kind === 'surface' &&
+                  entry.entity.kind === 'object' &&
+                  entity().objectId &&
+                  entry.entity.objectId === entity().objectId),
+            )
+            .sort((a, b) => a.entry.entity.kind.localeCompare(b.entry.entity.kind) * -1);
+  const reasonId = createUniqueId();
   return (
     <DialogShell
-      title={copy().purgeTitle(props.row.name)}
+      title={purge() ? copy().purgeTitle : copy().restoreTitle}
       closeLabel={copy().close}
       onClose={props.onClose}
+      fallbackFocus={props.fallbackFocus}
       sidebar={
         <DialogItem
           language={props.language}
-          kind={props.row.entry.entity.kind}
+          kind={entity().kind}
           name={props.row.name}
-        >
-          <p>{props.row.entry.scope === 'hosted' ? copy().hostedPurgeHelp : copy().purgeHelp}</p>
-        </DialogItem>
+          preview={preview()}
+        />
       }
     >
       <form
         onSubmit={(event) => {
           event.preventDefault();
-          if (!props.busy) props.onConfirm();
+          if (!props.disabledReason) props.onConfirm();
         }}
       >
-        <Show when={props.cascade > 0}>
-          <p>{copy().purgeCascade(props.cascade)}</p>
+        <Show
+          when={purge()}
+          fallback={
+            <>
+              <p>{copy().restoreHelp(pathText(copy(), props.row.path))}</p>
+              <For each={ancestors()}>
+                {(ancestor) => <p>{copy().restoreAncestor(ancestor.name)}</p>}
+              </For>
+              <Show
+                when={
+                  !ancestors().length &&
+                  entity().kind !== 'project' &&
+                  props.row.entry.scope === 'hosted' &&
+                  !props.checkedAncestors
+                }
+              >
+                <p>{copy().restorePossibleAncestor}</p>
+              </Show>
+            </>
+          }
+        >
+          <p>{props.row.entry.scope === 'hosted' ? copy().hostedPurgeHelp : copy().purgeHelp}</p>
+          <Show when={entity().kind === 'project'}>
+            <Show when={props.catalogIncomplete}>
+              <p>{copy().purgeProjectHelp}</p>
+            </Show>
+            <Show when={!props.catalogIncomplete && siblings().length > 0}>
+              <p>{copy().purgeCascade(siblings().length)}</p>
+            </Show>
+          </Show>
+          <Show when={entity().kind === 'object'}>
+            <p>{copy().purgeObjectHelp}</p>
+          </Show>
+          <p>
+            <strong>{copy().cannotUndo}</strong>
+          </p>
         </Show>
-        <p>
-          <strong>{copy().cannotUndo}</strong>
-        </p>
+        <Show when={props.disabledReason && !props.busy}>
+          <p id={reasonId} role="status">
+            {props.disabledReason}
+          </p>
+        </Show>
         <Show when={props.error}>
           <p role="alert" class="browser-diagnostics">
             {props.error}
@@ -122,18 +243,21 @@ export function BinPurgeDialog(props: {
             type="button"
             autofocus
             class="cr-button"
-            data-control-id="bin.purge.cancel"
+            data-control-id={`bin.${props.action}.cancel`}
+            aria-disabled={props.busy}
             onClick={() => props.onClose()}
           >
             {copy().cancel}
           </button>
           <button
             type="submit"
-            class="cr-button cr-button--danger"
-            disabled={props.busy}
-            data-control-id="bin.purge.confirm"
+            class="cr-button"
+            classList={{ 'bin-confirm-danger': purge() }}
+            aria-disabled={!!props.disabledReason}
+            aria-describedby={props.disabledReason && !props.busy ? reasonId : undefined}
+            data-control-id={`bin.${props.action}.confirm`}
           >
-            {props.busy ? copy().working : copy().purge}
+            {props.busy ? copy().working : copy()[props.action]}
           </button>
         </div>
       </form>

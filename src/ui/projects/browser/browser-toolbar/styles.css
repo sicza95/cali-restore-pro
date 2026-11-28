@@ -88,7 +88,7 @@
   width: max-content;
   min-width: 200px;
   max-width: min(440px, calc(100vw - 48px));
-  max-height: 60vh;
+  max-height: min(60vh, var(--browser-popup-room, 60vh));
   overflow-y: auto;
   padding: 8px;
   background: var(--cr-surface);
@@ -96,6 +96,10 @@
   border: 1px solid var(--cr-border);
   border-radius: var(--cr-radius);
   box-shadow: var(--cr-shadow-floating);
+}
+.browser-popup-panel[data-open-above] {
+  top: auto;
+  bottom: calc(100% + 8px);
 }
 .browser-popup:has([data-control-id='browser.new.options']) .browser-popup-panel {
   left: 0;

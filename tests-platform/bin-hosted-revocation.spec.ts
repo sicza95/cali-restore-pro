@@ -134,8 +134,9 @@ test('demotion during a hosted restore refuses the write and retains both recove
       await release.wait;
       await route.continue();
     });
-    const row = device.getByLabel('Object: Bell tower', { exact: true });
-    await browserControl(row, 'bin.restore').click();
+    await device.getByRole('button', { name: 'Object: Bell tower', exact: true }).click();
+    await browserControl(device.locator('.bin-toolbar'), 'bin.restore').click();
+    await browserControl(device.getByRole('dialog'), 'bin.restore.confirm').click();
     await dispatched.wait;
     const cached = await localPayload(device, restorer.account, entry!.deletionId);
     expect(cached).toHaveLength(entry!.chunkCount);

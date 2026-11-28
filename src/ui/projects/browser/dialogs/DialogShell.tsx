@@ -9,6 +9,7 @@ export function DialogShell(props: {
   title: string;
   closeLabel: string;
   onClose: () => void;
+  fallbackFocus?: () => void;
   sidebar?: JSX.Element;
   children: JSX.Element;
 }) {
@@ -21,7 +22,12 @@ export function DialogShell(props: {
     dialog.showModal();
     onCleanup(() => {
       dialog.close();
-      if (returnFocus?.isConnected) returnFocus.focus();
+      if (
+        returnFocus?.isConnected &&
+        (!props.fallbackFocus || returnFocus.getAttribute('aria-disabled') !== 'true')
+      )
+        returnFocus.focus();
+      else if (props.fallbackFocus) props.fallbackFocus();
       else if (browser?.isConnected) {
         const cells = Array.from(browser.querySelectorAll<HTMLElement>('[data-browser-item]'));
         (

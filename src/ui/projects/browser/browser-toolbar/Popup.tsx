@@ -9,6 +9,7 @@ export function Popup(props: {
   icon: IconName;
   controlId: string;
   menu?: boolean;
+  fitViewport?: boolean;
   children: JSX.Element;
 }) {
   const [open, setOpen] = createSignal(false);
@@ -24,8 +25,26 @@ export function Popup(props: {
     const buttons = panel.querySelectorAll<HTMLButtonElement>('[role^="menuitem"]');
     buttons.item((index + buttons.length) % buttons.length)?.focus();
   };
+  const fit = () => {
+    const anchor = trigger.getBoundingClientRect();
+    let top = 0;
+    let bottom = window.innerHeight;
+    for (let parent = root.parentElement; parent; parent = parent.parentElement) {
+      if (!['auto', 'scroll', 'hidden', 'clip'].includes(getComputedStyle(parent).overflowY))
+        continue;
+      const bounds = parent.getBoundingClientRect();
+      top = Math.max(top, bounds.top);
+      bottom = Math.min(bottom, bounds.bottom);
+    }
+    const above = anchor.top - top - 16;
+    const below = bottom - anchor.bottom - 16;
+    const flip = below < panel.scrollHeight && above > below;
+    panel.toggleAttribute('data-open-above', flip);
+    panel.style.setProperty('--browser-popup-room', `${Math.max(0, flip ? above : below)}px`);
+  };
   createEffect(() => {
     if (!open()) return;
+    if (props.fitViewport) fit();
     if (props.menu) queueMicrotask(() => focusAt(0));
     const outside = (event: PointerEvent) => {
       if (!root.contains(event.target as Node)) setOpen(false);

@@ -51,8 +51,8 @@ test('a restarted stale device cannot reintroduce a purged object by command or 
     await source.goto(binPath);
     await expect.poll(async () => (await binCatalog(owner, org, created.project)).length).toBe(1);
     const [retained] = await binCatalog(owner, org, created.project);
-    const row = source.getByLabel('Object: Oratory', { exact: true });
-    await browserControl(row, 'bin.purge').click();
+    await source.getByRole('button', { name: 'Object: Oratory', exact: true }).click();
+    await browserControl(source.locator('.bin-toolbar'), 'bin.purge').click();
     await browserControl(source.getByRole('dialog'), 'bin.purge.confirm').click();
     await expect(source.locator('.bin-empty')).toBeVisible();
     const purged = await read();
@@ -68,7 +68,7 @@ test('a restarted stale device cannot reintroduce a purged object by command or 
     const refused = await sent;
     expect(refused.status()).toBe(409);
     expect(await refused.json()).toEqual({ error: 'not_retained' });
-    const pending = device.getByLabel('Object: Oratory', { exact: true });
+    const pending = device.locator('.bin-row').filter({ hasText: 'Oratory' });
     await expect(pending.locator('[data-bin-sync]')).toHaveAttribute('data-bin-sync', 'conflict');
     await expect(pending).toContainText('Not on the server yet.');
     await expect(device.locator('.bin-page [aria-live="polite"]')).toBeEmpty();

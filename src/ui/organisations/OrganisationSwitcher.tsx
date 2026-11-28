@@ -2,7 +2,7 @@ import { createEffect, createSignal, For, on, onCleanup, Show } from 'solid-js';
 import { useApp } from '../app-context/AppContext';
 import { Icon } from '../icon/Icon';
 import { accountPaths } from '../router/constants';
-import { followLink } from '../router/routes';
+import { binHref, followLink } from '../router/routes';
 import { organisationCopy } from './organisation-copy';
 import { useOrganisations } from './organisation-state';
 import type { OrganisationSummary } from '../../platform/api';
@@ -66,6 +66,7 @@ export function OrganisationSwitcher() {
     // A project page belongs to the organisation it was opened in; go back to the list.
     const route = app.router.route();
     if (route.name === 'projects' && route.project) app.router.navigate(accountPaths.projects);
+    if (route.name === 'organisations' && route.bin) app.router.navigate(binHref(entry.id));
   };
   return (
     <Show when={orgs.selected()}>

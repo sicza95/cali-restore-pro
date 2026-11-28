@@ -19,36 +19,15 @@ import {
   followTrail,
 } from './project-browser';
 
-const account = '00000000-0000-4000-8000-000000000001';
-const personal = '00000000-0000-4000-8000-0000000000aa';
+import { account, personal, signedIn } from './bin-fixtures';
 
-async function signedIn(page: Page) {
-  await page.route('**/api/v1/auth/me', (route) =>
-    route.fulfill({
-      json: {
-        account: { id: account, email: 'restorer@example.test', state: 'active', role: 'member' },
-        csrfToken: 'synthetic-csrf',
-      },
-    }),
-  );
-  await page.route('**/api/v1/status', (route) => route.fulfill({ json: { status: 'ready' } }));
-  await page.route('**/api/v1/events', (route) =>
-    route.fulfill({ headers: { 'Content-Type': 'text/event-stream' }, body: 'retry: 600000\n\n' }),
-  );
-  await page.route('**/api/v1/organisations', (route) =>
-    route.fulfill({
-      json: {
-        organisations: [{ id: personal, name: '', personal: true, role: 'admin', memberCount: 1 }],
-        invitations: [],
-      },
-    }),
-  );
-  await page.route('**/api/v1/organisations/*/bin', (route) =>
-    route.fulfill({ json: { entries: [], next: null, asOf: new Date().toISOString() } }),
-  );
-}
 const rows = (page: Page) => page.locator('.bin-row');
-const row = (page: Page, name: string) => rows(page).filter({ hasText: name });
+const row = (page: Page, name: string) =>
+  rows(page).filter({
+    has: page.locator('.bin-row-name').and(page.getByText(name, { exact: true })),
+  });
+const toolbar = (page: Page) => page.locator('.bin-toolbar');
+const select = (page: Page, name: string) => control(row(page, name), 'bin.select');
 
 test('deleted work moves to the Bin and comes back with its contents', async ({ page }, info) => {
   test.setTimeout(120_000);
@@ -80,9 +59,11 @@ test('deleted work moves to the Bin and comes back with its contents', async ({ 
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Bin');
   await expect(page.getByRole('navigation', { name: 'Breadcrumbs' })).toContainText('Personal');
   await expect(rows(page)).toHaveCount(1);
-  await expect(row(page, 'Altar')).toContainText('Object · Chapel');
+  await expect(row(page, 'Altar').locator('dd').allTextContents()).resolves.toEqual(
+    expect.arrayContaining(['Object', 'Chapel']),
+  );
   await expect(row(page, 'Altar')).toContainText('30 days left');
-  await row(page, 'Altar').focus();
+  await select(page, 'Altar').focus();
   await page.keyboard.press('Enter');
   const details = page.getByRole('dialog');
   await expect(details).toContainText('Recoverable until');
@@ -90,11 +71,13 @@ test('deleted work moves to the Bin and comes back with its contents', async ({ 
   await page.screenshot({ path: info.outputPath('bin-info-1194.png') });
   await page.keyboard.press('Escape');
   await expect(details).toHaveCount(0);
-  await expect(row(page, 'Altar')).toBeFocused();
+  await expect(select(page, 'Altar')).toBeFocused();
   expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
 
   // Restore puts the object back with its surface and original identity.
-  await control(row(page, 'Altar'), 'bin.restore').click();
+  await select(page, 'Altar').click();
+  await control(toolbar(page), 'bin.restore').click();
+  await control(page.getByRole('dialog'), 'bin.restore.confirm').click();
   await expect(page.getByRole('status').filter({ hasText: 'Restored “Altar”.' })).toHaveCount(1);
   await expect(page.locator('.bin-empty')).toHaveText('The Bin is empty.');
   await page.goto(created.objectPath);
@@ -116,15 +99,37 @@ test('deleted work moves to the Bin and comes back with its contents', async ({ 
   await expect(browserItem(page, 'Chapel')).toHaveCount(0);
   await page.goto(`/organisations/${personal}/bin`);
   await expect(rows(page)).toHaveCount(2);
-  await page.emulateMedia({ colorScheme: 'dark' });
-  await page.screenshot({ path: info.outputPath('bin-list-dark-1194.png') });
-  await page.setViewportSize({ width: 834, height: 1194 });
-  await expect(page.locator('body')).toHaveJSProperty('scrollWidth', 834);
-  await page.screenshot({ path: info.outputPath('bin-list-dark-834.png'), fullPage: true });
-  await page.emulateMedia({ colorScheme: 'light' });
-  await page.screenshot({ path: info.outputPath('bin-list-light-834.png'), fullPage: true });
+  await select(page, 'Altar').click();
+  await control(toolbar(page), 'bin.restore').click();
+  await expect(page.getByRole('dialog')).toContainText('This also restores “Chapel”');
+  await expect(control(page.getByRole('dialog'), 'bin.restore.confirm')).toBeEnabled();
+  await page.keyboard.press('Escape');
+  await select(page, 'Chapel').click();
+  for (const [width, height] of [
+    [1194, 834],
+    [834, 1194],
+  ] as const) {
+    await page.setViewportSize({ width, height });
+    await expect(page.locator('body')).toHaveJSProperty('scrollWidth', width);
+    for (const theme of ['light', 'dark'] as const) {
+      await page.emulateMedia({ colorScheme: theme });
+      await expect(page.locator('body')).toHaveAttribute('data-theme', theme);
+      await page.screenshot({ path: info.outputPath(`bin-list-${theme}-${width}x${height}.png`) });
+    }
+  }
+  await control(toolbar(page), 'bin.view.grid').click();
+  await expect(page.locator('.bin-collection')).toHaveAttribute('data-view', 'grid');
+  const menu = control(row(page, 'Chapel'), 'bin.item.actions');
+  await menu.click();
+  await page.keyboard.press('End');
+  await expect(page.getByRole('menuitem', { name: 'Info' })).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('dialog')).toContainText('Chapel');
+  await page.keyboard.press('Escape');
+  await expect(menu).toBeFocused();
   await page.setViewportSize({ width: 1194, height: 834 });
-  await control(page.getByLabel('Project: Chapel', { exact: true }), 'bin.purge').click();
+  await select(page, 'Chapel').click();
+  await control(toolbar(page), 'bin.purge').click();
   const purge = page.getByRole('dialog');
   await expect(purge).toContainText('One more item of this project in the Bin is removed with it.');
   await expect(purge).toContainText('This cannot be undone.');
@@ -222,21 +227,25 @@ test('the hosted Bin loads every catalog page and reports an incomplete refresh'
   await page.setViewportSize({ width: 1194, height: 834 });
   await page.goto(`/organisations/${personal}/bin`);
   await expect(rows(page)).toHaveCount(2);
-  await expect(row(page, 'Altar')).toContainText('Object · Chapel');
+  await expect(row(page, 'Altar').locator('dd').allTextContents()).resolves.toEqual(
+    expect.arrayContaining(['Object', 'Chapel']),
+  );
   await expect(row(page, 'Deleted project')).toContainText('Original place unavailable');
-  await expect(control(row(page, 'Deleted project'), 'bin.restore')).toHaveAttribute(
+  await select(page, 'Deleted project').click();
+  await expect(control(toolbar(page), 'bin.restore')).toHaveAttribute(
     'title',
     'Server hosting is not available for this project.',
   );
-  await expect(control(row(page, 'Altar'), 'bin.purge')).toBeEnabled();
-  await expect(control(row(page, 'Altar'), 'bin.restore')).toBeDisabled();
+  await select(page, 'Altar').click();
+  await expect(control(toolbar(page), 'bin.purge')).toBeEnabled();
+  await expect(control(toolbar(page), 'bin.restore')).toBeDisabled();
   await page.screenshot({ path: info.outputPath('hosted-bin-1194.png') });
   await page.emulateMedia({ colorScheme: 'dark' });
   await page.screenshot({ path: info.outputPath('hosted-bin-dark-1194.png') });
   await page.setViewportSize({ width: 834, height: 1194 });
   await expect(page.locator('body')).toHaveJSProperty('scrollWidth', 834);
   await page.screenshot({ path: info.outputPath('hosted-bin-834.png') });
-  await control(row(page, 'Deleted project'), 'bin.info').click();
+  await select(page, 'Deleted project').dblclick();
   await expect(page.getByRole('dialog')).toContainText('Some saved content was unavailable');
   await page.keyboard.press('Escape');
   unavailable = true;
@@ -250,9 +259,10 @@ test('the hosted Bin loads every catalog page and reports an incomplete refresh'
   await control(page, 'bin.retry').click();
   await expect(rows(page)).toHaveCount(2);
   await chooseLanguage(page, 'hu');
-  await expect(row(page, 'Altar')).toContainText('Objektum · Chapel');
+  await expect(row(page, 'Altar')).toContainText('Objektum');
   await page.screenshot({ path: info.outputPath('hosted-bin-hu-834.png') });
-  await control(row(page, 'Altar'), 'bin.purge').click();
+  await select(page, 'Altar').click();
+  await control(toolbar(page), 'bin.purge').click();
   await control(page.getByRole('dialog'), 'bin.purge.confirm').click();
   await expect(page.getByRole('dialog')).toHaveCount(0);
   await expect(row(page, 'Altar')).toHaveCount(0);
@@ -369,7 +379,9 @@ test('a fresh browser can restore a hosted object into the latest cloud project'
     });
   });
   await page.goto(`/organisations/${personal}/bin`);
-  await control(row(page, 'Altar'), 'bin.restore').click();
+  await select(page, 'Altar').click();
+  await control(toolbar(page), 'bin.restore').click();
+  await control(page.getByRole('dialog'), 'bin.restore.confirm').click();
   await expect(page.getByRole('status').filter({ hasText: 'Restored “Altar”.' })).toHaveCount(1);
   await expect(page.locator('.bin-empty')).toHaveText('The Bin is empty.');
   await page.goto('/projects');

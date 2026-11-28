@@ -43,6 +43,8 @@ Task language for every screen, in English and Hungarian. Written for the [copy 
 
 ## Words that stay
 
+- **Bin actions** use **Restore** (_Visszaállítás_), **Permanently delete** (_Végleges törlés_) and **Info** (_Adatok_). Use **Results may be incomplete** (_A találatok hiányosak lehetnek_) when some Bin information is unavailable.
+
 - **Inherited settings**: **Inherited from Account / Project / Object / Surface** (_Örökölt beállítás innen: Fiók / Projekt / Objektum / Felület_), **Override** (_Felülírás_), **Reset to inherited** (_Örökölt érték visszaállítása_). **Measurement system** (_Mértékegységrendszer_) is **Metric / Imperial** (_Metrikus / Angolszász_); **Area units** remains a separate display choice; unset it is **By measurement system (m² or ft²)** (_Mértékegységrendszer szerint (m² vagy ft²)_). Child currency is **Set on the project** (_A projektnél állítható_). Report logos use **Choose logo / No logo / Logo selected** (_Logó kiválasztása / Nincs logó / Logó kiválasztva_).
 
 - **Project browser** (_projektböngésző_): **New project / New object / New surface** (_Új projekt / Új objektum / Új felület_), **Rename** (_Átnevezés_), **Delete** (_Törlés_), **Grid / List** (_Rács / Lista_), **Sort** (_Rendezés_), **Find** (_Keresés_), **Details** (_Részletek_). A single selection opens with **Open** (_Megnyitás_). Preview stacks are **image decks** (_képcsomagok_); a **cover image** (_borítókép_) replaces the deck. Sort dates are **Created / Modified** (_Létrehozva / Módosítva_); missing history is **Unknown** (_Ismeretlen_).
