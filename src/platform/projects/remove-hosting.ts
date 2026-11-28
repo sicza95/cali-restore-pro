@@ -1,8 +1,15 @@
+import type { RemoveProjectHostingData } from '../api';
 import type { LocalVault } from '../vault/vault';
 import { BinError } from './bin/errors';
+import { captureHostedBin } from './bin/hosted-transfer';
 
 /** Prepare removal against the same cloud head as the device copy checked by backup export. */
-export async function prepareHostingRemoval(vault: LocalVault, project: string) {
+export async function prepareHostingRemoval(
+  vault: LocalVault,
+  organisation: string,
+  project: string,
+) {
+  if (!navigator.onLine) throw new BinError('offline');
   const queue = vault.revisions();
   if ((await vault.binOutbox().list()).some((row) => row.projectId === project))
     throw new BinError('pending_sync');
@@ -18,8 +25,11 @@ export async function prepareHostingRemoval(vault: LocalVault, project: string) 
     .catch((cause: unknown) => {
       throw Object.assign(new BinError('incomplete_recovery'), { cause });
     });
-  return {
+  const capture = await captureHostedBin(vault, organisation, project);
+  const request = {
     confirm: true,
     expectedHead: base?.revision ? { epoch: base.epoch, revision: base.revision } : undefined,
-  };
+    binTransfer: capture.binTransfer,
+  } satisfies RemoveProjectHostingData['body'];
+  return { ...request, deletionIds: capture.deletionIds, cachedRows: capture.cachedRows };
 }

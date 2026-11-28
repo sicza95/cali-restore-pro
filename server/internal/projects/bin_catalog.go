@@ -159,7 +159,7 @@ ORDER BY deleted_at DESC,deletion_id DESC LIMIT $6`, organisation, a.account, at
 
 func (e binCatalogEntry) facts() binEntryFacts {
 	return binEntryFacts{state: e.State, version: e.Version, recoverUntil: e.RecoverUntil,
-		coverageGap: len(e.CoverageMissing) > 0, legacyCoverage: e.CoverageLegacy, projectEntry: e.EntityKind == "project"}
+		coverageGap: len(e.CoverageMissing) > 0, legacyCoverage: e.CoverageLegacy}
 }
 
 func capabilitiesOf(facts binEntryFacts, actor binActor, now time.Time) map[string]binCapability {

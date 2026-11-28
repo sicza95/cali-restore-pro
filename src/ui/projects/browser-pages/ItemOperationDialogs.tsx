@@ -9,13 +9,12 @@ const ProjectReview = lazy(() =>
   })),
 );
 import type { ReviewRoute } from '../../reports/report-controls';
-import { isBinError } from '../../../platform/projects/bin/errors';
-import { prepareHostingRemoval } from '../../../platform/projects/remove-hosting';
 import { ProjectAccessSection } from '../access';
 import { browserCopy } from '../browser/browser-copy';
 import { DialogShell } from '../browser/dialogs/DialogShell';
 import { itemActionCopy } from '../browser/item-actions/copy';
 import { ManageDefaults } from './ManageDefaults';
+import { RemoveHosting } from './RemoveHosting';
 import type { ItemDialog } from './useItemOperations';
 import type { Workspace } from './types';
 
@@ -30,7 +29,6 @@ export function ItemOperationDialogs(props: {
   const c = () => itemActionCopy[props.ws.language];
   const [sharingTab, setSharingTab] = createSignal<'members' | 'groups'>('members');
   const [route, setRoute] = createSignal<ReviewRoute>('estimates');
-  const [failed, setFailed] = createSignal<string>();
   const project = () => props.ws.projects().find((p) => p.id === props.value.item.projectId);
   const summary = useDialogEntity(
     () => props.ws,
@@ -104,53 +102,12 @@ export function ItemOperationDialogs(props: {
               />
             </Show>
             <Show when={props.value.kind === 'unhost'}>
-              <p>{c().hostingConfirm}</p>
-              <button
-                type="button"
-                class="cr-button cr-button--danger"
-                disabled={props.ws.busy()}
-                data-control-id="browser.hosting.remove"
-                onClick={() => {
-                  setFailed(undefined);
-                  void props.ws
-                    .run(async () => {
-                      try {
-                        const confirmation = await prepareHostingRemoval(props.ws.vault, p().id);
-                        await app.request(
-                          '/hosted-projects/' + p().id + '/hosting',
-                          confirmation,
-                          'DELETE',
-                        );
-                      } catch (error) {
-                        const code = isBinError(error)
-                          ? error.code
-                          : error instanceof Error
-                            ? error.message
-                            : undefined;
-                        setFailed(
-                          code === 'incomplete_recovery'
-                            ? c().hostingIncomplete
-                            : code === 'pending_sync' || code === 'stale_revision'
-                              ? c().hostingOutdated
-                              : c().failed,
-                        );
-                        throw error;
-                      }
-                      await props.ws.sync.sync.forget(p().id);
-                    })
-                    .then((ok) => {
-                      if (ok) {
-                        props.onChanged();
-                        props.onClose();
-                      } else if (!failed()) setFailed(c().failed);
-                    });
-                }}
-              >
-                {c().removeHosting}
-              </button>
-              <Show when={failed()}>
-                <p role="alert">{failed()}</p>
-              </Show>
+              <RemoveHosting
+                ws={props.ws}
+                project={p()}
+                onChanged={props.onChanged}
+                onClose={props.onClose}
+              />
             </Show>
           </>
         )}

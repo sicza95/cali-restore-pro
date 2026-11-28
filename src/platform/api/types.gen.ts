@@ -5160,6 +5160,12 @@ export type RemoveProjectHostingData = {
       epoch: string;
       revision: number;
     };
+    /**
+     * Retained Bin deletion IDs mapped to the versions captured on this device. Omit or send an empty object when there are no retained entries.
+     */
+    binTransfer?: {
+      [key: string]: number;
+    };
   };
   headers: {
     Origin: string;
@@ -5190,7 +5196,7 @@ export type RemoveProjectHostingErrors = {
    */
   404: ProjectBrowserError;
   /**
-   * Client head is stale or retained Bin recovery data would be removed
+   * Client head or Bin entry version is stale, or the Bin transfer does not match the retained entries
    */
   409: ProjectBrowserError;
   /**

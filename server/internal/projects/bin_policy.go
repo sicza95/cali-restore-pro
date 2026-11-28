@@ -79,7 +79,6 @@ type binEntryFacts struct {
 	recoverUntil   time.Time
 	coverageGap    bool
 	legacyCoverage bool
-	projectEntry   bool
 }
 
 // authorizeBin is the purpose-scoped Bin authorizer. It does not replace requireProjectOwner,
@@ -113,10 +112,7 @@ func authorizeBin(entry binEntryFacts, actor binActor, action binAction, now tim
 		}
 		return nil
 	case binDeviceExport:
-		if !entry.projectEntry {
-			return errBinForbidden
-		}
-		if entry.coverageGap {
+		if entry.coverageGap || entry.legacyCoverage {
 			return errBinIncomplete
 		}
 		return nil

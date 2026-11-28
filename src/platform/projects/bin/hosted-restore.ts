@@ -6,7 +6,7 @@ import { validateProject } from '../projects';
 import { openRevision, RevisionError } from '../revisions';
 import type { Project } from '../types';
 import { decodeBundle } from './bundle';
-import { BinError } from './errors';
+import { BinError, isBinError } from './errors';
 import { hostedRemote } from './hosted-remote';
 import { downloadBinAssets } from './hosted-assets';
 import { planRestore } from './plan-restore';
@@ -17,14 +17,20 @@ import { canonical } from './digest';
 
 type Target = BinTarget;
 
-function checkDetail(detail: BinDetail, projectId: string, target: Target): BinEntityRef {
+export function checkDetail(
+  detail: BinDetail,
+  projectId: string,
+  target: Target,
+  action: 'restore' | 'device_export' = 'restore',
+): BinEntityRef {
   if (detail.projectId !== projectId || detail.deletionId !== target.deletionId)
     throw new BinError('incomplete_recovery');
   if (detail.state !== 'retained') throw new BinError('not_retained');
   if (detail.version !== target.version) throw new BinError('stale_revision');
-  for (const action of ['read', 'restore'] as const) {
-    const capability = detail.capabilities[action];
-    if (!capability.allowed) throw new BinError(capability.reason ?? 'forbidden');
+  for (const required of ['read', action] as const) {
+    const capability = detail.capabilities[required];
+    if (!capability?.allowed)
+      throw new BinError(capability?.reason ?? 'forbidden', { action: required });
   }
   if (detail.entityKind === 'object')
     return { kind: 'object', projectId, objectId: detail.entityId };
@@ -152,7 +158,7 @@ async function hostedAncestor(
   return { detail, entity: checkDetail(detail, projectId, target) };
 }
 
-async function downloadRecovery(
+export async function downloadRecovery(
   remote: ReturnType<typeof hostedRemote>,
   store: ReturnType<LocalVault['bin']>,
   key: CryptoKey,
@@ -219,9 +225,14 @@ async function downloadRecovery(
           ? display.path
           : [],
     });
-    return { sealed, captured };
+    return { sealed, captured, manifest };
   } catch (error) {
-    if (error instanceof SyntaxError || error instanceof TypeError || error instanceof DOMException)
+    if (
+      error instanceof SyntaxError ||
+      error instanceof TypeError ||
+      error instanceof DOMException ||
+      (isBinError(error) && error.detail?.status === 404)
+    )
       throw new BinError('incomplete_recovery');
     throw error;
   }

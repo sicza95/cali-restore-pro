@@ -92,19 +92,41 @@ func TestHostingRemovalChecksHeadAndRetainedRecovery(t *testing.T) {
 			t.Fatalf("stale head denial: %v", denial)
 		}
 	}
+	const first = "b1000000-0000-4000-8000-000000000001"
+	const second = "b1000000-0000-4000-8000-000000000002"
+	const extra = "b1000000-0000-4000-8000-000000000003"
+	withTransfer := func(transfer map[string]int64) map[string]any {
+		input := body(2)
+		input["binTransfer"] = transfer
+		return input
+	}
+	assertRefused := func(input any, code string) {
+		t.Helper()
+		var denial map[string]string
+		f.serve(f.request("DELETE", path+"/hosting", f.owner, input), 409, &denial)
+		if denial["error"] != code {
+			t.Fatalf("expected %s, got %v", code, denial)
+		}
+	}
+	f.serve(f.request("DELETE", path+"/hosting", f.owner, withTransfer(nil)), 400, nil)
+	assertRefused(withTransfer(map[string]int64{extra: 1}), "incomplete_recovery")
 	f.exec(`INSERT INTO bin_entries (deletion_id,project_id,entity_kind,entity_id,deleted_at,
  recover_until,manifest_schema,manifest_sha256,source_revision,operation_id,logical_bytes,chunk_count,
- display_salt,display_ciphertext,manifest_salt,manifest_ciphertext)
- VALUES(gen_random_uuid(),$1,'object',gen_random_uuid(),clock_timestamp(),
+ display_salt,display_ciphertext,manifest_salt,manifest_ciphertext,version)
+ SELECT deletion_id,$1,'object',gen_random_uuid(),clock_timestamp(),
  clock_timestamp()+interval '1 hour',1,repeat('a',64),2,gen_random_uuid(),0,1,
  decode(repeat('01',32),'hex'),decode(repeat('01',32),'hex'),
- decode(repeat('01',32),'hex'),decode(repeat('01',32),'hex'))`, visibilityProject)
-	var denial map[string]string
-	f.serve(f.request("DELETE", path+"/hosting", f.owner, body(2)), 409, &denial)
-	if denial["error"] != "incomplete_recovery" {
-		t.Fatalf("retained recovery denial: %v", denial)
-	}
+ decode(repeat('01',32),'hex'),decode(repeat('01',32),'hex'),version
+ FROM (VALUES ($2::uuid,1),($3::uuid,2)) AS entries(deletion_id,version)`, visibilityProject, first, second)
+	assertRefused(body(2), "incomplete_recovery")
+	assertRefused(withTransfer(map[string]int64{first: 1}), "incomplete_recovery")
+	assertRefused(withTransfer(map[string]int64{first: 1, second: 2, extra: 1}), "incomplete_recovery")
+	assertRefused(withTransfer(map[string]int64{first: 1, extra: 1}), "incomplete_recovery")
+	assertRefused(withTransfer(map[string]int64{first: 1, second: 1}), "stale_revision")
 	f.serve(f.request("GET", path+"/visibility", f.owner, nil), 200, nil)
-	f.exec(`DELETE FROM bin_entries WHERE project_id=$1`, visibilityProject)
-	f.serve(f.request("DELETE", path+"/hosting", f.owner, body(2)), 204, nil)
+	f.serve(f.request("DELETE", path+"/hosting", f.owner, withTransfer(map[string]int64{first: 1, second: 2})), 204, nil)
+	var retained int
+	if err := f.admin.QueryRow(context.Background(), `SELECT count(*) FROM bin_entries WHERE project_id=$1`, visibilityProject).Scan(&retained); err != nil || retained != 0 {
+		t.Fatalf("Bin entries after hosting removal: %d, %v", retained, err)
+	}
 }

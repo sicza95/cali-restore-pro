@@ -12,6 +12,7 @@ import type { HostedOutcome } from '../projects/bin/hosted-remote';
 import type { SyncCheckpoint } from './revision-queue';
 import { putRestoredDocuments, sealRestoredDocuments } from './bin-restored-documents';
 import { binRemoval } from './bin-removal';
+import { binTransfer } from './bin-transfer';
 import {
   accountRange,
   binEntryTable,
@@ -79,6 +80,7 @@ export function binDocuments(root: CryptoKey, account: string, stamp: string, si
   }
 
   return {
+    ...binTransfer(transact, key, putRecovery),
     sealRestoredDocuments: (project: string, docs: Parameters<typeof sealRestoredDocuments>[3]) =>
       sealRestoredDocuments(root, account, project, docs),
     async seal(bundle: BinBundle, entry: BinEntry, display: BinDisplay): Promise<SealedBin> {
@@ -109,36 +111,6 @@ export function binDocuments(root: CryptoKey, account: string, stamp: string, si
         revision,
         envelope: await seal(root, account, `project:${id}:${revision}`, text),
       };
-    },
-
-    /** Cache a verified hosted payload without replacing a pending or terminal local event. */
-    retain(sealed: SealedBin) {
-      const { entry } = sealed.row;
-      const entity = entry.entity;
-      const id =
-        entity.kind === 'surface'
-          ? entity.surfaceId
-          : entity.kind === 'object'
-            ? entity.objectId
-            : entity.projectId;
-      return transact<void>('readwrite', (tx, finish, abort) => {
-        get(tx.objectStore(binFenceTable), key(entity.projectId, id, entry.deletionId), (fence) => {
-          if (fence) return abort();
-          get(tx.objectStore(binEntryTable), key(entry.deletionId), (value) => {
-            const existing = (value as BinEntryRow | undefined)?.entry;
-            if (
-              existing &&
-              (existing.pending ||
-                existing.scope !== 'hosted' ||
-                existing.version !== entry.version ||
-                existing.manifest?.sha256 !== entry.manifest?.sha256)
-            )
-              return abort();
-            if (!existing) putRecovery(tx, sealed);
-            finish(undefined);
-          });
-        });
-      });
     },
 
     /**

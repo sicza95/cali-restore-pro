@@ -6,7 +6,7 @@ import type { LocalVault } from '../../vault/vault';
 const page = 100;
 
 export type PurgedReconciliation = {
-  /** Purged on the server; this device's copy and cached Bin entries are gone. */
+  /** Purged on the server; the device copy and hosted Bin cache were removed. */
   forgotten: ReadonlySet<string>;
   /** Purged on the server, but this device still holds unsent writes, so the copy stays. */
   kept: ReadonlySet<string>;
@@ -34,7 +34,8 @@ export async function readPurgedProjects(ids: readonly string[], signal?: AbortS
  * Another device may have purged a hosted project this device holds, often hidden as the Bin's
  * copy. A purge removes the server's ownership rows, so the deletion list no longer names it and
  * the copy would come back. Forgets every clean copy the server reports purged, with its cached
- * Bin entries; a copy with unsent writes is kept so that work is not lost unseen.
+ * hosted Bin entries. Local Bin entries and their pinned files stay on the device, along
+ * with any project copy that has unsent writes.
  */
 export async function reconcilePurgedProjects(
   vault: LocalVault,

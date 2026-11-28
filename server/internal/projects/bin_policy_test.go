@@ -8,7 +8,7 @@ import (
 
 func TestBinAuthorization(t *testing.T) {
 	now := time.Date(2026, 11, 27, 12, 0, 0, 0, time.UTC)
-	retained := binEntryFacts{state: binRetained, version: 1, recoverUntil: now.Add(binRecovery), projectEntry: true}
+	retained := binEntryFacts{state: binRetained, version: 1, recoverUntil: now.Add(binRecovery)}
 	owner := binActor{projectOwner: true, hostingEntitled: true, quotaAvailable: true}
 	cases := []struct {
 		name   string
@@ -29,8 +29,8 @@ func TestBinAuthorization(t *testing.T) {
 		{"incomplete blocks restore", binEntryFacts{state: binRetained, recoverUntil: now.Add(time.Hour), coverageGap: true}, owner, binRestore, errBinIncomplete},
 		{"legacy restores declared coverage", binEntryFacts{state: binRetained, recoverUntil: now.Add(time.Hour), coverageGap: true, legacyCoverage: true}, owner, binRestore, nil},
 		{"terminal entries are read only", binEntryFacts{state: binPurged}, owner, binPurge, errBinNotRetained},
-		{"device copy needs a project", binEntryFacts{state: binRetained, recoverUntil: now.Add(time.Hour)}, owner, binDeviceExport, errBinForbidden},
-		{"device copy of a project", retained, owner, binDeviceExport, nil},
+		{"device export needs complete recovery", binEntryFacts{state: binRetained, coverageGap: true}, owner, binDeviceExport, errBinIncomplete},
+		{"device export works without server hosting or quota", retained, binActor{projectOwner: true}, binDeviceExport, nil},
 	}
 	for _, c := range cases {
 		if err := authorizeBin(c.entry, c.actor, c.action, now); !errors.Is(err, c.want) {

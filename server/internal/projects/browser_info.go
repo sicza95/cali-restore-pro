@@ -1,6 +1,8 @@
 package projects
 
 import (
+	"context"
+	"encoding/json"
 	"net/http"
 
 	"github.com/sicza95/cali-restore-pro/server/internal/httpjson"
@@ -36,7 +38,8 @@ func (h *HTTP) browserInfoRoutes(route func(string, bool, http.HandlerFunc)) {
 	route("DELETE "+path+"/hosting", true, func(w http.ResponseWriter, r *http.Request) {
 		project := r.PathValue("project")
 		var body struct {
-			Confirm      bool `json:"confirm"`
+			Confirm      bool            `json:"confirm"`
+			BinTransfer  json.RawMessage `json:"binTransfer"`
 			ExpectedHead *struct {
 				Epoch    string `json:"epoch"`
 				Revision int    `json:"revision"`
@@ -46,7 +49,7 @@ func (h *HTTP) browserInfoRoutes(route func(string, bool, http.HandlerFunc)) {
 			identity.Failure(w, identity.ErrInvalid)
 			return
 		}
-		if !httpjson.Decode(w, r, &body) {
+		if !httpjson.DecodeBounded(w, r, &body, 1200*1024) {
 			return
 		}
 		if !body.Confirm || body.ExpectedHead != nil &&
@@ -54,20 +57,17 @@ func (h *HTTP) browserInfoRoutes(route func(string, bool, http.HandlerFunc)) {
 			identity.Failure(w, identity.ErrInvalid)
 			return
 		}
+		var transfer map[string]int64
+		if body.BinTransfer != nil && (json.Unmarshal(body.BinTransfer, &transfer) != nil || transfer == nil) {
+			identity.Failure(w, identity.ErrInvalid)
+			return
+		}
 		err := h.service.withFileLock(r.Context(), h.raw(r), lifecycleWriteLock, func(a fileAccess) error {
 			if err := a.hosts(r.Context(), project); err != nil {
 				return err
 			}
-			// Hosting removal cascades through the Bin. Retained recovery data must stay
-			// hosted until there is a verified local handoff for it.
-			var retained bool
-			if err := a.tx.QueryRow(r.Context(), `SELECT EXISTS (
- SELECT 1 FROM bin_entries WHERE project_id=$1 AND state='retained'
-)`, project).Scan(&retained); err != nil {
+			if err := a.checkHostingBinTransfer(r.Context(), project, transfer); err != nil {
 				return err
-			}
-			if retained {
-				return errBinIncomplete
 			}
 			state, err := a.revisionHead(r.Context(), project, nil, false)
 			if err != nil {
@@ -97,4 +97,36 @@ func (h *HTTP) browserInfoRoutes(route func(string, bool, http.HandlerFunc)) {
 		}
 		w.WriteHeader(http.StatusNoContent)
 	})
+}
+
+// checkHostingBinTransfer runs under the lifecycle lock, which also guards Bin commands
+// and expiry. A set mismatch takes precedence over any individual version mismatch.
+func (a fileAccess) checkHostingBinTransfer(ctx context.Context, project string, transfer map[string]int64) error {
+	rows, err := a.tx.Query(ctx, `SELECT deletion_id::text,version FROM bin_entries WHERE project_id=$1 AND state='retained'`, project)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	count, missing, stale := 0, false, false
+	for rows.Next() {
+		var id string
+		var version int64
+		if err := rows.Scan(&id, &version); err != nil {
+			return err
+		}
+		expected, present := transfer[id]
+		count++
+		missing = missing || !present
+		stale = stale || expected != version
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	if missing || count != len(transfer) {
+		return errBinIncomplete
+	}
+	if stale {
+		return errBinStale
+	}
+	return nil
 }

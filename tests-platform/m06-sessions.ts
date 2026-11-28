@@ -13,6 +13,7 @@ const accounts = [
   ['M06_BIN_RECOVERY_SESSION', 'bin-recovery@example.test', true, 1],
   ['M06_BIN_SAFETY_SESSION', 'bin-safety@example.test', true, 1],
   ['M06_BIN_REPLAY_SESSION', 'bin-replay@example.test', true, 1],
+  ['M06_BIN_UNHOST_SESSION', 'bin-unhost@example.test', true, 1],
   ['M06_BIN_REVOCATION_HOST_SESSION', 'bin-revocation-host@example.test', true, 1],
   ['M06_BIN_REVOCATION_ADMIN_SESSION', 'bin-revocation-admin@example.test', true, 1],
 ] as const;

@@ -54,10 +54,12 @@ function restoreCapability(entry: BinEntry, actor: BinActor, expired: boolean): 
   return allow;
 }
 
-/** Device-only copy of a complete project: fresh IDs, no hosting, no inherited grants. */
+/** Device-only recovery requires complete coverage and permission to export. */
 function exportCapability(entry: BinEntry, actor: BinActor): BinCapability {
-  if (entry.entity.kind !== 'project' || !actor.exportAllowed) return deny('forbidden');
-  return entry.coverage.missing.length ? deny('incomplete_recovery') : allow;
+  if (!actor.exportAllowed) return deny('forbidden');
+  return entry.coverage.missing.length || entry.coverage.legacy
+    ? deny('incomplete_recovery')
+    : allow;
 }
 
 export function requireCapability(

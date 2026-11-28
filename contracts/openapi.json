@@ -9044,7 +9044,7 @@
       "delete": {
         "operationId": "removeProjectHosting",
         "summary": "Remove server hosting while retaining the local project",
-        "description": "Current hosting owner only. Explicit confirmation required. Revokes all remote access immediately; server file cleanup is queued transactionally. This is separate from project deletion and creates no trash entry. The caller must identify the current synced head when one exists. Hosting stays in place when retained Bin recovery data exists.",
+        "description": "Current hosting owner only. Explicit confirmation required. Revokes all remote access immediately; server file cleanup is queued transactionally. This is separate from project deletion and creates no trash entry. The caller must identify the current synced head when one exists and confirm the device has captured the exact set of retained Bin entries at their current versions.",
         "security": [
           {
             "sessionCookie": []
@@ -9092,6 +9092,18 @@
                         "type": "integer",
                         "minimum": 1
                       }
+                    }
+                  },
+                  "binTransfer": {
+                    "type": "object",
+                    "description": "Retained Bin deletion IDs mapped to the versions captured on this device. Omit or send an empty object when there are no retained entries.",
+                    "propertyNames": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "additionalProperties": {
+                      "type": "integer",
+                      "minimum": 1
                     }
                   }
                 }
@@ -9144,11 +9156,18 @@
             }
           },
           "409": {
-            "description": "Client head is stale or retained Bin recovery data would be removed",
+            "description": "Client head or Bin entry version is stale, or the Bin transfer does not match the retained entries",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ProjectBrowserError"
+                  "type": "object",
+                  "required": ["error"],
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": ["stale_revision", "incomplete_recovery"]
+                    }
+                  }
                 }
               }
             }

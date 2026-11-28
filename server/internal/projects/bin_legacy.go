@@ -18,7 +18,7 @@ const legacyVersion = `coalesce((SELECT f.version FROM bin_fences f WHERE f.proj
 // the deletion worker acts on.
 func (a fileAccess) lockLegacyProject(ctx context.Context, project string) ([]binRow, error) {
 	row := binRow{id: project, kind: "project", entity: project, legacy: true}
-	row.facts = binEntryFacts{state: binRetained, coverageGap: true, legacyCoverage: true, projectEntry: true}
+	row.facts = binEntryFacts{state: binRetained, coverageGap: true, legacyCoverage: true}
 	err := a.tx.QueryRow(ctx, `SELECT d.recover_until,`+legacyVersion+` FROM project_deletions d WHERE d.id=$1 AND d.purged_at IS NULL
  AND NOT EXISTS (SELECT 1 FROM bin_entries e WHERE e.project_id=d.id AND e.entity_kind='project' AND e.state='retained')
  FOR UPDATE OF d`, project).Scan(&row.facts.recoverUntil, &row.facts.version)

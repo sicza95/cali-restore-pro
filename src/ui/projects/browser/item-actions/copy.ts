@@ -33,8 +33,18 @@ export const itemActionCopy = defineCopy({
     modifiedBy: 'Modified by',
     hostingConfirm:
       'Remove server hosting? This removes the hosted copy and project access for collaborators. The local project is retained.',
+    hostingBinTransfer: 'The project’s Bin history will move to this device.',
+    hostingDeviceFull:
+      "This device does not have room for the project's Bin history. Hosting was not removed.",
+    hostingBinUnreadable:
+      'Hosting stays on. The project’s Bin history could not be read or exported to this device.',
     hostingIncomplete: 'Hosting stays on. This device could not verify a complete recovery copy.',
+    hostingOffline: 'Connect to the internet to remove server hosting.',
     hostingOutdated: 'Hosting stays on. Sync this project and resolve pending Bin changes first.',
+    hostingTransferUnfinished:
+      'Server hosting was removed. Cached Bin copies remain on this device, but the transfer could not be completed.',
+    hostingSyncUnfinished:
+      'Server hosting was removed. This device could not clear the cloud sync state.',
     projectScope: 'Sharing and downloads apply to the entire project.',
     paused: 'Sync paused. The hosted copy is retained.',
     copyName: (name: string) => `${name.slice(0, 113)} (copy)`,
@@ -71,10 +81,20 @@ export const itemActionCopy = defineCopy({
     modifiedBy: 'Módosította',
     hostingConfirm:
       'Eltávolítod a szerveres tárolást? A szerveren tárolt másolat és a közreműködők hozzáférése megszűnik. A helyi projekt megmarad.',
+    hostingBinTransfer: 'A projekt lomtárának előzményei átkerülnek erre az eszközre.',
+    hostingDeviceFull:
+      'Ezen az eszközön nincs elég hely a projekt lomtárának előzményeihez. A szerveres tárolás megmaradt.',
+    hostingBinUnreadable:
+      'A szerveres tárolás megmarad. A projekt lomtárának előzményeit nem sikerült beolvasni vagy erre az eszközre exportálni.',
     hostingIncomplete:
       'A szerveres tárolás megmarad. Ezen az eszközön nem sikerült ellenőrizni a teljes helyreállítási másolatot.',
+    hostingOffline: 'A szerveres tárolás eltávolításához csatlakozz az internethez.',
     hostingOutdated:
       'A szerveres tárolás megmarad. Előbb szinkronizáld a projektet, és rendezd a függőben lévő lomtármódosításokat.',
+    hostingTransferUnfinished:
+      'A szerveres tárolás megszűnt. A lomtár mentett másolatai ezen az eszközön maradtak, de az áthelyezés nem fejeződött be.',
+    hostingSyncUnfinished:
+      'A szerveres tárolás megszűnt. Ezen az eszközön nem sikerült törölni a felhőszinkronizálás állapotát.',
     projectScope: 'A megosztás és a letöltés a teljes projektre vonatkozik.',
     paused: 'A szinkronizálás szünetel. A szerveren tárolt másolat megmarad.',
     copyName: (name: string) => `${name.slice(0, 110)} (másolat)`,

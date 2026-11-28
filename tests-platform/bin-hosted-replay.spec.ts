@@ -68,12 +68,12 @@ test('a restarted stale device cannot reintroduce a purged object by command or 
     const refused = await sent;
     expect(refused.status()).toBe(409);
     expect(await refused.json()).toEqual({ error: 'not_retained' });
-    const pending = device.locator('.bin-row').filter({ hasText: 'Oratory' });
-    await expect(pending.locator('[data-bin-sync]')).toHaveAttribute('data-bin-sync', 'conflict');
-    await expect(pending).toContainText('Not on the server yet.');
+    // The server can never accept this deletion: the device keeps its copy as a local entry.
+    const kept = device.locator('.bin-row').filter({ hasText: 'Oratory' });
+    await expect(kept.locator('[data-bin-sync]')).toHaveAttribute('data-bin-sync', 'local');
     await expect(device.locator('.bin-page [aria-live="polite"]')).toBeEmpty();
     await device.reload();
-    await expect(pending.locator('[data-bin-sync]')).toHaveAttribute('data-bin-sync', 'conflict');
+    await expect(kept.locator('[data-bin-sync]')).toHaveAttribute('data-bin-sync', 'local');
 
     // Even a writer targeting the current head cannot publish a snapshot from before the fence.
     const obsolete = await stale.request.put(path, {

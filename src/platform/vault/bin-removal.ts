@@ -24,7 +24,12 @@ type Key = (...parts: (string | number | never[])[]) => IDBValidKey[];
 /** Hard removal inside a Bin transaction; only purges reach these. */
 export function binRemoval(account: string, key: Key) {
   /** Every project-scoped row: graph, documents, thumbnails and the project's own files. */
-  function removeProjectRows(tx: IDBTransaction, id: string, done: () => void) {
+  function removeProjectRows(
+    tx: IDBTransaction,
+    id: string,
+    done: () => void,
+    preserveBinFiles = false,
+  ) {
     const own = IDBKeyRange.bound(key(id), key(id, []));
     tx.objectStore(projectTable).delete(key(id));
     tx.objectStore(estimateTable).delete(key(id));
@@ -37,13 +42,16 @@ export function binRemoval(account: string, key: Key) {
       const row = cursor.result;
       if (!row) return done();
       const [, file, part] = row.key as [string, string, number?];
-      if (part === undefined && (row.value as LocalFile | undefined)?.project === id)
+      const next = () => row.continue([account, file, []]);
+      if (part === undefined && (row.value as LocalFile | undefined)?.project === id) {
+        if (preserveBinFiles) return removeFiles(tx, [file], next);
         files.delete(IDBKeyRange.bound(key(file), key(file, Infinity)));
-      row.continue([account, file, []]);
+      }
+      next();
     };
   }
 
-  /** Bin entries of one project with their sealed chunks and pins; terminal fences stay. */
+  /** Hosted Bin entries of one project with their sealed chunks and pins; terminal fences stay. */
   function removeProjectEntries(tx: IDBTransaction, id: string, done: () => void) {
     const gone = new Set<string>();
     const entries = tx.objectStore(binEntryTable).openCursor(accountRange(account));
@@ -51,7 +59,7 @@ export function binRemoval(account: string, key: Key) {
       const row = entries.result;
       if (!row) return removePins();
       const entry = (row.value as { entry?: BinEntry } | undefined)?.entry;
-      if (entry?.entity.projectId === id) {
+      if (entry?.entity.projectId === id && entry.scope === 'hosted') {
         gone.add(entry.deletionId);
         tx.objectStore(binPayloadTable).delete(
           IDBKeyRange.bound(key(entry.deletionId), key(entry.deletionId, Infinity)),
@@ -83,7 +91,7 @@ export function binRemoval(account: string, key: Key) {
     tx.objectStore(revisionSyncTable).delete(own);
     tx.objectStore(revisionQueueTable).delete(key(id));
     tx.objectStore(binOutboxTable).delete(own);
-    removeProjectEntries(tx, id, () => removeProjectRows(tx, id, done));
+    removeProjectEntries(tx, id, () => removeProjectRows(tx, id, done, true));
   }
 
   /** Checks for unpublished work in the same transaction that removes a clean copy. */

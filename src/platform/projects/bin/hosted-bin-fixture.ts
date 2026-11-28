@@ -1,6 +1,7 @@
 import 'fake-indexeddb/auto';
 import { IDBFactory } from 'fake-indexeddb';
 import { afterEach, beforeEach, expect, vi } from 'vitest';
+import type { BinDetail } from '../../api';
 import { aead } from '../../vault/aead';
 import { binOutbox } from '../../vault/bin-outbox';
 import { binDocuments } from '../../vault/bin-store';
@@ -24,6 +25,12 @@ export const deadline = '2027-01-01T00:00:00Z';
 
 type Fail = { status: number; error: string } | 'lost' | 'unsent';
 type Retained = { trash: NonNullable<HostedCommand['trash']>; version: number };
+const capabilities: BinDetail['capabilities'] = {
+  read: { allowed: true },
+  restore: { allowed: true },
+  purge: { allowed: true },
+  device_export: { allowed: true },
+};
 
 export const fake = {
   head: 0,
@@ -39,6 +46,7 @@ export const fake = {
   committed: new Set<string>(),
   /** Accepted entries still in the server Bin, by deletion ID. */
   retained: new Map<string, Retained>(),
+  capabilities: { ...capabilities },
   /** Projects the server reports permanently deleted. */
   purged: new Set<string>(),
   /** Project IDs each purged-projects lookup named. */
@@ -46,8 +54,6 @@ export const fake = {
   vault: undefined as unknown as LocalVault,
   controller: new AbortController(),
 };
-
-const capabilities = { read: { allowed: true }, restore: { allowed: true } };
 
 async function server(input: string | URL | Request, init?: RequestInit) {
   const path = String(input);
@@ -94,7 +100,7 @@ async function server(input: string | URL | Request, init?: RequestInit) {
       state: 'retained',
       version,
       legacy: false,
-      capabilities,
+      capabilities: fake.capabilities,
     }));
     return Response.json({ entries, next: null, asOf: new Date().toISOString() });
   }
@@ -110,7 +116,7 @@ async function server(input: string | URL | Request, init?: RequestInit) {
       deletedAt: new Date().toISOString(),
       deletedBy: account,
       recoverUntil: deadline,
-      capabilities,
+      capabilities: fake.capabilities,
     });
   }
   const command = body as HostedCommand;
@@ -181,6 +187,7 @@ export function useHostedFixture() {
       revisions: [],
       staged: [],
       lookups: [],
+      capabilities: { ...capabilities },
     });
     for (const store of [fake.receipts, fake.committed, fake.chunks, fake.retained, fake.purged])
       store.clear();
@@ -205,12 +212,15 @@ export async function writeRemote(project: SavedProjectV2) {
   fake.savedHead = { ...write, revision: ++fake.head };
 }
 
-export async function hosted(): Promise<SavedProjectV2> {
+export async function hosted(
+  prepare?: (project: SavedProjectV2) => Promise<void>,
+): Promise<SavedProjectV2> {
   const value = newProject('Chapel', null, null, 'EUR', undefined, account);
   value.objects.push({
     ...newObject('Altar', undefined, account),
     surfaces: [newSurface('North', account), newSurface('South', account)],
   });
+  await prepare?.(value);
   const saved = await localProjects(fake.vault).save(value);
   await fake.vault.revisions().projectKey(saved.id, epoch, true);
   await fake.vault.revisions().enableEditor(saved.id, epoch);

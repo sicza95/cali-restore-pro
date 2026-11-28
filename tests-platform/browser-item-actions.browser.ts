@@ -123,6 +123,7 @@ test('hosting starts synced, scoped dialogs retain context, and Info shows acces
 }, info) => {
   const account = '00000000-0000-4000-8000-000000000001';
   const epoch = '00000000-0000-4000-8000-000000000033';
+  const organisation = '00000000-0000-4000-8000-000000000044';
   let hosted = false;
   let visibility = 'private';
   let head: Record<string, unknown> | null = null;
@@ -137,6 +138,14 @@ test('hosting starts synced, scoped dialogs retain context, and Info shows acces
   );
   await page.route('**/api/v1/status', (route) => route.fulfill({ json: { status: 'ready' } }));
   await page.route('**/api/v1/hosted-projects', (route) => route.fulfill({ json: [] }));
+  await page.route('**/api/v1/organisations', (route) =>
+    route.fulfill({
+      json: { organisations: [{ id: organisation, personal: true }], invitations: [] },
+    }),
+  );
+  await page.route(`**/api/v1/organisations/${organisation}/bin`, (route) =>
+    route.fulfill({ json: { entries: [], next: null, asOf: new Date().toISOString() } }),
+  );
   await page.route(/\/api\/v1\/hosted-projects\/[^/]+$/, (route) => {
     hosted = true;
     return route.fulfill({ status: 204 });
@@ -181,6 +190,7 @@ test('hosting starts synced, scoped dialogs retain context, and Info shows acces
     }),
   );
   await page.route('**/api/v1/hosted-projects/*/hosting', (route) => {
+    expect(route.request().postDataJSON()).toMatchObject({ binTransfer: {} });
     hosted = false;
     head = null;
     return route.fulfill({ status: 204 });

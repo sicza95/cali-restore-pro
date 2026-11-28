@@ -70,7 +70,8 @@ async function failure(response: Response) {
   const code = body?.error;
   if (code && known.has(code))
     return new BinError(code as BinFailureCode, { status: response.status });
-  if ([401, 403, 404].includes(response.status)) return new BinError('forbidden');
+  if ([401, 403, 404].includes(response.status))
+    return new BinError('forbidden', { status: response.status });
   if (response.status >= 400 && response.status < 500)
     return new BinError('incomplete_recovery', { status: response.status, code });
   return new BinTransportError(response.status);

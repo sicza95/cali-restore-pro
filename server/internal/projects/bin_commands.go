@@ -336,7 +336,6 @@ func (a fileAccess) lockBinEntries(ctx context.Context, project string, ids []st
 		if err != nil {
 			return nil, err
 		}
-		row.facts.projectEntry = row.kind == "project"
 		result = append(result, row)
 	}
 	return result, nil
