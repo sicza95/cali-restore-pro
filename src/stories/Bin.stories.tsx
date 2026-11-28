@@ -1,6 +1,10 @@
 import { createSignal } from 'solid-js';
 import type { Meta, StoryObj } from 'storybook-solidjs-vite';
 import type { BinEntry } from '../platform/projects/bin/types';
+import { groupBatch } from '../platform/projects/bin/batch';
+import { BinError } from '../platform/projects/bin/errors';
+import { batchItem, preflightBinBatch } from '../ui/bin/bin-batch';
+import { BinBulkDialog } from '../ui/bin/BinBulkDialog';
 import { BinView, type BinRow } from '../ui';
 
 import { binCopy } from '../ui/bin/bin-copy';
@@ -144,6 +148,18 @@ function composition(
             paused={paused}
             initialView={initialView}
             loadPreview={preview}
+            bulk={{
+              preflight: (action, selected) =>
+                preflightBinBatch(action, selected, current(), async () => []),
+              executor: (action) => async (group) => {
+                for (const item of group.effects) {
+                  const currentItem = current().find(
+                    (row) => row.entry.deletionId === item.deletionId,
+                  );
+                  if (currentItem) await change(action, currentItem);
+                }
+              },
+            }}
             onRetry={() => setStatus('ready')}
             onChange={change}
             onSyncOnce={paused ? syncOnce : undefined}
@@ -184,3 +200,41 @@ export const Disconnected = composition([entries[0]!, hostedRows[0]!], 'offline'
 export const Denied = composition([], 'denied');
 export const DeniedActions = composition([denied]);
 export const PartialCatalog = composition(entries.slice(0, 2), 'unavailable');
+
+export const Selection = composition(entries);
+
+const sampleItems = entries.slice(0, 3).map((item, i) => ({
+  ...batchItem(item),
+  projectId: 'sample-' + i,
+}));
+const exampleGroups = groupBatch('restore', sampleItems, sampleItems);
+function operationExample(running: boolean): Story {
+  return {
+    render: () => (
+      <BinBulkDialog
+        language="en"
+        action="restore"
+        scope="matching"
+        items={sampleItems}
+        plan={{ groups: exampleGroups, blocked: [] }}
+        results={[
+          { group: exampleGroups[0]!, status: 'succeeded' },
+          {
+            group: exampleGroups[1]!,
+            status: running ? 'running' : 'failed',
+            error: new BinError('forbidden'),
+          },
+          { group: exampleGroups[2]!, status: running ? 'waiting' : 'skipped' },
+        ]}
+        running={running}
+        onClose={() => {}}
+        onConfirm={() => {}}
+        onRetry={() => {}}
+        onCancel={() => {}}
+        fallbackFocus={() => {}}
+      />
+    ),
+  };
+}
+export const Progress = operationExample(true);
+export const PartialResults = operationExample(false);

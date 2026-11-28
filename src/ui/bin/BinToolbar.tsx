@@ -16,6 +16,7 @@ export function BinToolbar(props: {
   onFind: (value: string) => void;
   onOrder: (order: BinOrder) => void;
   onView: (view: BrowserView) => void;
+  onBulk?: (action: BinAction) => void;
   onAction: (action: BinAction, row: BinRow) => void;
 }) {
   return (
@@ -65,6 +66,7 @@ export function BinToolbar(props: {
               row={props.selected}
               busy={props.busy}
               onAction={props.onAction}
+              onBulk={props.onBulk ? () => props.onBulk?.(action) : undefined}
             />
           )}
         </For>

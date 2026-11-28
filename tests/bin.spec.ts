@@ -66,3 +66,84 @@ test('the localized Bin grid keeps item menus above the cards in both iPad orien
   }
   expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
 });
+
+test('Bin range, matching selection and Empty Bin expose distinct scopes', async ({ page }) => {
+  await page.goto('/iframe.html?id=projects-bin--selection');
+  const rows = page.locator('.bin-row');
+  const checkboxes = page.getByRole('checkbox');
+  await expect(checkboxes).toHaveCount(4);
+  await checkboxes.nth(0).check();
+  await checkboxes.nth(2).click({ modifiers: ['Shift'] });
+  await expect(page.getByText('3 selected', { exact: true })).toBeVisible();
+  await page.locator('[data-control-id="bin.view.grid"]').click();
+  await page.locator('[data-control-id="bin.order"]').selectOption('name');
+  await expect(rows.locator('input:checked')).toHaveCount(3);
+  await page.locator('.bin-toolbar [data-control-id="bin.info"]').click();
+  await expect(page.getByRole('dialog')).toContainText('3 selected');
+  await page.keyboard.press('Escape');
+
+  const find = page.getByRole('textbox', { name: 'Find in Bin' });
+  await find.fill('north');
+  await find.press('Control+a');
+  await expect(page.getByText('0 selected', { exact: true })).toBeVisible();
+  await checkboxes.first().focus();
+  await page.keyboard.press('Control+a');
+  await expect(page.getByText('1 selected', { exact: true })).toBeVisible();
+  await page.locator('.bin-toolbar [data-control-id="bin.purge"]').click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.locator('[data-batch-scope="matching"]')).toBeVisible();
+  await expect(dialog).toContainText('1 entry will be affected');
+  await page.keyboard.press('Escape');
+  await page.locator('[data-control-id="bin.empty"]').click();
+  await expect(dialog.locator('[data-batch-scope="empty_bin"]')).toContainText(
+    'Entire organisation Bin',
+  );
+  await expect(dialog).toContainText('4 entries will be affected');
+  // The project is requested; only its contents are marked as included with it.
+  const items = dialog.locator('.bin-bulk-items > li');
+  await expect(items.filter({ hasText: 'Manor staircase' })).not.toContainText('Included');
+  await expect(items.filter({ hasText: 'Ceiling' })).toContainText('Included');
+  await page.keyboard.press('Escape');
+  await find.fill('');
+  await page.locator('[data-control-id="bin.select-all"]').click();
+  await page.locator('.bin-toolbar [data-control-id="bin.restore"]').click();
+  await expect(dialog).toContainText('Blocked before starting');
+  await expect(dialog).toContainText('Ceiling');
+  await expect(dialog).toContainText('3 entries will be affected');
+  expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
+});
+
+test('Bin keyboard range selection and the multi-item Info summary', async ({ page }) => {
+  await page.goto('/iframe.html?id=projects-bin--selection');
+  const checkboxes = page.getByRole('checkbox');
+  await checkboxes.nth(0).focus();
+  await page.keyboard.press('Space');
+  await expect(page.getByText('1 selected', { exact: true })).toBeVisible();
+  await checkboxes.nth(2).focus();
+  await page.keyboard.press('Shift+Space');
+  await expect(page.getByText('3 selected', { exact: true })).toBeVisible();
+  const box = await checkboxes.nth(2).boundingBox();
+  expect(box!.width).toBeGreaterThanOrEqual(44);
+  expect(box!.height).toBeGreaterThanOrEqual(44);
+  await page.locator('.bin-toolbar [data-control-id="bin.info"]').click();
+  const summary = page.getByRole('dialog').locator('[data-control-id="bin.bulk.summary"]');
+  await expect(summary).toContainText('Projects');
+  await page.keyboard.press('Escape');
+  await page.locator('[data-control-id="bin.view.grid"]').click();
+  await page.locator('[data-control-id="bin.selection.clear"]').click();
+  await page.locator('.bin-row [data-control-id="bin.select"]').first().focus();
+  await page.keyboard.press('Control+a');
+  await expect(page.getByText('4 selected', { exact: true })).toBeVisible();
+});
+
+for (const story of ['progress', 'partial-results'])
+  test(`Bin bulk ${story} reports group outcomes accessibly`, async ({ page }) => {
+    await page.goto('/iframe.html?id=projects-bin--' + story);
+    const dialog = page.getByRole('dialog');
+    await expect(dialog.locator('[aria-live="polite"]')).toContainText('of 3 groups finished');
+    await expect(dialog.getByRole('progressbar')).toBeVisible();
+    if (story === 'progress')
+      await expect(dialog.locator('[data-control-id="bin.bulk.cancel"]')).toBeEnabled();
+    else await expect(dialog.locator('[data-control-id="bin.bulk.retry"]')).toBeVisible();
+    expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
+  });

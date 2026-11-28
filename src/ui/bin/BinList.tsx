@@ -5,21 +5,24 @@ import { ItemPreview } from '../projects/browser/item-preview/ItemPreview';
 import type { BrowserView } from '../projects/browser/types';
 import { BinActionButton, type BinAction } from './BinActions';
 import { binCopy } from './bin-copy';
+import { bulkCopy } from './bin-bulk-copy';
 import { useBinPreview, type BinPreviewLoader } from './previews';
 import { pathText, restoreReason, syncHold, type BinRow } from './utils';
 import '../projects/browser/styles.css';
 import './bin.css';
+import './bin-bulk.css';
 
 export type BinListProps = {
   language: Language;
   rows: readonly BinRow[];
   view: BrowserView;
-  selected?: string;
+  selected: ReadonlyMap<string, BinRow>;
+  onKeyboardSelectAll: (event: KeyboardEvent) => void;
   paused?: ReadonlySet<string>;
   online?: boolean;
   busy: boolean;
   loadPreview?: BinPreviewLoader;
-  onSelect: (id: string) => void;
+  onSelect: (row: BinRow, mode: 'single' | 'toggle' | 'range') => void;
   onAction: (action: BinAction, row: BinRow) => void;
   onSyncOnce?: (row: BinRow) => void;
 };
@@ -44,7 +47,11 @@ export function BinList(props: BinListProps) {
       <div class="bin-column-headings" aria-hidden="true">
         <For each={labels()}>{(label) => <span>{label}</span>}</For>
       </div>
-      <ul class="bin-list" aria-label={copy().title}>
+      <ul
+        class="bin-list"
+        aria-label={copy().title}
+        onKeyDown={(event) => props.onKeyboardSelectAll(event)}
+      >
         <For each={ids()}>
           {(id) => {
             const initial = byId().get(id)!;
@@ -91,13 +98,29 @@ function BinItem(props: BinListProps & { row: () => BinRow }) {
       ref={(element) => (tile = element)}
       class="bin-row"
       data-bin-entry={entry().deletionId}
-      data-selected={entry().deletionId === props.selected}
+      data-selected={props.selected.has(entry().deletionId)}
       onDblClick={(event) => {
-        if ((event.target as Element).closest('.browser-popup')) return;
+        if ((event.target as Element).closest('.browser-popup, .bin-checkbox')) return;
         select.focus({ preventScroll: true });
         openInfo();
       }}
     >
+      <input
+        class="bin-checkbox"
+        type="checkbox"
+        data-control-id="bin.checkbox"
+        aria-label={bulkCopy[props.language].checkbox(row().name)}
+        checked={props.selected.has(entry().deletionId)}
+        onClick={(event) => {
+          props.onSelect(row(), event.shiftKey ? 'range' : 'toggle');
+          event.currentTarget.checked = props.selected.has(entry().deletionId);
+        }}
+        onKeyDown={(event) => {
+          if (event.key !== ' ' || !event.shiftKey || event.repeat) return;
+          event.preventDefault();
+          props.onSelect(row(), 'range');
+        }}
+      />
       <button
         type="button"
         ref={(element) => (select = element)}
@@ -105,8 +128,13 @@ function BinItem(props: BinListProps & { row: () => BinRow }) {
         data-control-id="bin.select"
         aria-label={`${copy().kinds[kind()]}: ${row().name}`}
         aria-describedby={detailsId}
-        aria-pressed={entry().deletionId === props.selected}
-        onClick={() => props.onSelect(entry().deletionId)}
+        aria-pressed={props.selected.has(entry().deletionId)}
+        onClick={(event) =>
+          props.onSelect(
+            row(),
+            event.shiftKey ? 'range' : event.ctrlKey || event.metaKey ? 'toggle' : 'single',
+          )
+        }
         onKeyDown={(event) => {
           if (event.key !== 'Enter' || event.repeat) return;
           event.preventDefault();

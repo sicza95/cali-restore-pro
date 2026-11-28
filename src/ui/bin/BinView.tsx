@@ -1,6 +1,20 @@
-import { createMemo, createResource, createSignal, Match, Show, Switch } from 'solid-js';
+import {
+  createEffect,
+  on,
+  createMemo,
+  createResource,
+  createSignal,
+  Match,
+  Show,
+  Switch,
+} from 'solid-js';
 import type { Language } from '../../platform/i18n/language';
 import type { BrowserView } from '../projects/browser/types';
+import { createBrowserSelection, isSelectAllShortcut } from '../projects/browser/selection';
+import { batchItem } from './bin-batch';
+import { BinBulkDialog } from './BinBulkDialog';
+import { BinSelectionBar } from './BinSelectionBar';
+import { useBinBatch, type BinBulkHandler } from './use-bin-batch';
 import type { BinAction } from './BinActions';
 import { binCopy } from './bin-copy';
 import { BinInfoDialog, BinConfirmDialog, BinSyncOnceDialog } from './BinDialogs';
@@ -27,6 +41,8 @@ export function BinView(props: {
   paused?: ReadonlySet<string>;
   online?: boolean;
   initialView?: BrowserView;
+  scope?: string;
+  bulk?: BinBulkHandler;
   loadPreview?: BinPreviewLoader;
   inspectRestore?: (row: BinRow) => Promise<readonly string[] | undefined>;
   onRetry: () => void;
@@ -37,7 +53,14 @@ export function BinView(props: {
   const [find, setFind] = createSignal('');
   const [order, setOrder] = createSignal<BinOrder>('newest');
   const [view, setView] = createSignal<BrowserView>(props.initialView ?? 'list');
-  const [selection, setSelection] = createSignal<string>();
+  const selection = createBrowserSelection((row: BinRow) => row.entry.deletionId);
+  const [matching, setMatching] = createSignal(false);
+  const count = () => selection.items().size;
+  const clear = () => {
+    selection.clear();
+    setMatching(false);
+  };
+
   const [dialog, setDialog] = createSignal<{ action: BinAction | 'sync-once'; row: BinRow }>();
   const [busy, setBusy] = createSignal(false);
   const [error, setError] = createSignal<string>();
@@ -58,7 +81,41 @@ export function BinView(props: {
   );
 
   const shown = createMemo(() => visibleRows(props.rows, find(), order(), props.language));
-  const selected = () => shown().find(({ entry }) => entry.deletionId === selection());
+  // Single-item commands act on the current row, never on a copy captured at selection time.
+  const selected = () => {
+    const id = count() === 1 ? selection.items().keys().next().value : undefined;
+    return id === undefined ? undefined : shown().find(({ entry }) => entry.deletionId === id);
+  };
+  const bulk = useBinBatch(
+    () => props.bulk,
+    (ids) => {
+      selection.remove(ids);
+      props.onRetry();
+    },
+  );
+  createEffect(
+    on(
+      () => props.scope,
+      () => {
+        clear();
+        bulk.cancel();
+        bulk.close();
+      },
+      { defer: true },
+    ),
+  );
+  const allMatches = () => {
+    selection.replace(shown());
+    setMatching(true);
+  };
+  function selectAllShortcut(event: KeyboardEvent) {
+    if (!isSelectAllShortcut(event)) return;
+    event.preventDefault();
+    allMatches();
+  }
+  function openBulk(action: BinAction) {
+    void bulk.open(action, matching() ? 'matching' : 'selection', [...selection.items().values()]);
+  }
   const incomplete = () =>
     props.catalog !== 'ready' ||
     props.deviceFailed ||
@@ -82,7 +139,8 @@ export function BinView(props: {
   };
   function open(action: BinAction | 'sync-once', row: BinRow) {
     if (dialog()) return;
-    setSelection(row.entry.deletionId);
+    selection.replace([row]);
+    setMatching(false);
     setDialog({ action, row });
   }
   function fallbackFocus() {
@@ -110,7 +168,10 @@ export function BinView(props: {
     setAnnouncement('');
     try {
       if (action === 'sync-once') await props.onSyncOnce?.(row);
-      else setAnnouncement(await props.onChange(action, row));
+      else {
+        setAnnouncement(await props.onChange(action, row));
+        selection.remove(new Set([row.entry.deletionId]));
+      }
       setDialog(undefined);
     } catch (failure) {
       setError(failureText(copy(), failure));
@@ -132,10 +193,24 @@ export function BinView(props: {
         view={view()}
         busy={busy()}
         selected={selected()}
-        onFind={setFind}
+        onFind={(value) => {
+          if (value !== find()) clear();
+          setFind(value);
+        }}
         onOrder={setOrder}
         onView={setView}
         onAction={open}
+        onBulk={(count() > 1 || (count() > 0 && matching())) && props.bulk ? openBulk : undefined}
+      />
+      <BinSelectionBar
+        language={props.language}
+        count={count()}
+        matches={shown().length}
+        busy={busy()}
+        emptyDisabled={props.catalog === 'loading'}
+        onSelectAll={allMatches}
+        onClear={clear}
+        onEmpty={props.bulk ? () => void bulk.open('purge', 'empty_bin', []) : undefined}
       />
       <div role="status" class="bin-catalog-status">
         <Show when={status()}>{(message) => <p>{message()}</p>}</Show>
@@ -162,12 +237,16 @@ export function BinView(props: {
             language={props.language}
             rows={shown()}
             view={view()}
-            selected={selection()}
+            selected={selection.items()}
+            onKeyboardSelectAll={selectAllShortcut}
             busy={busy()}
             paused={props.paused}
             online={props.online}
             loadPreview={props.loadPreview}
-            onSelect={setSelection}
+            onSelect={(row, mode) => {
+              selection.select(row, shown(), mode);
+              setMatching(false);
+            }}
             onAction={open}
             onSyncOnce={props.onSyncOnce ? (row) => open('sync-once', row) : undefined}
           />
@@ -181,6 +260,25 @@ export function BinView(props: {
       <p class="browser-sr-only" role="status" aria-live="polite">
         {announcement()}
       </p>
+      <Show when={bulk.dialog()} keyed>
+        {(current) => (
+          <BinBulkDialog
+            language={props.language}
+            action={current.action}
+            scope={current.scope}
+            items={current.rows.map(batchItem)}
+            plan={bulk.plan()}
+            error={bulk.error()}
+            results={bulk.results()}
+            running={bulk.running()}
+            onClose={bulk.close}
+            onConfirm={() => void bulk.run()}
+            onRetry={() => void bulk.run(true)}
+            onCancel={bulk.cancel}
+            fallbackFocus={fallbackFocus}
+          />
+        )}
+      </Show>
       <Show when={dialog()} keyed>
         {({ action, row }) =>
           action === 'info' ? (

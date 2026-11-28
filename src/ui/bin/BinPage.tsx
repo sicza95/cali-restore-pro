@@ -13,6 +13,8 @@ import { BinView } from './BinView';
 import { inspectDeviceRestore } from './inspect-restore';
 import { loadBinPreview } from './previews';
 import { binRows, forOrganisation, mergeHostedRows, type BinRow } from './utils';
+import { preflightBinBatch } from './bin-batch';
+import type { BinBulkHandler } from './use-bin-batch';
 
 /** Local and hosted deletions for one organisation. */
 export function BinPage(props: { vault: LocalVault; account: string; organisation: string }) {
@@ -160,8 +162,30 @@ export function BinPage(props: { vault: LocalVault; account: string; organisatio
     }
   }
 
+  const bulk: BinBulkHandler = {
+    async preflight(action, frozen) {
+      const scope = props.organisation;
+      const needsHosted = !frozen || frozen.some(({ entry }) => entry.scope === 'hosted');
+      if (needsHosted && !navigator.onLine) throw new BinError('offline');
+      const [local, hosted] = await Promise.all([
+        bin.list(),
+        needsHosted ? readHostedCatalog(scope, props.vault, lifetime.signal) : [],
+      ]);
+      const known = new Set(orgs.list().map(({ id }) => id));
+      const scoped = forOrganisation(local, scope, organisation()?.personal ?? false, known);
+      const now = Date.now();
+      const current = mergeHostedRows(binRows(scoped, now), hosted, copy(), now);
+      if (scope !== props.organisation) throw new BinError('stale_revision');
+      return preflightBinBatch(action, frozen, current, (item, whole) =>
+        bin.batch.inspectRestore(scope, item, whole),
+      );
+    },
+    executor: (action) => bin.batch.executor(props.organisation, action),
+  };
   return (
     <BinView
+      scope={props.organisation}
+      bulk={bulk}
       language={app.lang()}
       rows={rows()}
       catalog={catalog()}

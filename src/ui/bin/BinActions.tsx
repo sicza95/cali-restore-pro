@@ -14,11 +14,13 @@ export function BinActionButton(props: {
   row?: BinRow;
   busy: boolean;
   menu?: boolean;
+  onBulk?: () => void;
   onAction: (action: BinAction, row: BinRow) => void;
 }) {
   const id = createUniqueId();
   const reason = () => {
     const row = props.row;
+    if (props.onBulk) return props.busy ? props.copy.busyReason : undefined;
     if (!row) return props.copy.selection;
     if (props.action === 'info') return;
     return props.busy
@@ -41,7 +43,9 @@ export function BinActionButton(props: {
         title={reason() ?? props.copy[props.action]}
         onClick={() => {
           const row = props.row;
-          if (!row || reason()) return;
+          if (reason()) return;
+          if (props.onBulk) return props.onBulk();
+          if (!row) return;
           const action = props.action;
           const activate = props.onAction;
           // Let the menu close and focus its trigger before a dialog captures the opener.
