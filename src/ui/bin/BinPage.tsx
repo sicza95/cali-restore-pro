@@ -44,6 +44,7 @@ export function BinPage(props: { vault: LocalVault; account: string; organisatio
   );
   const lifetime = new AbortController();
   let request: AbortController | undefined;
+  const [online, setOnline] = createSignal(navigator.onLine);
   const [entries, { refetch }] = createResource(async () => {
     request?.abort();
     const current = (request = new AbortController());
@@ -51,7 +52,8 @@ export function BinPage(props: { vault: LocalVault; account: string; organisatio
     const token = app.csrf();
     if (token && navigator.onLine) await bin.dispatch(token).catch(() => undefined);
     signal.throwIfAborted();
-    const [device, hosted] = await Promise.allSettled([
+    setOnline(navigator.onLine);
+    const [device, hosted, checkpoints] = await Promise.allSettled([
       // Copies and cached entries of projects another device purged go first.
       (navigator.onLine ? reconcilePurgedProjects(props.vault, signal) : Promise.resolve())
         .catch(() => undefined)
@@ -61,8 +63,14 @@ export function BinPage(props: { vault: LocalVault; account: string; organisatio
       navigator.onLine
         ? readHostedCatalog(props.organisation, props.vault, signal)
         : Promise.reject(new BinError('offline')),
+      props.vault.revisions().checkpoints(),
     ]);
-    return { device, hosted };
+    const paused = new Set(
+      checkpoints.status === 'fulfilled'
+        ? checkpoints.value.filter((row) => row.paused).map((row) => row.project)
+        : [],
+    );
+    return { device, hosted, paused };
   });
   const refresh = () => void refetch();
   window.addEventListener('online', refresh);
@@ -231,6 +239,8 @@ export function BinPage(props: { vault: LocalVault; account: string; organisatio
           <BinList
             language={app.lang()}
             rows={shown()}
+            paused={entries.latest?.paused}
+            online={online()}
             busy={busy()}
             onRestore={(row) => void restore(row)}
             onPurge={(row) => {

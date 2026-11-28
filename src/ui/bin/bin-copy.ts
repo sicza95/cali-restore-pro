@@ -13,6 +13,8 @@ const en = {
   limitedRecovery: 'Some saved content was unavailable when this item was deleted.',
   sync: {
     queued: 'Waiting to sync to the server',
+    paused: 'Not on the server yet: syncing is off for this project. Turn it on to send it.',
+    offline: 'Not on the server yet: this device is offline. It is sent when you reconnect.',
     dispatched: 'Sending to the server…',
     conflict: (reason: string) =>
       `Not on the server yet. ${reason} Restore it to undo the deletion.`,
@@ -109,6 +111,9 @@ export const binCopy = defineCopy({
     limitedRecovery: 'A törléskor a mentett tartalom egy része nem volt elérhető.',
     sync: {
       queued: 'Szinkronizálásra vár a szerverre',
+      paused:
+        'Még nincs a szerveren: a projekt szinkronizálása ki van kapcsolva. Kapcsold be a küldéshez.',
+      offline: 'Még nincs a szerveren: az eszköz offline. Az újracsatlakozáskor elküldjük.',
       dispatched: 'Küldés a szerverre…',
       conflict: (reason: string) =>
         `Még nincs a szerveren. ${reason} Visszaállítással visszavonhatod a törlést.`,

@@ -1,12 +1,15 @@
 import { For, Show } from 'solid-js';
 import type { Language } from '../../platform/i18n/language';
 import { binCopy } from './bin-copy';
-import { commandReason, pathText, type BinRow } from './utils';
+import { commandReason, pathText, syncHold, type BinRow } from './utils';
 import './bin.css';
 
 export type BinListProps = {
   language: Language;
   rows: readonly BinRow[];
+  /** Projects whose sync is switched off on this device. */
+  paused?: ReadonlySet<string>;
+  online?: boolean;
   /** Deletion ID of the row whose command is running. */
   busy: string | null;
   onRestore: (row: BinRow) => void;
@@ -35,9 +38,12 @@ export function BinList(props: BinListProps) {
                 : commandReason(copy(), row.restoreDenied);
           const purgeReason = () =>
             pending() ? copy().failures.pending_sync : commandReason(copy(), row.purgeDenied);
+          const hold = () => syncHold(row, props.paused ?? new Set(), props.online ?? true);
           const syncText = () => {
             const state = pending();
             if (!state) return row.entry.scope === 'hosted' ? copy().hosted : undefined;
+            const held = hold();
+            if (held) return copy().sync[held];
             if (state.stage !== 'conflict') return copy().sync[state.stage];
             const reason = state.failure
               ? (copy().syncFailures[state.failure] ?? copy().failures[state.failure])
@@ -75,7 +81,7 @@ export function BinList(props: BinListProps) {
                   {(text) => (
                     <span
                       class="bin-row-meta"
-                      data-bin-sync={pending()?.stage ?? 'hosted'}
+                      data-bin-sync={hold() ?? pending()?.stage ?? 'hosted'}
                       role={pending()?.stage === 'conflict' ? 'note' : undefined}
                     >
                       {text()}

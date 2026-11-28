@@ -159,6 +159,17 @@ export function forOrganisation<T extends { entry: Pick<BinEntry, 'organisationI
   });
 }
 
+/** Why a queued hosted change is not moving: sync switched off for its project, or no network. */
+export function syncHold(
+  row: Pick<BinRow, 'entry'>,
+  paused: ReadonlySet<string>,
+  online: boolean,
+): 'paused' | 'offline' | undefined {
+  if (row.entry.pending?.stage !== 'queued') return;
+  if (paused.has(row.entry.entity.projectId)) return 'paused';
+  if (!online) return 'offline';
+}
+
 export function failureText(copy: BinCopy, error: unknown) {
   return isBinError(error) ? copy.failures[error.code] : copy.unknownFailure;
 }

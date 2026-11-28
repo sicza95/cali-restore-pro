@@ -2,7 +2,7 @@ import { expect, it } from 'vitest';
 import type { BinEntry } from '../../platform/projects/bin/types';
 import type { HostedCatalogItem } from '../../platform/projects/bin/hosted-catalog';
 import { binCopy } from './bin-copy';
-import { binRows, forOrganisation, mergeHostedRows, visibleRows } from './utils';
+import { binRows, forOrganisation, mergeHostedRows, syncHold, visibleRows } from './utils';
 
 const day = 24 * 60 * 60 * 1000;
 const entry = (id: string, organisationId: string | null, deletedAt: number): BinEntry => ({
@@ -117,4 +117,22 @@ it('restores and purges a whole hosted project from the Bin on the server alone'
   expect(row!.restoreDenied).toBeUndefined();
   expect(row!.purgeDenied).toBeUndefined();
   expect(row!.limitedRecovery).toBe(false);
+});
+
+it('names why a queued hosted change is held: paused sync first, then no network', () => {
+  const queued = {
+    entry: {
+      ...entry('q', null, 0),
+      scope: 'hosted' as const,
+      pending: { intent: 'trash' as const, operationId: 'op', stage: 'queued' as const },
+    },
+  };
+  const sent = {
+    entry: { ...queued.entry, pending: { ...queued.entry.pending, stage: 'dispatched' as const } },
+  };
+  expect(syncHold(queued, new Set(['q']), false)).toBe('paused');
+  expect(syncHold(queued, new Set(), false)).toBe('offline');
+  expect(syncHold(queued, new Set(), true)).toBeUndefined();
+  expect(syncHold(sent, new Set(['q']), false)).toBeUndefined();
+  expect(syncHold({ entry: entry('l', null, 0) }, new Set(['l']), false)).toBeUndefined();
 });
