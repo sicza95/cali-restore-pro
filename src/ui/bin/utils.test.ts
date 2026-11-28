@@ -81,11 +81,40 @@ it('offers restore and permanent delete for a whole project deleted before the B
   expect(row).toMatchObject({
     entry: { deletionId: 'p', version: 3, entity: { kind: 'project' } },
     name: binCopy.en.unnamed.project,
-    legacyProject: true,
+    hostedProject: true,
     remotePurge: true,
     limitedRecovery: true,
   });
   expect(row!.restoreDenied).toBeUndefined();
   expect(row!.purgeDenied).toBeUndefined();
   expect(row!.remoteRestore).toBeUndefined();
+});
+
+it('restores and purges a whole hosted project from the Bin on the server alone', () => {
+  const allowed = { allowed: true };
+  const project = {
+    remote: {
+      deletionId: 'd',
+      projectId: 'p',
+      entityKind: 'project',
+      entityId: 'p',
+      objectId: null,
+      state: 'retained',
+      version: 1,
+      deletedAt: new Date(0).toISOString(),
+      recoverUntil: new Date(30 * day).toISOString(),
+      manifestSchema: 1,
+      logicalBytes: 10,
+      coverageMissing: [],
+      coverageLegacy: false,
+      legacy: false,
+      capabilities: { read: allowed, restore: allowed, purge: allowed },
+    },
+    display: { name: 'Chapel', path: [] },
+  } as unknown as HostedCatalogItem;
+  const [row] = mergeHostedRows([], [project], binCopy.en, day);
+  expect(row).toMatchObject({ name: 'Chapel', hostedProject: true, remotePurge: true });
+  expect(row!.restoreDenied).toBeUndefined();
+  expect(row!.purgeDenied).toBeUndefined();
+  expect(row!.limitedRecovery).toBe(false);
 });

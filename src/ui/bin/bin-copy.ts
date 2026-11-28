@@ -10,7 +10,6 @@ const en = {
   hostedUnavailable: 'Hosted items could not be loaded. Items from this device may still appear.',
   unnamed: { project: 'Deleted project', object: 'Deleted object', surface: 'Deleted surface' },
   pathUnavailable: 'Original place unavailable',
-  deviceCopyRequired: 'This action requires a recovery copy on this device.',
   limitedRecovery: 'Some saved content was unavailable when this item was deleted.',
   sync: {
     queued: 'Waiting to sync to the server',
@@ -107,7 +106,6 @@ export const binCopy = defineCopy({
       'A szerveres elemek nem tölthetők be. Az eszközön lévő elemek továbbra is megjelenhetnek.',
     unnamed: { project: 'Törölt projekt', object: 'Törölt objektum', surface: 'Törölt felület' },
     pathUnavailable: 'Az eredeti hely nem érhető el',
-    deviceCopyRequired: 'Ehhez a művelethez helyreállítási másolat szükséges ezen az eszközön.',
     limitedRecovery: 'A törléskor a mentett tartalom egy része nem volt elérhető.',
     sync: {
       queued: 'Szinkronizálásra vár a szerverre',

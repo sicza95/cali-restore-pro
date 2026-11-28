@@ -82,21 +82,24 @@ test('a second device restores a surface with its deleted object, then the whole
       created.surface,
     );
 
-    // A whole hosted project deleted through the existing project trash appears in the Bin
-    // under the name this device holds, and returns from there. The deleting device keeps
-    // its own copy, so only the server state is awaited.
-    await original.goto('/projects');
-    await deleteItem(original, 'Recovery chapel');
-    await expect.poll(async () => (await catalog()).map(({ legacy }) => legacy)).toEqual([true]);
+    // An up-to-date device moves the whole hosted project to the Bin with its sealed name and
+    // keeps its copy out of the list. The other device lists it by name and restores it.
+    await device.goto('/projects');
+    await deleteItem(device, 'Recovery chapel');
+    await expect(browserItem(device, 'Recovery chapel')).toHaveCount(0);
+    await expect
+      .poll(async () => (await catalog()).map((row) => [row.entityKind, row.legacy]))
+      .toEqual([['project', false]]);
     await device.goto(binPath);
-    const projectRow = device.locator('.bin-row').filter({ hasText: 'Recovery chapel' });
-    await expect(projectRow).toBeVisible();
+    await expect(device.locator('.bin-row').filter({ hasText: 'Recovery chapel' })).toBeVisible();
     await device.screenshot({ path: info.outputPath('bin-project-portrait.png') });
     await original.goto(binPath);
+    const projectRow = original.locator('.bin-row').filter({ hasText: 'Recovery chapel' });
+    await expect(projectRow).toBeVisible();
     await expect(original.locator('.bin-row')).toHaveCount(1);
     await original.screenshot({ path: info.outputPath('bin-project-landscape.png') });
     await browserControl(projectRow, 'bin.restore').click();
-    await expect(device.locator('.bin-page [aria-live="polite"]')).toHaveText(
+    await expect(original.locator('.bin-page [aria-live="polite"]')).toHaveText(
       'Restored “Recovery chapel”.',
     );
     expect(await catalog()).toEqual([]);
@@ -106,6 +109,8 @@ test('a second device restores a surface with its deleted object, then the whole
       { headers: { 'X-Sync-Account': account } },
     );
     expect(revision.ok()).toBe(true);
+    await device.goto('/projects');
+    await expect(browserItem(device, 'Recovery chapel')).toHaveCount(1);
   } finally {
     await Promise.all([source.close(), receiver.close()]);
   }

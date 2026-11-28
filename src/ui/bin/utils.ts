@@ -23,12 +23,15 @@ export type BinRow = {
   path?: string[];
   size?: number;
   limitedRecovery?: boolean;
-  restoreDenied?: BinFailureCode | 'device_copy_required';
-  purgeDenied?: BinFailureCode | 'device_copy_required';
+  restoreDenied?: BinFailureCode;
+  purgeDenied?: BinFailureCode;
   remotePurge?: true;
   remoteRestore?: true;
-  /** A whole project deleted before the Bin: restored on the server, no recovery bundle. */
-  legacyProject?: true;
+  /**
+   * A whole hosted project: its head stayed on the server behind the deletion gate, so restore
+   * and purge go to the server alone. Entries from before the Bin carry no recovery bundle.
+   */
+  hostedProject?: true;
   state: BinAvailability;
   /** Whole days left, rounded up; zero once expired. */
   days: number;
@@ -76,15 +79,11 @@ export function mergeHostedRows(
     const deletedAt = Date.parse(remote.deletedAt);
     const recoverUntil = Date.parse(remote.recoverUntil);
     if (!Number.isFinite(deletedAt) || !Number.isFinite(recoverUntil)) continue;
+    const whole = remote.legacy || remote.entityKind === 'project';
     const reason = (action: 'restore' | 'purge') => {
       const capability = remote.capabilities[action];
       if (!capability.allowed) return capability.reason ?? 'forbidden';
-      if (remote.legacy) return undefined;
-      if (action === 'restore' && remote.entityKind !== 'project' && !remote.legacy)
-        return undefined;
-      if (matching || (action === 'purge' && remote.entityKind !== 'project' && !remote.legacy))
-        return undefined;
-      return 'device_copy_required';
+      return undefined;
     };
     accepted.set(remote.deletionId, {
       entry: {
@@ -103,11 +102,10 @@ export function mergeHostedRows(
       size: remote.manifestSchema ? remote.logicalBytes : undefined,
       limitedRecovery: remote.coverageLegacy || remote.coverageMissing.length > 0,
       restoreDenied: reason('restore'),
-      remoteRestore: remote.entityKind !== 'project' && !remote.legacy ? true : undefined,
-      legacyProject: remote.legacy ? true : undefined,
+      remoteRestore: whole ? undefined : true,
+      hostedProject: whole ? true : undefined,
       purgeDenied: reason('purge'),
-      remotePurge:
-        remote.legacy || (!matching && remote.entityKind !== 'project') ? true : undefined,
+      remotePurge: whole || !matching ? true : undefined,
       state: now >= recoverUntil ? 'expired' : 'recoverable',
       days: Math.max(0, Math.ceil((recoverUntil - now) / day)),
     });
@@ -169,7 +167,5 @@ export const pathText = (copy: BinCopy, path: readonly string[] | undefined) =>
   path ? (path.length ? path.join(' › ') : copy.topLevel) : copy.pathUnavailable;
 
 export function commandReason(copy: BinCopy, reason: BinRow['restoreDenied']) {
-  return reason === 'device_copy_required'
-    ? copy.deviceCopyRequired
-    : reason && copy.failures[reason];
+  return reason && copy.failures[reason];
 }

@@ -119,8 +119,8 @@ export function BinPage(props: { vault: LocalVault; account: string; organisatio
     setError(undefined);
     try {
       const { deletionId, version, entity } = row.entry;
-      if (row.legacyProject) {
-        await bin.restoreLegacyProject(entity.projectId, version);
+      if (row.hostedProject) {
+        await bin.restoreProject(entity.projectId, { deletionId, version });
         setAnnouncement(copy().restored(row.name));
       } else {
         const plan = row.remoteRestore
@@ -155,7 +155,8 @@ export function BinPage(props: { vault: LocalVault; account: string; organisatio
     try {
       const { deletionId, version, entity } = current.entry;
       const target = { deletionId, version };
-      if (current.remotePurge) await bin.purgeRemote(entity.projectId, target);
+      if (current.remotePurge)
+        await bin.purgeRemote(entity.projectId, target, !!current.hostedProject);
       else {
         const plan = await bin.purge([target]);
         if (plan.denied.length) throw new BinError(plan.denied[0]!.reason);

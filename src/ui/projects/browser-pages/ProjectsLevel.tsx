@@ -6,7 +6,10 @@ import { projectItems } from '../../../platform/projects/browser/browser-model';
 import type { DirectoryBrowserProject } from '../../../platform/projects/browser/browser-model';
 import { browserMutations } from '../../../platform/projects/browser/mutations';
 import { deletionJournals } from '../../../platform/projects/browser/deletion';
+import { isBinError } from '../../../platform/projects/bin/errors';
+import { localBin } from '../../../platform/projects/bin/local-bin';
 import { newProject } from '../../../platform/projects/projects';
+import type { SavedProject } from '../../../platform/projects/types';
 import { preserveLegacyProjectSettings } from '../../../platform/projects/settings';
 import type { DeletionStatus } from '../../../platform/api/types.gen';
 import { useApp } from '../../app-context/AppContext';
@@ -16,6 +19,8 @@ import { organisationDefaults } from '../../organisations/defaults/model';
 import { browserCopy } from '../browser/browser-copy';
 import { DialogShell } from '../browser/dialogs/DialogShell';
 import { ProjectBackup } from '../ProjectBackup';
+import { binCopy } from '../../bin/bin-copy';
+import { failureText } from '../../bin/utils';
 import { BrowserPage, ShownError } from './BrowserPage';
 import { pageCopy } from './copy';
 import { deckOf, ItemInspector } from './ItemInspector';
@@ -188,7 +193,37 @@ export function ProjectsLevel(props: { ws: Workspace }) {
       await ws.remove(project);
       return undefined;
     }
-    // The existing hosted trash: recoverable until the server's deadline.
+    const recoverUntil = (project && (await trashWithBundle(project))) || (await legacyTrash(item));
+    markDeleted((known = new Set([...known, item.id])));
+    void refetchDeleted();
+    return recoverUntil
+      ? c().trashed(
+          new Intl.DateTimeFormat(ws.language, { dateStyle: 'long', timeStyle: 'short' }).format(
+            new Date(recoverUntil),
+          ),
+        )
+      : undefined;
+  }
+  /**
+   * A synchronised device copy vouches for the hosted project: it goes to the Bin with a sealed
+   * recovery bundle and name. Undefined when this device cannot vouch for the hosted copy.
+   */
+  async function trashWithBundle(project: SavedProject) {
+    const account = app.account()?.id;
+    if (!account) return;
+    try {
+      return await localBin(ws.vault, account, Date.now, () => app.csrf()).trashHostedProject(
+        project,
+      );
+    } catch (error) {
+      if (!isBinError(error)) throw new ShownError(c().trashFailed);
+      // Already deleted elsewhere or earlier: the old endpoint reports the existing deadline.
+      if (['pending_sync', 'incomplete_recovery', 'not_retained'].includes(error.code)) return;
+      throw new ShownError(failureText(binCopy[ws.language], error));
+    }
+  }
+  /** The hosted trash from before the Bin; the hosted head stays in place until the deadline. */
+  async function legacyTrash(item: BrowserItemDescriptor) {
     const result = await app.run(
       '/hosted-projects/' + item.id + '/deletion',
       { action: 'delete', confirm: true },
@@ -196,15 +231,7 @@ export function ProjectsLevel(props: { ws: Workspace }) {
     );
     const status = result as Partial<DeletionStatus> | false;
     if (!status) throw new ShownError(c().trashFailed);
-    markDeleted((known = new Set([...known, item.id])));
-    void refetchDeleted();
-    return status.recoverUntil
-      ? c().trashed(
-          new Intl.DateTimeFormat(ws.language, { dateStyle: 'long', timeStyle: 'short' }).format(
-            new Date(status.recoverUntil),
-          ),
-        )
-      : undefined;
+    return status.recoverUntil;
   }
   return (
     <>
@@ -262,11 +289,7 @@ export function ProjectsLevel(props: { ws: Workspace }) {
       />
       {operations.dialogs()}
       <Show when={dialog() === 'settings'}>
-        <RootSettingsDialog
-          ws={ws}
-          localName={(id) => find(id)?.name}
-          onClose={() => setDialog(undefined)}
-        />
+        <RootSettingsDialog ws={ws} onClose={() => setDialog(undefined)} />
       </Show>
       <Show when={dialog() === 'import'}>
         <DialogShell

@@ -1,0 +1,67 @@
+import type { LocalFile } from './file-store';
+import {
+  accountRange,
+  binOutboxTable,
+  binPinTable,
+  estimateTable,
+  fileTable,
+  journalTable,
+  projectTable,
+  reportTable,
+  revisionQueueTable,
+  revisionSyncTable,
+  thumbnailTable,
+} from './store';
+
+type Key = (...parts: (string | number | never[])[]) => IDBValidKey[];
+
+/** Hard removal inside a Bin transaction; only purges reach these. */
+export function binRemoval(account: string, key: Key) {
+  /** Every project-scoped row: graph, documents, thumbnails and the project's own files. */
+  function removeProjectRows(tx: IDBTransaction, id: string, done: () => void) {
+    const own = IDBKeyRange.bound(key(id), key(id, []));
+    tx.objectStore(projectTable).delete(key(id));
+    tx.objectStore(estimateTable).delete(key(id));
+    tx.objectStore(reportTable).delete(key(id));
+    tx.objectStore(journalTable).delete(own);
+    tx.objectStore(thumbnailTable).delete(own);
+    const files = tx.objectStore(fileTable);
+    const cursor = files.openCursor(accountRange(account));
+    cursor.onsuccess = () => {
+      const row = cursor.result;
+      if (!row) return done();
+      const [, file, part] = row.key as [string, string, number?];
+      if (part === undefined && (row.value as LocalFile | undefined)?.project === id)
+        files.delete(IDBKeyRange.bound(key(file), key(file, Infinity)));
+      row.continue([account, file, []]);
+    };
+  }
+
+  /**
+   * The device copy of a hosted project the server purged: project rows plus its sync
+   * checkpoint, epoch keys, queued write and outbox rows, so nothing tries to send it again.
+   */
+  function forgetHostedProject(tx: IDBTransaction, id: string, done: () => void) {
+    const own = IDBKeyRange.bound(key(id), key(id, []));
+    tx.objectStore(revisionSyncTable).delete(own);
+    tx.objectStore(revisionQueueTable).delete(key(id));
+    tx.objectStore(binOutboxTable).delete(own);
+    removeProjectRows(tx, id, done);
+  }
+
+  /** Deletes collectable files, skipping any that another Bin entry still pins. */
+  function removeFiles(tx: IDBTransaction, ids: readonly string[], done: () => void) {
+    const [next, ...rest] = ids;
+    if (!next) return done();
+    const pins = tx
+      .objectStore(binPinTable)
+      .getAllKeys(IDBKeyRange.bound(key(next), key(next, [])));
+    pins.onsuccess = () => {
+      if (!pins.result.length)
+        tx.objectStore(fileTable).delete(IDBKeyRange.bound(key(next), key(next, Infinity)));
+      removeFiles(tx, rest, done);
+    };
+  }
+
+  return { removeProjectRows, forgetHostedProject, removeFiles };
+}

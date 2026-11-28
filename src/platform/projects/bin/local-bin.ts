@@ -226,10 +226,36 @@ export function localBin(
     },
     /** Sends queued hosted commands; true when something should be retried later. */
     dispatch: (csrfToken: string) => hosted().dispatch(csrfToken),
-    purgeRemote: (project: string, entry: { deletionId: string; version: number }) =>
-      hosted().purgeRemote(project, entry, token()),
-    restoreLegacyProject: (project: string, version: number) =>
-      hosted().restoreLegacyProject(project, version, token()),
+    /** A whole hosted project purge also removes the device copy the Bin kept hidden. */
+    async purgeRemote(
+      project: string,
+      entry: { deletionId: string; version: number },
+      whole = false,
+    ) {
+      const outcome = await hosted().purgeRemote(project, entry, token());
+      if (whole) await store().forgetHostedProject(project);
+      return outcome;
+    },
+    restoreProject: (project: string, entry: { deletionId: string; version: number }) =>
+      hosted().restoreProject(project, entry, token()),
+    /**
+     * Moves a synchronised project to the server Bin with a complete recovery bundle. Fails with
+     * `pending_sync` or `incomplete_recovery` when this device cannot vouch for the hosted copy.
+     */
+    async trashHostedProject(project: SavedProject) {
+      const target = { kind: 'project' } as const;
+      const plan = planTrash(
+        project,
+        target,
+        crypto.randomUUID(),
+        context(project.organisation ?? null, 'hosted'),
+      );
+      const capture = await captureRecovery(plan, readers);
+      const bundle = await encodeBundle(plan, capture, null, localChunkBytes);
+      const shown = display(upgradeProject(project), target);
+      const outcome = await hosted().trashProject(bundle, plan.entry, shown, token());
+      return outcome.recoverUntil[plan.entry.deletionId];
+    },
     async list() {
       return store().list();
     },

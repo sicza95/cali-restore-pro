@@ -1,6 +1,7 @@
 import type { BinOutboxRow } from '../../vault/bin-outbox';
 import { seal } from '../../vault/crypto';
 import type { SyncCheckpoint } from '../../vault/revision-queue';
+import type { BinDisplay } from '../../vault/bin-store';
 import type { LocalVault } from '../../vault/vault';
 import { upgradeProject } from '../projects';
 import { sealRevision, type RevisionKey } from '../revisions';
@@ -17,6 +18,7 @@ import {
   type HostedCommand,
   type HostedOutcome,
 } from './hosted-remote';
+import type { BinBundle } from './bundle';
 import type { BinCommandContext } from './plan-trash';
 import { prepareRestore, type PreparedRestore, type RestoreOptions } from './restore-prep';
 import { findEntity } from './subtree';
@@ -272,6 +274,68 @@ export function hostedBin(
     });
   }
 
+  /**
+   * Moves a whole hosted project to the Bin, server first. The hosted head stays behind the
+   * deletion gate; the sealed bundle and name let every manager's device list and verify it.
+   */
+  async function trashProject(
+    bundle: BinBundle,
+    entry: BinEntry,
+    display: BinDisplay,
+    csrf: string,
+  ) {
+    const projectId = entry.entity.projectId;
+    const checkpoint = await ready(projectId);
+    const held = (await outbox().list()).some((row) => row.projectId === projectId);
+    // Unsent device edits would be missing from the hosted copy the Bin keeps, and a device
+    // behind the hosted head would describe an older project than the one retained.
+    if (!checkpoint || held || entry.sourceRevision !== checkpoint.localRevision)
+      throw new BinError('pending_sync');
+    const remoteState = await queue.readRemote(projectId);
+    if (
+      remoteState.epoch !== checkpoint.epoch ||
+      (remoteState.head?.revision ?? 0) !== checkpoint.revision
+    )
+      throw new BinError('pending_sync');
+    const { manifest, chunks, ref } = bundle;
+    if (manifest.coverage.missing.length) throw new BinError('incomplete_recovery');
+    const key = await queue.projectKey(projectId, checkpoint.epoch);
+    const id = entry.deletionId;
+    const sealedText = (purpose: `bin:${string}`, text: string) =>
+      seal(key.key, projectId, purpose, text).then(({ salt, ciphertext }) => ({
+        salt,
+        ciphertext,
+      }));
+    const command: Omit<HostedCommand, 'digest'> = {
+      operationId: entry.operationId,
+      writerProtocol: binWriterProtocol,
+      intent: 'trash',
+      deletionIds: [id],
+      expectedVersions: {},
+      head: null,
+      trash: {
+        deletionId: id,
+        entityKind: 'project',
+        entityId: projectId,
+        objectId: null,
+        manifestSchema: manifest.schema,
+        manifestSha256: ref.sha256,
+        coverageMissing: [],
+        sourceRevision: manifest.sourceRevision,
+        logicalBytes: manifest.logicalBytes,
+        chunkCount: chunks.length,
+        assets: manifest.assets,
+        display: await sealedText(`bin:${id}:display`, JSON.stringify(display)),
+        manifest: await sealedText(`bin:${id}:manifest`, JSON.stringify(manifest)),
+      },
+    };
+    const sealed = await sealChunks(key, projectId, id, chunks);
+    for (const [index, chunk] of sealed.entries())
+      await remote.stage(projectId, id, index, chunk, csrf);
+    await uploadBinAssets(vault, projectId, manifest.assets, csrf);
+    return remote.execute(projectId, { ...command, digest: await commandDigest(command) }, csrf);
+  }
+
   /** Permanently deletes accepted hosted entries on the server. */
   async function purge(projectId: string, entries: readonly BinEntry[], csrf: () => string) {
     const hosted = entries.filter((row) => row.scope === 'hosted' && !row.provisional);
@@ -283,11 +347,18 @@ export function hostedBin(
     dispatch,
     restore,
     purge,
+    trashProject,
     purgeRemote: (project: string, entry: { deletionId: string; version: number }, csrf: string) =>
       finishHostedEntries(remote, project, [entry], csrf),
-    /** Restores a whole project deleted before the Bin; its hosted head never left the server. */
-    restoreLegacyProject: (project: string, version: number, csrf: string) =>
-      finishHostedEntries(remote, project, [{ deletionId: project, version }], csrf, 'restore'),
+    /**
+     * Restores a whole hosted project; its head never left the server. A deletion from before
+     * the Bin is addressed by the project ID.
+     */
+    restoreProject: (
+      project: string,
+      entry: { deletionId: string; version: number },
+      csrf: string,
+    ) => finishHostedEntries(remote, project, [entry], csrf, 'restore'),
     retryable: (error: unknown) => error instanceof BinTransportError,
   };
 }

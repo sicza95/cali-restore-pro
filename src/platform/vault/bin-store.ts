@@ -9,6 +9,7 @@ import { binTransaction, getThen as get } from './bin-transaction';
 import type { HostedOutcome } from '../projects/bin/hosted-remote';
 import type { SyncCheckpoint } from './revision-queue';
 import { putRestoredDocuments, sealRestoredDocuments } from './bin-restored-documents';
+import { binRemoval } from './bin-removal';
 import {
   accountRange,
   binEntryTable,
@@ -16,12 +17,9 @@ import {
   binOutboxTable,
   binPayloadTable,
   binPinTable,
-  estimateTable,
   fileTable,
   journalTable,
   projectTable,
-  reportTable,
-  thumbnailTable,
 } from './store';
 
 /** Name and original path, sealed like every other document. */
@@ -46,6 +44,7 @@ const unbase64 = (text: string) => Uint8Array.from(atob(text), (c) => c.charCode
 export function binDocuments(root: CryptoKey, account: string, stamp: string, signal: AbortSignal) {
   const key = (...parts: (string | number | never[])[]) => [account, ...parts];
   const transact = binTransaction(account, stamp, signal);
+  const { removeProjectRows, removeFiles, forgetHostedProject } = binRemoval(account, key);
 
   function putRecovery(tx: IDBTransaction, sealed: SealedBin) {
     const id = sealed.row.entry.deletionId;
@@ -238,6 +237,14 @@ export function binDocuments(root: CryptoKey, account: string, stamp: string, si
       return header?.ready ? header.sourceBytes + header.manifestBytes : undefined;
     },
 
+    /** Removes this device's copy of a hosted project the server permanently deleted. */
+    forgetHostedProject(id: string) {
+      assertID(id);
+      return transact<void>('readwrite', (tx, finish) =>
+        forgetHostedProject(tx, id, () => finish(undefined)),
+      );
+    },
+
     /**
      * Applies terminal transitions in one commit: each entry must still be at the version the
      * plan expected. Restores write the project (or put a whole project row back); purges also
@@ -345,39 +352,6 @@ export function binDocuments(root: CryptoKey, account: string, stamp: string, si
       });
     },
   };
-
-  /** The internal hard-removal primitive, used only by a project purge. */
-  function removeProjectRows(tx: IDBTransaction, id: string, done: () => void) {
-    const own = IDBKeyRange.bound(key(id), key(id, []));
-    tx.objectStore(projectTable).delete(key(id));
-    tx.objectStore(estimateTable).delete(key(id));
-    tx.objectStore(reportTable).delete(key(id));
-    tx.objectStore(journalTable).delete(own);
-    tx.objectStore(thumbnailTable).delete(own);
-    const files = tx.objectStore(fileTable);
-    const cursor = files.openCursor(accountRange(account));
-    cursor.onsuccess = () => {
-      const row = cursor.result;
-      if (!row) return done();
-      const [, file, part] = row.key as [string, string, number?];
-      if (part === undefined && (row.value as LocalFile | undefined)?.project === id)
-        files.delete(IDBKeyRange.bound(key(file), key(file, Infinity)));
-      row.continue([account, file, []]);
-    };
-  }
-  /** Deletes collectable files, skipping any that another Bin entry still pins. */
-  function removeFiles(tx: IDBTransaction, ids: readonly string[], done: () => void) {
-    const [next, ...rest] = ids;
-    if (!next) return done();
-    const pins = tx
-      .objectStore(binPinTable)
-      .getAllKeys(IDBKeyRange.bound(key(next), key(next, [])));
-    pins.onsuccess = () => {
-      if (!pins.result.length)
-        tx.objectStore(fileTable).delete(IDBKeyRange.bound(key(next), key(next, Infinity)));
-      removeFiles(tx, rest, done);
-    };
-  }
 }
 
 export type BinDocuments = ReturnType<typeof binDocuments>;
