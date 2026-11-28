@@ -19,6 +19,7 @@ import {
 } from './project-browser';
 
 const account = '00000000-0000-4000-8000-000000000001';
+const personal = '00000000-0000-4000-8000-0000000000ab';
 const names = (page: Page) => page.locator('[data-browser-item] .browser-item-name');
 const selected = (page: Page) => page.locator('[data-browser-item][aria-selected="true"]');
 const inspector = (page: Page) => page.locator('.browser-inspector');
@@ -58,6 +59,14 @@ test('the project browser: three levels, toolbar, find, gear, inspector, keyboar
     }),
   );
   await page.route('**/api/v1/status', (route) => route.fulfill({ json: { status: 'ready' } }));
+  await page.route('**/api/v1/organisations', (route) =>
+    route.fulfill({
+      json: {
+        organisations: [{ id: personal, name: '', personal: true, role: 'admin', memberCount: 1 }],
+        invitations: [],
+      },
+    }),
+  );
   await page.goto('/projects');
   await browserReady(page);
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Projects');
@@ -119,13 +128,13 @@ test('the project browser: three levels, toolbar, find, gear, inspector, keyboar
   await expect(rename).toHaveCount(0);
   await expect(names(page)).toHaveText(['East Chapel', 'North chapel']);
 
-  // Root gear: account defaults and branding, offline originals and the hosted trash.
+  // Root gear: organisation defaults and branding, offline originals and the Bin.
   const root = await openRootSettings(page);
   for (const id of [
     'browser.settings.defaults',
     'browser.settings.branding',
     'projects.offline',
-    'project.trash.open',
+    'browser.settings.bin',
   ])
     await expect(control(root, id)).toBeVisible();
   await closeDialog(page);

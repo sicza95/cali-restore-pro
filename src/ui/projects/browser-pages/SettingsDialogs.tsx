@@ -2,7 +2,7 @@ import { useDialogEntity } from './DialogEntity';
 import { projectItems } from '../../../platform/projects/browser/browser-model';
 import { Show } from 'solid-js';
 import type { SavedProject } from '../../../platform/projects/types';
-import { followLink, organisationHref } from '../../router/routes';
+import { binHref, followLink, organisationHref } from '../../router/routes';
 import { useOrganisations } from '../../organisations/organisation-state';
 import { ProjectReviewLinks } from '../../project-review/ProjectReviewLinks';
 import { ProjectInvitations } from '../../sharing/ProjectInvitations';
@@ -10,19 +10,14 @@ import { projectSnapshot } from '../../../platform/projects/shared-project';
 import { DialogShell } from '../browser/dialogs/DialogShell';
 import { browserCopy } from '../browser/browser-copy';
 import { ProjectBackup } from '../ProjectBackup';
-import { ProjectLifecycle } from '../ProjectLifecycle';
 import { ProjectSync } from '../ProjectSync';
 import { projectCopy } from '../project-copy';
 import { subtreePhotos } from './useOriginals';
 import { pageCopy } from './copy';
 import type { Workspace } from './types';
 
-/** Root settings links to the selected organisation's defaults and branding. */
-export function RootSettingsDialog(props: {
-  ws: Workspace;
-  localName: (id: string) => string | undefined;
-  onClose: () => void;
-}) {
+/** Root settings links to the selected organisation's defaults, branding and Bin. */
+export function RootSettingsDialog(props: { ws: Workspace; onClose: () => void }) {
   const c = () => pageCopy[props.ws.language];
   const orgs = useOrganisations();
   const p = () => projectCopy[props.ws.language];
@@ -59,8 +54,18 @@ export function RootSettingsDialog(props: {
           <a data-control-id="projects.offline" href="/offline-originals">
             {p().offlineShelf}
           </a>
+          <Show when={orgs.selected()}>
+            {(organisation) => (
+              <a
+                data-control-id="browser.settings.bin"
+                href={binHref(organisation().id)}
+                onClick={go}
+              >
+                {c().binLink}
+              </a>
+            )}
+          </Show>
         </nav>
-        <ProjectLifecycle localName={props.localName} />
       </div>
     </DialogShell>
   );
@@ -151,7 +156,6 @@ export function ProjectSettingsDialog(props: {
             {props.project.archived ? p().restore : p().archive}
           </button>
         </section>
-        <ProjectLifecycle project={props.project.id} />
       </div>
     </DialogShell>
   );

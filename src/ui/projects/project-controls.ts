@@ -241,4 +241,12 @@ export const projectControls = [
     'M-05',
     'Account preferences',
   ),
+  control(
+    'browser.settings.bin',
+    'binLink',
+    'Open the organisation Bin',
+    'Project browser settings',
+    'M-07',
+    'Deletion and retention',
+  ),
 ] as const;

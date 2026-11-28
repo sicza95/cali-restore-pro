@@ -151,45 +151,4 @@ export const projectOperationControls = [
       ],
     ],
   ),
-  ...registerPlatformControls(
-    {
-      composition: 'Hosted project lifecycle',
-      owner: 'M-07',
-      permission: 'Authorized hosted owner and unlocked vault',
-      valueSource: 'Project lifecycle and continuity API',
-      helpKey: 'continuity',
-      unavailable: {
-        failure: 'Show blocker or request failure.',
-        empty: 'Hide actions outside the entry’s retention state.',
-        locked: 'Require unlock to display project commands.',
-      },
-    },
-    [
-      [
-        'project.trash.open',
-        'trash',
-        'Open hosted project lifecycle controls',
-        'Hosted trash or selected hosted project',
-      ],
-      ['project.trash.refresh', 'refresh', 'Refresh server project trash', 'Hosted trash panel'],
-      [
-        'project.trash.restore',
-        'restore',
-        'Restore hosted project during retention',
-        'Recoverable hosted trash entry',
-      ],
-      [
-        'project.trash.purge',
-        'purge',
-        'Queue hosted project purge',
-        'Purge-eligible hosted trash entry and confirmation',
-      ],
-      [
-        'project.trash.delete',
-        'delete',
-        'Delete hosted project after continuity checks',
-        'Hosted project continuity checks and confirmation',
-      ],
-    ],
-  ),
 ];
