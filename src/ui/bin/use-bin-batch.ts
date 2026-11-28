@@ -28,9 +28,14 @@ export function useBinBatch(
   const [results, setResults] = createSignal<readonly BatchResult[]>();
   const [running, setRunning] = createSignal(false);
   let batch: ReturnType<typeof createBinBatch> | undefined;
+  let active: Promise<void> | undefined;
   let disposed = false;
+  /**
+   * Closing while a batch runs skips the groups that have not started, as Cancel does. Groups
+   * already sent finish in the background and still refresh the Bin; nothing committed is undone.
+   */
   const close = () => {
-    if (running()) return;
+    if (running()) batch?.cancel();
     setDialog(undefined);
     setPlan(undefined);
     setError(undefined);
@@ -49,6 +54,9 @@ export function useBinBatch(
     setDialog(current);
     if (action === 'info' || !handler) return;
     try {
+      // A closed batch may still be finishing its started groups: plan on the settled state.
+      await active;
+      if (disposed || dialog() !== current) return;
       const checked = await handler.preflight(action, scope === 'empty_bin' ? undefined : rows);
       if (disposed || dialog() !== current) return;
       batch = createBinBatch(checked.groups, handler.executor(action));
@@ -58,16 +66,21 @@ export function useBinBatch(
     }
   }
 
-  async function run(retry = false) {
-    if (!batch || running()) return;
+  function run(retry = false) {
+    if (!batch || running()) return active;
+    active = execute(batch, retry);
+    return active;
+  }
+
+  async function execute(current: NonNullable<typeof batch>, retry: boolean) {
     setRunning(true);
-    setResults(batch.results());
+    setResults(current.results());
     try {
-      await batch.run((rows) => {
-        if (!disposed) setResults(rows);
+      await current.run((rows) => {
+        if (!disposed && batch === current) setResults(rows);
       }, retry);
       const ids = new Set(
-        batch
+        current
           .results()
           .flatMap(({ group, status }) =>
             status === 'succeeded' ? group.effects.map(({ deletionId }) => deletionId) : [],
@@ -76,6 +89,7 @@ export function useBinBatch(
       if (!disposed && ids.size) onSuccess(ids);
     } finally {
       if (!disposed) setRunning(false);
+      active = undefined;
     }
   }
 
