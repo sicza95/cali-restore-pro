@@ -18,6 +18,7 @@ import {
 import type { LocalVault } from '../../vault/vault';
 import { localProjects, newObject, newProject, newSurface } from '../projects';
 import type { SavedProjectV2 } from '../types';
+import { groupBatch, type BatchItem } from './batch';
 import { binRecoveryMs } from './constants';
 import { localBin } from './local-bin';
 
@@ -191,4 +192,36 @@ it('expires by deadline and forgets Bin data with the account', async () => {
   await bin().trash((await projects())[0]!, { kind: 'project' });
   await commitVault(account, 'stamp', undefined);
   expect(await raw(binEntryTable, (store) => store.count())).toBe(0);
+});
+
+it('restores an object and two separately deleted surfaces as one device write', async () => {
+  const project = await seeded();
+  const parent = project.objects[0]!;
+  const [north, south] = parent.surfaces;
+  const first = await bin().trash(project, {
+    kind: 'surface',
+    objectId: parent.id,
+    surfaceId: north!.id,
+  });
+  const second = await bin().trash(first.project!, {
+    kind: 'surface',
+    objectId: parent.id,
+    surfaceId: south!.id,
+  });
+  const third = await bin().trash(second.project!, { kind: 'object', objectId: parent.id });
+  const items: BatchItem[] = [first, second, third].map(({ entry }) => ({
+    deletionId: entry.deletionId,
+    version: entry.version,
+    projectId: project.id,
+    projectName: project.name,
+    kind: entry.entity.kind,
+    name: entry.entity.kind,
+    route: 'device',
+  }));
+  const [group] = groupBatch('restore', items, items);
+  await bin().batch.executor('personal', 'restore')(group!);
+  const [saved] = await projects();
+  expect(saved!.revision).toBe(third.project!.revision + 1);
+  expect(saved!.objects.find(({ id }) => id === parent.id)?.surfaces).toEqual([north, south]);
+  expect(await bin().list()).toEqual([]);
 });

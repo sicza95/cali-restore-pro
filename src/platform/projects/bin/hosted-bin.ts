@@ -5,17 +5,17 @@ import type { BinDisplay } from '../../vault/bin-store';
 import type { LocalVault } from '../../vault/vault';
 import { projectAssetIds } from '../browser/assets';
 import { upgradeProject } from '../projects';
-import { sealRevision, type RevisionKey } from '../revisions';
+import { sealRevision } from '../revisions';
 import type { SavedProject } from '../types';
 import { binWriterProtocol } from './constants';
 import { BinError, isBinError } from './errors';
 import { uploadBinAssets } from './hosted-assets';
+import { sealChunks } from './hosted-chunks';
 import {
   BinTransportError,
   commandDigest,
   hostedRemote,
   finishHostedEntries,
-  type HostedChunk,
   type HostedCommand,
   type HostedOutcome,
 } from './hosted-remote';
@@ -24,13 +24,6 @@ import type { BinCommandContext } from './plan-trash';
 import { prepareRestore, type PreparedRestore, type RestoreOptions } from './restore-prep';
 import { findEntity } from './subtree';
 import type { BinEntry } from './types';
-
-type Bytes = Uint8Array<ArrayBuffer>;
-const hex = (bytes: ArrayBuffer) =>
-  Array.from(new Uint8Array(bytes), (byte) => byte.toString(16).padStart(2, '0')).join('');
-const base64 = (bytes: Uint8Array) =>
-  btoa(Array.from(bytes, (b) => String.fromCharCode(b)).join(''));
-const sha256 = async (bytes: Bytes) => hex(await crypto.subtle.digest('SHA-256', bytes));
 
 /**
  * Hosted Bin commands. A hosted child deletion is committed locally first and queued here; the
@@ -64,21 +57,6 @@ export function hostedBin(
     const saved = { ...JSON.parse(changed.text), revision: changed.revision } as SavedProject;
     return { saved, text: changed.text };
   };
-
-  async function sealChunks(key: RevisionKey, project: string, id: string, chunks: Bytes[]) {
-    return Promise.all(
-      chunks.map(async (chunk, index): Promise<HostedChunk> => {
-        const { salt, ciphertext } = await seal(
-          key.key,
-          project,
-          `bin:${id}:${index}`,
-          base64(chunk),
-        );
-        const bytes = new TextEncoder().encode(JSON.stringify({ salt, ciphertext }));
-        return { sha256: await sha256(bytes), body: base64(bytes) };
-      }),
-    );
-  }
 
   /** Seals a queued trash against the current checkpoint; undefined when it must wait. */
   async function sealTrash(row: BinOutboxRow, checkpoint: SyncCheckpoint) {
@@ -241,7 +219,12 @@ export function hostedBin(
   }
 
   /** Server-first restore of an accepted hosted entry; the local graph changes after it accepts. */
-  async function restore(prep: PreparedRestore, options: RestoreOptions, csrf: string) {
+  async function restore(
+    prep: PreparedRestore,
+    options: RestoreOptions,
+    csrf: string,
+    remember?: (row: BinOutboxRow) => void,
+  ) {
     const { entry, change } = prep;
     const project = change.project;
     const projectId = entry.entity.projectId;
@@ -255,13 +238,18 @@ export function hostedBin(
     if (change.transitions.some((row) => row.scope !== 'hosted' || row.provisional))
       throw new BinError('pending_sync');
     const key = await queue.projectKey(projectId, checkpoint.epoch);
+    const entries = change.transitions.map((row) => ({
+      deletionId: row.deletionId,
+      version: row.version - 1,
+    }));
+    if (options.batch?.whole) entries.push(options.batch.whole);
     const command: Omit<HostedCommand, 'digest'> = {
       operationId: prep.plan.operation.operationId,
       writerProtocol: binWriterProtocol,
       intent: 'restore',
-      deletionIds: change.transitions.map(({ deletionId }) => deletionId),
+      deletionIds: entries.map(({ deletionId }) => deletionId),
       expectedVersions: Object.fromEntries(
-        change.transitions.map((row) => [row.deletionId, row.version - 1]),
+        entries.map(({ deletionId, version }) => [deletionId, version]),
       ),
       head: await sealRevision(projectId, headBase(checkpoint), key, prep.text),
       trash: null,
@@ -279,6 +267,7 @@ export function hostedBin(
       restoreAt: prep.now,
     };
     await outbox().add(row);
+    remember?.(row);
     const outcome = await send(row, csrf);
     await vault.bin().finish({
       ...change,
@@ -359,6 +348,24 @@ export function hostedBin(
     dispatch,
     syncOnce,
     restore,
+    async retryRestore(row: BinOutboxRow, csrf: string) {
+      const pending = (await outbox().list()).find(
+        ({ operationId }) => operationId === row.operationId,
+      );
+      if (!pending) {
+        if (await remote.lookup(row.projectId, row.command!)) return;
+        const checkpoint = await ready(row.projectId);
+        if (
+          !checkpoint ||
+          checkpoint.epoch !== row.checkpoint?.epoch ||
+          checkpoint.revision !== row.checkpoint.revision ||
+          checkpoint.localRevision !== row.localRevision
+        )
+          throw new BinError('stale_revision');
+        await outbox().add(row);
+      }
+      await commitRestore(row, await send(row, csrf, true));
+    },
     purge,
     trashProject,
     purgeRemote: (project: string, entry: { deletionId: string; version: number }, csrf: string) =>

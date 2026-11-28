@@ -9,10 +9,13 @@ import { decodeBundle } from './bundle';
 import { BinError } from './errors';
 import { hostedRemote } from './hosted-remote';
 import { downloadBinAssets } from './hosted-assets';
+import { planRestore } from './plan-restore';
+import type { BinCommandContext } from './plan-trash';
+import type { BinTarget } from './selection';
 import type { BinEntityRef, BinEntry, BinManifest } from './types';
 import { canonical } from './digest';
 
-type Target = { deletionId: string; version: number };
+type Target = BinTarget;
 
 function checkDetail(detail: BinDetail, projectId: string, target: Target): BinEntityRef {
   if (detail.projectId !== projectId || detail.deletionId !== target.deletionId)
@@ -36,13 +39,16 @@ export async function prepareHostedRestore(
   organisationId: string,
   projectId: string,
   target: Target,
+  options: {
+    targets?: readonly Target[];
+    throughProject?: boolean;
+    inspect?: (entry: BinEntry) => BinCommandContext;
+  } = {},
 ) {
   const queue = vault.revisions();
   const store = vault.bin();
   const remote = hostedRemote(queue.signal);
   if (!navigator.onLine) throw new BinError('offline');
-  const detail = await remote.detail(target.deletionId);
-  const entity = checkDetail(detail, projectId, target);
   const checkpoint = (await queue.checkpoints()).find(({ project }) => project === projectId);
   if (
     checkpoint?.paused ||
@@ -52,7 +58,9 @@ export async function prepareHostedRestore(
   )
     throw new BinError('pending_sync');
 
-  const state = await queue.readRemote(projectId).catch((error: unknown) => {
+  const state = await (
+    options.throughProject ? remote.restoreHead(target.deletionId) : queue.readRemote(projectId)
+  ).catch((error: unknown) => {
     if (error instanceof RevisionError && [401, 403, 404].includes(error.status))
       throw new BinError('forbidden');
     throw error;
@@ -69,18 +77,50 @@ export async function prepareHostedRestore(
 
   const text = await openRevision(projectId, head, key);
   const graph = validateProject(JSON.parse(text) as Project, projectId);
-  const targets = [{ detail, entity }];
-  if (entity.kind === 'surface' && !graph.objects.some(({ id }) => id === entity.objectId))
-    targets.unshift(await hostedAncestor(remote, organisationId, projectId, entity.objectId));
+  const targets = [];
+  const selected = options.targets ?? [target];
+  for (const item of selected) {
+    const detail = await remote.detail(item.deletionId);
+    targets.push({ detail, entity: checkDetail(detail, projectId, item) });
+  }
+  for (const { entity } of [...targets]) {
+    if (
+      entity.kind === 'surface' &&
+      !graph.objects.some(({ id }) => id === entity.objectId) &&
+      !targets.some(
+        ({ entity: parent }) => parent.kind === 'object' && parent.objectId === entity.objectId,
+      )
+    ) {
+      if (options.targets) throw new BinError('missing_parent', { objectId: entity.objectId });
+      targets.push(await hostedAncestor(remote, organisationId, projectId, entity.objectId));
+    }
+  }
 
   // Verify every payload of the dependency group before caching any of them.
-  const sealed = [];
-  for (const target of targets)
-    sealed.push(
-      await downloadRecovery(remote, store, key.key, target.detail, target.entity, organisationId),
+  const recovered = [];
+  for (const row of targets)
+    recovered.push(
+      await downloadRecovery(remote, store, key.key, row.detail, row.entity, organisationId),
     );
-  for (const row of sealed) await downloadBinAssets(vault, projectId, row.pins);
-  for (const row of sealed) await store.retain(row);
+  if (options.inspect) {
+    const entry = recovered[0]!.sealed.row.entry;
+    return planRestore(
+      {
+        project: { ...graph, revision: head.revision },
+        entry,
+        catalog: recovered.map(({ sealed }) => sealed.row.entry),
+        payloads: new Map(
+          recovered.map(({ sealed, captured }) => [sealed.row.entry.deletionId, captured]),
+        ),
+      },
+      options.inspect(entry),
+    ).group;
+  }
+  // A deleted hosted project keeps the originals pinned until the atomic restore. The
+  // ordinary original reader opens again with the project, and can load them on demand.
+  if (!options.throughProject)
+    for (const { sealed } of recovered) await downloadBinAssets(vault, projectId, sealed.pins);
+  for (const { sealed } of recovered) await store.retain(sealed);
   if (!checkpoint) {
     if (!(await queue.acceptKey(projectId, head, plaintextCode, text)))
       throw new BinError('stale_revision');
@@ -171,7 +211,7 @@ async function downloadRecovery(
       operationId: deletionId,
     };
     const display = detail.display && JSON.parse(await read('display', detail.display));
-    return await store.seal({ manifest, ref, chunks }, entry, {
+    const sealed = await store.seal({ manifest, ref, chunks }, entry, {
       name: captured.name,
       path:
         Array.isArray(display?.path) &&
@@ -179,6 +219,7 @@ async function downloadRecovery(
           ? display.path
           : [],
     });
+    return { sealed, captured };
   } catch (error) {
     if (error instanceof SyntaxError || error instanceof TypeError || error instanceof DOMException)
       throw new BinError('incomplete_recovery');

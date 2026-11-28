@@ -1,6 +1,6 @@
 import type { BinCatalog, BinDetail } from '../../api';
 import { assertID } from '../../vault/file-format';
-import type { RevisionHead, RevisionWrite } from '../revisions';
+import type { RevisionHead, RevisionState, RevisionWrite } from '../revisions';
 import { binWriterProtocol } from './constants';
 import { canonical } from './digest';
 import { BinError } from './errors';
@@ -34,6 +34,7 @@ export type HostedCommand = {
   expectedVersions: Record<string, number>;
   head: RevisionWrite | null;
   trash: HostedTrash | null;
+  expectedCascade?: Record<string, number>;
 };
 
 export type HostedOutcome = {
@@ -103,6 +104,11 @@ export function hostedRemote(signal: AbortSignal) {
       );
       return response.status === 204 ? undefined : ((await response.json()) as HostedOutcome);
     },
+    async restoreHead(deletion: string) {
+      assertID(deletion);
+      const response = await send(`/api/v1/bin/${deletion}/revision`);
+      return (await response.json()) as RevisionState;
+    },
     async detail(deletion: string) {
       assertID(deletion);
       return (await (await send(`/api/v1/bin/${deletion}`)).json()) as BinDetail;
@@ -168,6 +174,7 @@ export async function finishHostedEntries(
   entries: readonly { deletionId: string; version: number }[],
   csrf: string,
   intent: 'restore' | 'purge' = 'purge',
+  group?: { operationId: string; cascade?: readonly { deletionId: string; version: number }[] },
 ) {
   const command = {
     writerProtocol: binWriterProtocol,
@@ -178,10 +185,17 @@ export async function finishHostedEntries(
     ),
     head: null,
     trash: null,
+    ...(group?.cascade && {
+      expectedCascade: Object.fromEntries(
+        group.cascade.map(({ deletionId, version }) => [deletionId, version]),
+      ),
+    }),
   } satisfies Omit<HostedCommand, 'digest' | 'operationId'>;
   // The same command for the same event versions retries one operation even after a reload.
   const hash = await commandDigest({ ...command, operationId: project });
-  const operationId = `${hash.slice(0, 8)}-${hash.slice(8, 12)}-8${hash.slice(13, 16)}-8${hash.slice(17, 20)}-${hash.slice(20, 32)}`;
+  const operationId =
+    group?.operationId ??
+    `${hash.slice(0, 8)}-${hash.slice(8, 12)}-8${hash.slice(13, 16)}-8${hash.slice(17, 20)}-${hash.slice(20, 32)}`;
   const payload = { ...command, operationId };
   const sealed = { ...payload, digest: await commandDigest(payload) };
   return (await remote.lookup(project, sealed)) ?? remote.execute(project, sealed, csrf);

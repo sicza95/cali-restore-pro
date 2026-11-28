@@ -4,6 +4,8 @@ import { deletionJournals } from '../browser/deletion';
 import type { BrowserTarget } from '../browser/mutations';
 import { localProjects, upgradeProject } from '../projects';
 import type { ProjectV2, SavedProject, SavedProjectV2 } from '../types';
+import { checkBatchVersions } from './batch';
+import { binBatchCommands } from './batch-commands';
 import { encodeBundle } from './bundle';
 import { captureRecovery, type BinCaptureReaders } from './capture';
 import { operationDigest } from './digest';
@@ -173,6 +175,7 @@ export function localBin(
     groups: { projectId: string; transitions: BinEntry[] }[],
     catalog: readonly BinEntry[],
     digest: string,
+    exactProject = false,
   ) {
     for (const group of groups) {
       const ids = new Set(group.transitions.map(({ deletionId }) => deletionId));
@@ -207,12 +210,55 @@ export function localBin(
         transitions: group.transitions,
         manifests,
         fences: group.transitions.map((row) => terminalFence(row, digest)),
-        ...(whole ? { purgeProject: group.projectId } : { collectable: candidates }),
+        ...(whole ? { purgeProject: group.projectId, exactProject } : { collectable: candidates }),
       });
     }
   }
 
+  const batch = binBatchCommands({
+    vault,
+    clock,
+    context: (entry) => context(entry.organisationId, entry.scope),
+    live,
+    hosted,
+    token,
+    async purgeHostedCache(group) {
+      const catalog = (await store().list()).map(({ entry }) => entry);
+      const cached = new Map(
+        catalog
+          .filter((entry) => entry.scope === 'hosted' && !entry.pending)
+          .map((entry) => [entry.deletionId, entry.version]),
+      );
+      const matching = group.targets.filter((item) => cached.get(item.deletionId) === item.version);
+      if (!matching.length) return;
+      const plan = planPurge(matching, catalog, actor('hosted'), clock());
+      if (plan.denied.length) throw new BinError(plan.denied[0]!.reason);
+      await terminate(plan.groups, catalog, group.operationId);
+    },
+    async purgeDevice(group) {
+      const catalog = (await store().list()).map(({ entry }) => entry);
+      const whole = group.targets[0]?.kind === 'project';
+      if (
+        catalog.some(
+          (entry) =>
+            entry.entity.projectId === group.projectId &&
+            group.effects.some((item) => item.deletionId === entry.deletionId) &&
+            (entry.scope !== 'local' || entry.pending),
+        )
+      )
+        throw new BinError('pending_sync');
+      const plan = planPurge(group.targets, catalog, actor(), clock());
+      if (plan.denied.length) throw new BinError(plan.denied[0]!.reason);
+      checkBatchVersions(
+        group.effects,
+        plan.groups.flatMap(({ entries }) => entries),
+        true,
+      );
+      await terminate(plan.groups, catalog, group.operationId, whole);
+    },
+  });
   return {
+    batch,
     trash,
     restore,
     async restoreRemote(

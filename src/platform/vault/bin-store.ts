@@ -1,3 +1,4 @@
+import { BinError } from '../projects/bin/errors';
 import type { BinBundle } from '../projects/bin/bundle';
 import type { BinEntry, BinManifest, BinTerminalFence } from '../projects/bin/types';
 import { open, seal, type Envelope } from './crypto';
@@ -257,6 +258,7 @@ export function binDocuments(root: CryptoKey, account: string, stamp: string, si
       project?: ProjectWrite | { id: string; restoreRowFrom: string };
       documents?: Awaited<ReturnType<typeof sealRestoredDocuments>>;
       purgeProject?: string;
+      exactProject?: boolean;
       collectable?: readonly string[];
       /** Hosted command answered by the server: advance sync and drop the outbox row. */
       hosted?: {
@@ -277,7 +279,7 @@ export function binDocuments(root: CryptoKey, account: string, stamp: string, si
           get(entries, key(next.deletionId), (value) => {
             const row = value as BinEntryRow | undefined;
             if (!row || row.entry.state !== 'retained' || row.entry.version !== next.version - 1)
-              return abort();
+              return abort(new BinError('stale_revision'));
             rows.set(next.deletionId, row);
             verify(index + 1);
           });
@@ -295,7 +297,8 @@ export function binDocuments(root: CryptoKey, account: string, stamp: string, si
               if (current || !saved) return abort();
               projects.put(saved, key(target.id));
             } else {
-              if ((current?.revision ?? null) !== target.expected) return abort();
+              if ((current?.revision ?? null) !== target.expected)
+                return abort(new BinError('stale_revision'));
               projects.put(target.next, key(target.id));
             }
             applyDocuments();
@@ -348,7 +351,20 @@ export function binDocuments(root: CryptoKey, account: string, stamp: string, si
           if (change.purgeProject) removeProjectRows(tx, change.purgeProject, files);
           else files();
         };
-        verify(0);
+        const project = change.purgeProject;
+        if (!project || !change.exactProject) return verify(0);
+        const request = entries.getAll(accountRange(account));
+        request.onsuccess = () => {
+          const current = (request.result as BinEntryRow[]).filter(
+            ({ entry }) => entry.entity.projectId === project && entry.state === 'retained',
+          );
+          if (
+            current.length !== change.transitions.length ||
+            current.some(({ entry }) => entry.pending || entry.scope !== 'local')
+          )
+            return abort(new BinError('stale_revision'));
+          verify(0);
+        };
       });
     },
   };

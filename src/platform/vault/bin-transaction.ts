@@ -38,14 +38,14 @@ const tables = [
 
 export type BinTransact = <T>(
   mode: IDBTransactionMode,
-  work: (tx: IDBTransaction, finish: (value: T) => void, abort: () => void) => void,
+  work: (tx: IDBTransaction, finish: (value: T) => void, abort: (reason?: Error) => void) => void,
 ) => Promise<T>;
 
 /** One strict transaction checked against the vault stamp; any failed check aborts all of it. */
 export function binTransaction(account: string, stamp: string, signal: AbortSignal): BinTransact {
   return async function transact<T>(
     mode: IDBTransactionMode,
-    work: (tx: IDBTransaction, finish: (value: T) => void, abort: () => void) => void,
+    work: (tx: IDBTransaction, finish: (value: T) => void, abort: (reason?: Error) => void) => void,
   ) {
     signal.throwIfAborted();
     const db = await connect();
@@ -53,12 +53,14 @@ export function binTransaction(account: string, stamp: string, signal: AbortSign
       return await new Promise<T>((resolve, reject) => {
         const tx = db.transaction(tables, mode, { durability: 'strict' });
         let result: T;
+        let failure: Error | undefined;
         abortOnSignal(tx, signal);
         tx.oncomplete = () => (signal.aborted ? reject(signal.reason) : resolve(result));
         tx.onabort = () =>
           reject(
             signal.reason ??
               tx.error ??
+              failure ??
               new Error('The vault or project changed. Reopen it and try again.'),
           );
         const vault = tx.objectStore(vaultTable).get(account);
@@ -68,7 +70,10 @@ export function binTransaction(account: string, stamp: string, signal: AbortSign
             work(
               tx,
               (value) => (result = value),
-              () => abortTransaction(tx),
+              (reason) => {
+                failure = reason;
+                abortTransaction(tx);
+              },
             );
         };
       });

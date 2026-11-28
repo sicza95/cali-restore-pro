@@ -1,0 +1,71 @@
+import { expect, it } from 'vitest';
+import { createBinBatch, groupBatch, type BatchItem, type BatchResult } from './batch';
+
+function deferred() {
+  let resolve!: () => void;
+  const promise = new Promise<void>((finish) => {
+    resolve = finish;
+  });
+  return { promise, resolve };
+}
+
+const item = (projectId: string, id: string, kind: BatchItem['kind'] = 'surface'): BatchItem => ({
+  projectId,
+  projectName: projectId,
+  deletionId: id,
+  version: 1,
+  kind,
+  name: id,
+  route: 'device',
+});
+
+it('counts a whole-project purge and every affected entry once', () => {
+  const project = item('p', 'project', 'project');
+  const surface = item('p', 'surface');
+  const hidden = item('p', 'hidden');
+  const next = item('q', 'next');
+  const groups = groupBatch('purge', [surface, project, next], [project, hidden, surface, next]);
+  expect(groups.map(({ targets, effects }) => [targets, effects])).toEqual([
+    [[project], [project, hidden, surface]],
+    [[next], [next]],
+  ]);
+});
+
+it('orders dependencies first once and caps atomic groups at 100 entries', () => {
+  const parent = item('p', 'parent', 'object');
+  const children = Array.from({ length: 225 }, (_, i) => item('p', 'child-' + i));
+  const required = new Map(children.map((child) => [child.deletionId, [parent]]));
+  const groups = groupBatch('restore', children, [parent, ...children], required);
+  expect(groups.map(({ targets }) => targets.length)).toEqual([100, 100, 26]);
+  expect(groups.flatMap(({ targets }) => targets)).toEqual([parent, ...children]);
+});
+
+it('cancels only waiting groups, retains success, and retries the same operation', async () => {
+  const items = ['a', 'b', 'c'].map((id) => item(id, id));
+  const started: string[] = [];
+  const gate = deferred();
+  const ready = deferred();
+  let lostResponse = true;
+  const groups = groupBatch('restore', items, items);
+  const batch = createBinBatch(groups, async ({ operationId, projectId }) => {
+    started.push(operationId);
+    if (started.length === 2) ready.resolve();
+    await gate.promise;
+    if (projectId === 'b' && lostResponse) throw new Error('connection dropped');
+  });
+  let results: readonly BatchResult[] = [];
+  const publish = (value: readonly BatchResult[]) => {
+    results = value;
+  };
+  const running = batch.run(publish);
+  await ready.promise;
+  expect(results.map(({ status }) => status)).toEqual(['running', 'running', 'waiting']);
+  batch.cancel();
+  gate.resolve();
+  await running;
+  expect(results.map(({ status }) => status)).toEqual(['succeeded', 'failed', 'skipped']);
+  lostResponse = false;
+  await batch.run(publish, true);
+  expect(started).toEqual([groups[0]!.operationId, groups[1]!.operationId, groups[1]!.operationId]);
+  expect(results.map(({ status }) => status)).toEqual(['succeeded', 'succeeded', 'skipped']);
+});
