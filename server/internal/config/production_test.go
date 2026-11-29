@@ -37,6 +37,7 @@ func TestCheckProduction(t *testing.T) {
 		{"bad sender", "check-config", map[string]string{"SMTP_FROM": "nobody"}, "SMTP_FROM"},
 		{"username without password", "worker", map[string]string{"SMTP_USERNAME": "u"}, "SMTP_PASSWORD_FILE"},
 		{"authenticated relay", "worker", map[string]string{"SMTP_USERNAME": "u", "SMTP_PASSWORD_FILE": "/run/secrets/smtp_password"}, ""},
+		{"relative smtp password", "worker", map[string]string{"SMTP_PASSWORD_FILE": "private-secret-path"}, "SMTP_PASSWORD_FILE must be an absolute mounted secret path"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			env := goodProduction()
@@ -49,6 +50,14 @@ func TestCheckProduction(t *testing.T) {
 			}
 			if tc.want != "" && (err == nil || !strings.Contains(err.Error(), tc.want)) {
 				t.Fatalf("expected %q; got %v", tc.want, err)
+			}
+			if err != nil {
+				if message, safe := ValidationMessage(err); !safe || message != err.Error() {
+					t.Fatal("production validation diagnostic is not available to the CLI")
+				}
+				if strings.Contains(err.Error(), "private-secret-path") {
+					t.Fatal("secret path leaked")
+				}
 			}
 		})
 	}

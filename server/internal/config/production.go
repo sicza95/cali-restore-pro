@@ -1,8 +1,6 @@
 package config
 
 import (
-	"errors"
-	"fmt"
 	"net"
 	"net/mail"
 	"net/url"
@@ -19,10 +17,10 @@ func CheckProduction(c Config, env func(string) string, role string) error {
 		return nil
 	}
 	var problems []string
-	add := func(format string, a ...any) { problems = append(problems, fmt.Sprintf(format, a...)) }
+	add := func(message string) { problems = append(problems, message) }
 
 	if u, err := url.Parse(c.Origin); err == nil && localHost(u.Hostname()) {
-		add("APP_ORIGIN must be a public host name, not %s", u.Hostname())
+		add("APP_ORIGIN must be a public host name, not a local or placeholder host")
 	}
 	if mk := env("MAIL_KEY_FILE"); mk == "" || !filepath.IsAbs(mk) {
 		add("MAIL_KEY_FILE must be an absolute mounted secret path")
@@ -55,7 +53,7 @@ func CheckProduction(c Config, env func(string) string, role string) error {
 		}
 	}
 	if len(problems) > 0 {
-		return errors.New("unsafe production configuration: " + strings.Join(problems, "; "))
+		return invalid("unsafe production configuration: " + strings.Join(problems, "; "))
 	}
 	return nil
 }

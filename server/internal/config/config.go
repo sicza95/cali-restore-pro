@@ -1,7 +1,6 @@
 package config
 
 import (
-	"errors"
 	"fmt"
 	"net"
 	"net/url"
@@ -17,11 +16,6 @@ type Config struct {
 	ShutdownTimeout                                            time.Duration
 	BinWrites, BinCollection                                   bool
 }
-
-var (
-	ErrInsecureProductionOrigin = errors.New("production APP_ORIGIN requires HTTPS")
-	ErrUnreadablePasswordFile   = errors.New("cannot read DB_PASSWORD_FILE")
-)
 
 func Load() (Config, error) { return load(os.LookupEnv, os.ReadFile) }
 
@@ -45,26 +39,28 @@ func load(lookup func(string) (string, bool), read func(string) ([]byte, error))
 		return c, err
 	}
 	if c.Mode != "development" && c.Mode != "production" {
-		return c, errors.New("APP_ENV must be development or production")
+		return c, invalid("APP_ENV must be development or production")
 	}
 	u, err := url.Parse(c.Origin)
 	if err != nil || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || (u.Path != "" && u.Path != "/") || (u.Scheme != "http" && u.Scheme != "https") {
-		return c, errors.New("APP_ORIGIN must be an HTTP(S) origin")
+		return c, invalid("APP_ORIGIN must be an HTTP(S) origin without credentials, query, fragment, or a non-root path")
 	}
 	if c.Mode == "production" && u.Scheme != "https" {
 		return c, ErrInsecureProductionOrigin
 	}
 	if _, _, err := net.SplitHostPort(c.Address); err != nil {
-		return c, errors.New("HTTP_ADDR must be host:port")
+		return c, invalid("HTTP_ADDR must be host:port")
 	}
-	for _, p := range []string{c.StaticDir, c.ObjectDir, c.HeartbeatFile} {
-		if !filepath.IsAbs(p) {
-			return c, errors.New("runtime paths must be absolute")
+	for _, path := range []struct{ key, value string }{
+		{"STATIC_DIR", c.StaticDir}, {"OBJECT_DIR", c.ObjectDir}, {"WORKER_HEARTBEAT_FILE", c.HeartbeatFile},
+	} {
+		if !filepath.IsAbs(path.value) {
+			return c, invalid(path.key + " must be an absolute path")
 		}
 	}
 	password, passwordFile := env("DB_PASSWORD"), env("DB_PASSWORD_FILE")
 	if password != "" && passwordFile != "" {
-		return c, errors.New("set only one of DB_PASSWORD and DB_PASSWORD_FILE")
+		return c, invalid("set only one of DB_PASSWORD and DB_PASSWORD_FILE")
 	}
 	if passwordFile != "" {
 		b, err := read(passwordFile)
@@ -74,18 +70,18 @@ func load(lookup func(string) (string, bool), read func(string) ([]byte, error))
 		password = strings.TrimRight(string(b), "\r\n")
 	}
 	if len(password) < 32 {
-		return c, errors.New("database password must contain at least 32 bytes")
+		return c, invalid("DB_PASSWORD or the contents of DB_PASSWORD_FILE must contain at least 32 bytes")
 	}
 	if c.Mode == "production" && passwordFile == "" {
-		return c, errors.New("production requires DB_PASSWORD_FILE")
+		return c, invalid("production requires DB_PASSWORD_FILE to name a mounted password file")
 	}
 	user := env("DB_USER")
 	if user == "" {
-		return c, errors.New("DB_USER is required")
+		return c, invalid("DB_USER must be a nonempty database role name")
 	}
 	ssl := get("DB_SSLMODE", "verify-full")
 	if ssl != "disable" && ssl != "verify-full" {
-		return c, errors.New("DB_SSLMODE must be disable (private network) or verify-full")
+		return c, invalid("DB_SSLMODE must be disable (private network) or verify-full")
 	}
 	db := &url.URL{Scheme: "postgres", Host: net.JoinHostPort(get("DB_HOST", "db"), get("DB_PORT", "5432")), Path: "/" + get("DB_NAME", "calirestore"), User: url.UserPassword(user, password)}
 	q := db.Query()
@@ -104,6 +100,6 @@ func binSwitch(lookup func(string) (string, bool), key string) (bool, error) {
 	case value == "off":
 		return false, nil
 	default:
-		return false, fmt.Errorf("%s must be on or off", key)
+		return false, invalid(fmt.Sprintf("%s must be on or off", key))
 	}
 }

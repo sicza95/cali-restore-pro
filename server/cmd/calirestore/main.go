@@ -75,7 +75,7 @@ func run(ctx context.Context, args []string) error {
 	}
 	pc, err := pgxpool.ParseConfig(c.DatabaseURL)
 	if err != nil {
-		return errors.New("invalid database configuration")
+		return config.ErrDatabaseFormat
 	}
 	pc.MaxConns = 8
 	pc.MinConns = 0
@@ -138,26 +138,26 @@ func run(ctx context.Context, args []string) error {
 	}
 	keyPath := os.Getenv("MAIL_KEY_FILE")
 	if !filepath.IsAbs(keyPath) {
-		return errors.New("MAIL_KEY_FILE must be an absolute mounted secret path")
+		return config.ErrMailKeyPath
 	}
 	keyText, err := os.ReadFile(keyPath)
 	if err != nil {
-		return errors.New("cannot read mail key")
+		return config.ErrMailKeyRead
 	}
 	key, err := hex.DecodeString(strings.TrimSpace(string(keyText)))
 	if err != nil || identities.ConfigureMail(key, c.Origin) != nil {
-		return errors.New("invalid mail key")
+		return config.ErrMailKeyFormat
 	}
 	if args[0] == "worker" {
 		address, from := os.Getenv("SMTP_ADDRESS"), os.Getenv("SMTP_FROM")
 		if address == "" || from == "" {
-			return errors.New("SMTP_ADDRESS and SMTP_FROM are required")
+			return config.ErrSMTPSettings
 		}
 		password := ""
 		if path := os.Getenv("SMTP_PASSWORD_FILE"); path != "" {
 			data, e := os.ReadFile(path)
 			if e != nil {
-				return errors.New("cannot read SMTP password")
+				return config.ErrSMTPPasswordRead
 			}
 			password = strings.TrimRight(string(data), "\r\n")
 		}
@@ -178,7 +178,7 @@ func run(ctx context.Context, args []string) error {
 		})
 	}
 	if _, err := os.Stat(filepath.Join(c.StaticDir, "index.html")); err != nil {
-		return errors.New("frontend build missing")
+		return config.ErrStaticFiles
 	}
 	if identities.ConfigurePasskeys(c.Origin) != nil {
 		slog.Info("passkey sign-in unavailable for this APP_ORIGIN; password sign-in only")
@@ -211,16 +211,16 @@ func run(ctx context.Context, args []string) error {
 func bootstrap(ctx context.Context, pool *pgxpool.Pool) error {
 	path := os.Getenv("BOOTSTRAP_CREDENTIAL_FILE")
 	if !filepath.IsAbs(path) {
-		return errors.New("BOOTSTRAP_CREDENTIAL_FILE must be an absolute mounted secret path")
+		return config.ErrBootstrapPath
 	}
 	f, err := os.Open(path)
 	if err != nil {
-		return errors.New("cannot read bootstrap credential file")
+		return config.ErrBootstrapRead
 	}
 	defer f.Close()
 	info, err := f.Stat()
 	if err != nil || !info.Mode().IsRegular() || info.Size() > 4096 {
-		return errors.New("invalid bootstrap credential file")
+		return config.ErrBootstrapFormat
 	}
 	var credential struct {
 		Email    string `json:"email"`
@@ -229,10 +229,10 @@ func bootstrap(ctx context.Context, pool *pgxpool.Pool) error {
 	d := json.NewDecoder(io.LimitReader(f, 4097))
 	d.DisallowUnknownFields()
 	if err := d.Decode(&credential); err != nil {
-		return errors.New("invalid bootstrap credential file")
+		return config.ErrBootstrapFormat
 	}
 	if err := d.Decode(new(any)); err != io.EOF {
-		return errors.New("invalid bootstrap credential file")
+		return config.ErrBootstrapFormat
 	}
 	if err := identity.Bootstrap(ctx, pool, credential.Email, credential.Password); err != nil {
 		return errors.New("bootstrap refused; check credentials, migration role and bootstrap state")

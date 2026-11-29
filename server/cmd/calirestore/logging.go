@@ -10,13 +10,13 @@ import (
 var errRestoreVerification = errors.New("restored objects failed verification")
 
 func logCommandFailure(logger *slog.Logger, err error) {
+	if message, ok := config.ValidationMessage(err); ok {
+		logger.Error(message)
+		return
+	}
 	switch {
 	case errors.Is(err, errRestoreVerification):
 		logger.Error(errRestoreVerification.Error())
-	case errors.Is(err, config.ErrInsecureProductionOrigin):
-		logger.Error("production APP_ORIGIN requires HTTPS")
-	case errors.Is(err, config.ErrUnreadablePasswordFile):
-		logger.Error("cannot read DB_PASSWORD_FILE")
 	default:
 		logger.Error("command failed")
 	}

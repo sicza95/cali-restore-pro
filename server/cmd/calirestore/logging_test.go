@@ -31,7 +31,12 @@ func TestCommandFailureAllowlist(t *testing.T) {
 		want string
 	}{
 		{fmt.Errorf("private origin details: %w", config.ErrInsecureProductionOrigin), "production APP_ORIGIN requires HTTPS"},
-		{fmt.Errorf("private file path: %w", config.ErrUnreadablePasswordFile), "cannot read DB_PASSWORD_FILE"},
+		{fmt.Errorf("private file path: %w", config.ErrUnreadablePasswordFile), "DB_PASSWORD_FILE must name a readable password file"},
+		{fmt.Errorf("password=private key=private token=private postgres://private:private@private: %w", config.ErrMailKeyFormat), "MAIL_KEY_FILE must contain a 64-character hexadecimal key (32 bytes)"},
+		{fmt.Errorf("postgres://private:private@private: %w", config.ErrDatabaseFormat), config.ErrDatabaseFormat.Error()},
+		{fmt.Errorf("private: %w", config.ErrSMTPPasswordRead), config.ErrSMTPPasswordRead.Error()},
+		{fmt.Errorf("private: %w", config.ErrBootstrapFormat), config.ErrBootstrapFormat.Error()},
+		{fmt.Errorf("private: %w", config.ErrStaticFiles), config.ErrStaticFiles.Error()},
 		{errors.New("production APP_ORIGIN requires HTTPS with private details"), "command failed"},
 	} {
 		var output bytes.Buffer
