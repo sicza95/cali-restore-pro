@@ -5198,7 +5198,9 @@ export type RemoveProjectHostingErrors = {
   /**
    * Client head or Bin entry version is stale, or the Bin transfer does not match the retained entries
    */
-  409: ProjectBrowserError;
+  409: {
+    error: 'stale_revision' | 'incomplete_recovery';
+  };
   /**
    * Service unavailable
    */
