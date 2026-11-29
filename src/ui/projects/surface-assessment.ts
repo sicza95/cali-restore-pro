@@ -1,3 +1,4 @@
+import { migrateCalibrationInput } from '../../platform/projects/planar-calibration';
 import {
   acceptDetail,
   calibrate,
@@ -7,14 +8,14 @@ import {
 } from '../../platform/projects/planar-state';
 import type {
   AlignmentInput,
-  CalibrationInput,
+  LegacyCalibrationInput,
   LengthUnit,
   PlanarSurface,
   Point as Pixel,
   Preparation,
   SourceFrame,
 } from '../../platform/projects/planar-types';
-import { lineKeys, pairKeys } from './surface-review-controls';
+import { pairKeys } from './surface-review-controls';
 import type { ReviewTool } from './surface-review-controls';
 import { defaults } from './surface-review-model';
 import type { Point, SurfaceDraft } from './surface-review-model';
@@ -58,7 +59,7 @@ export function commitAssessment(
   if (!sameSource(state.source, reference)) throw new Error('Mapping source changed');
   if (key === 'prepare') return preparePhoto(state, source, preparation(source, draft));
   if (key === 'calibrate') {
-    const input: CalibrationInput =
+    const input: LegacyCalibrationInput =
       draft.method === 'lines'
         ? {
             ...lengths(draft),
@@ -126,20 +127,24 @@ export function savedDraft(
   if (key === 'calibrate') {
     const input = state.calibration?.input;
     if (!input) return draft;
-    if (input.method === 'lines') {
-      for (const line of lineKeys)
-        draft[line] = {
-          start: percent(source, input[line][0]),
-          end: percent(source, input[line][1]),
-        };
+    const { unit, x, y } = migrateCalibrationInput(input);
+    // The current form can only edit a pair of dimensions or a pair of lines.
+    if (x?.method === 'line' && y?.method === 'line') {
+      draft.method = 'lines';
+      draft.horizontal = {
+        start: percent(source, x.endpoints[0]),
+        end: percent(source, x.endpoints[1]),
+      };
+      draft.vertical = {
+        start: percent(source, y.endpoints[0]),
+        end: percent(source, y.endpoints[1]),
+      };
+    } else if (x?.method === 'dimension' && y?.method === 'dimension') {
+      draft.method = 'dimensions';
+    } else {
+      return { ...draft, unit };
     }
-    return {
-      ...draft,
-      method: input.method,
-      unit: input.unit,
-      width: String(input.width),
-      height: String(input.height),
-    };
+    return { ...draft, unit, width: String(x.length), height: String(y.length) };
   }
   const alignment = state.alignments.find((item) => sameSource(item.source, source));
   if (!alignment) return draft;

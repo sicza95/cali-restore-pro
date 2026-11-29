@@ -34,7 +34,17 @@ export type Preparation = {
   rectify: boolean;
 };
 export type LengthUnit = 'mm' | 'cm' | 'm' | 'in' | 'ft';
+export type CalibrationAxis = 'x' | 'y';
+export type CalibrationAxisInput = { length: number } & (
+  { method: 'dimension' } | { method: 'line'; endpoints: readonly [Point, Point] }
+);
 export type CalibrationInput = {
+  method: 'axes';
+  unit: LengthUnit;
+  x?: CalibrationAxisInput;
+  y?: CalibrationAxisInput;
+};
+export type LegacyCalibrationInput = {
   unit: LengthUnit;
   width: number;
   height: number;
@@ -42,10 +52,11 @@ export type CalibrationInput = {
   | { method: 'dimensions' }
   | { method: 'lines'; horizontal: readonly [Point, Point]; vertical: readonly [Point, Point] }
 );
+export type StoredCalibrationInput = CalibrationInput | LegacyCalibrationInput;
 export type Calibration = {
   revision: number;
   frameRevision: number;
-  input: CalibrationInput;
+  input: StoredCalibrationInput;
 };
 export type AlignmentInput =
   | { method: 'reference' }

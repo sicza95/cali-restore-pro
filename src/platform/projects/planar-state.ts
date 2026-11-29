@@ -1,6 +1,10 @@
 import { assertDimensions } from '../images/types';
 import { fitDetail } from './planar-alignment';
-import { calibrationScale } from './planar-calibration';
+import {
+  assertCalibrationInput,
+  migrateCalibrationInput,
+  resolveCalibration,
+} from './planar-calibration';
 import { assertMask } from './planar-mask';
 import {
   assertBounds,
@@ -11,11 +15,11 @@ import {
 } from './planar-transform';
 import type {
   AlignmentInput,
-  CalibrationInput,
   PhotoPreparation,
   PlanarSurface,
   Preparation,
   SourceFrame,
+  StoredCalibrationInput,
 } from './planar-types';
 
 export function sameSource(a: SourceFrame, b: SourceFrame) {
@@ -68,12 +72,15 @@ export function preparePhoto(
       };
 }
 
-export function calibrate(state: PlanarSurface, input: CalibrationInput): PlanarSurface {
-  calibrationScale(state.frame, input);
+export function calibrate(state: PlanarSurface, input: StoredCalibrationInput): PlanarSurface {
+  const resolved = resolveCalibration(state.frame, input);
+  const revision = state.revision + 1;
   return {
     ...state,
-    revision: state.revision + 1,
-    calibration: { input, revision: state.revision + 1, frameRevision: state.frame.revision },
+    revision,
+    calibration: resolved
+      ? { input: migrateCalibrationInput(input), revision, frameRevision: state.frame.revision }
+      : undefined,
   };
 }
 
@@ -151,7 +158,8 @@ export function assertPlanarState(state: PlanarSurface) {
     if (!revision(state.calibration.revision) || !revision(state.calibration.frameRevision))
       throw new Error('Invalid calibration revision');
     if (state.calibration.frameRevision === state.frame.revision)
-      calibrationScale(state.frame, state.calibration.input);
+      resolveCalibration(state.frame, state.calibration.input);
+    else assertCalibrationInput(state.calibration.input);
   }
   const accepted = new Set<string>();
   for (const alignment of state.alignments) {

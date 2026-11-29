@@ -1,4 +1,4 @@
-import { calibrationScale, metres } from './planar-calibration';
+import { metres, migrateCalibrationInput, resolveCalibration } from './planar-calibration';
 import { coveredAreas } from './planar-mask';
 import { assertPlanarState, categoryMembership } from './planar-state';
 import { assertTransform, extent, preparationMatrix, project, rect } from './planar-transform';
@@ -37,10 +37,11 @@ export function measurePlanar(state: PlanarSurface, projectRevision: number) {
     ];
   });
   const calibration = state.calibration;
+  const axes = calibration && migrateCalibrationInput(calibration.input);
   const current = calibration?.frameRevision === state.frame.revision;
-  const scale =
-    current && calibration ? calibrationScale(state.frame, calibration.input) : undefined;
-  const areaStatus = calibration ? (current ? 'valid' : 'invalid') : 'unavailable';
+  const resolved = current && axes ? resolveCalibration(state.frame, axes) : undefined;
+  const scale = resolved?.scale;
+  const areaStatus = scale ? 'valid' : axes?.x || axes?.y ? 'invalid' : 'unavailable';
   const coverage = (pixels2: number): Coverage => {
     const areaM2 = scale ? pixels2 * scale[0] * scale[1] : null;
     if (areaM2 !== null && !Number.isFinite(areaM2))
@@ -59,6 +60,7 @@ export function measurePlanar(state: PlanarSurface, projectRevision: number) {
     surfaceRevision: state.revision,
     frameRevision: state.frame.revision,
     calibrationRevision: calibration?.revision ?? null,
+    ...(resolved?.derivedAxis && { derivedCalibrationAxis: resolved.derivedAxis }),
     source: state.source,
     assessed: coverage(denominator!),
     damage: coverage(unique!),

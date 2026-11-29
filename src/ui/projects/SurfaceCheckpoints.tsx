@@ -6,6 +6,7 @@ import {
 } from '../../platform/projects/assessment-checkpoints';
 import type { AssessmentCheckpoint } from '../../platform/projects/assessment-checkpoints';
 import type { CheckpointComparison } from '../../platform/projects/checkpoint.worker';
+import { migrateCalibrationInput } from '../../platform/projects/planar-calibration';
 import { displayArea } from '../../platform/projects/planar-measurement';
 import type { PlanarSurface } from '../../platform/projects/planar-types';
 import { sameSource } from '../../platform/projects/planar-state';
@@ -226,7 +227,7 @@ export function SurfaceCheckpoints(props: {
           </Show>
           <Show
             when={changed((state) => ({
-              input: state.calibration?.input,
+              input: state.calibration && migrateCalibrationInput(state.calibration.input),
               current: state.calibration?.frameRevision === state.frame.revision,
             }))}
           >

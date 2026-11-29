@@ -1,5 +1,14 @@
 import { inside, polygonBounds, preparationMatrix, project, rect } from './planar-transform';
-import type { CalibrationInput, LengthUnit, PhotoPreparation } from './planar-types';
+import type {
+  CalibrationAxis,
+  CalibrationAxisInput,
+  CalibrationInput,
+  LegacyCalibrationInput,
+  LengthUnit,
+  PhotoPreparation,
+  Point,
+  StoredCalibrationInput,
+} from './planar-types';
 
 export const metres: Record<LengthUnit, number> = {
   mm: 0.001,
@@ -9,32 +18,120 @@ export const metres: Record<LengthUnit, number> = {
   ft: 0.3048,
 };
 
-export function calibrationScale(frame: PhotoPreparation, input: CalibrationInput) {
+const positive = (value: number) => Number.isFinite(value) && value > 0;
+const validPoint = (point: Point) =>
+  Array.isArray(point) && point.length === 2 && point.every(Number.isFinite);
+
+export function migrateCalibrationInput(input: StoredCalibrationInput): CalibrationInput {
+  switch (input.method) {
+    case 'axes':
+      return input;
+    case 'dimensions':
+      return {
+        method: 'axes',
+        unit: input.unit,
+        x: { method: 'dimension', length: input.width },
+        y: { method: 'dimension', length: input.height },
+      };
+    case 'lines':
+      return {
+        method: 'axes',
+        unit: input.unit,
+        x: { method: 'line', length: input.width, endpoints: input.horizontal },
+        y: { method: 'line', length: input.height, endpoints: input.vertical },
+      };
+    default:
+      throw new Error('Unknown calibration method');
+  }
+}
+
+function assertAxis(input: CalibrationAxisInput | undefined) {
+  if (input === undefined) return;
+  if (!input || !positive(input.length)) throw new Error('Calibration length must be positive');
+  if (input.method === 'dimension') return;
+  if (input.method !== 'line') throw new Error('Unknown calibration axis method');
   if (
-    !Object.hasOwn(metres, input.unit) ||
-    ![input.width, input.height].every((v) => Number.isFinite(v) && v > 0)
+    !Array.isArray(input.endpoints) ||
+    input.endpoints.length !== 2 ||
+    !validPoint(input.endpoints[0]) ||
+    !validPoint(input.endpoints[1])
   )
+    throw new Error('Invalid calibration endpoints');
+}
+
+export function assertCalibrationInput(input: StoredCalibrationInput): CalibrationInput {
+  if (!input || !Object.hasOwn(metres, input.unit)) throw new Error('Unknown calibration unit');
+  if (input.method !== 'axes' && ![input.width, input.height].every(positive))
     throw new Error('Both calibration lengths are required');
+  const axes = migrateCalibrationInput(input);
+  assertAxis(axes.x);
+  assertAxis(axes.y);
+  return axes;
+}
+
+export function convertCalibrationUnit(input: StoredCalibrationInput, unit: LengthUnit) {
+  const axes = assertCalibrationInput(input);
+  if (!Object.hasOwn(metres, unit)) throw new Error('Unknown calibration unit');
+  if (axes.unit === unit) return axes;
+  const factor = metres[axes.unit] / metres[unit];
+  const convert = (axis: CalibrationAxisInput): CalibrationAxisInput => {
+    const length = axis.length * factor;
+    if (!positive(length)) throw new Error('Calibration exceeds numeric range');
+    return { ...axis, length };
+  };
+  return {
+    ...axes,
+    unit,
+    ...(axes.x && { x: convert(axes.x) }),
+    ...(axes.y && { y: convert(axes.y) }),
+  };
+}
+
+type CalibrationScale = readonly [number, number];
+type ResolvedCalibration = { scale: CalibrationScale; derivedAxis?: CalibrationAxis };
+
+export function resolveCalibration(
+  frame: PhotoPreparation,
+  input: StoredCalibrationInput,
+): ResolvedCalibration | undefined {
+  const { unit, x, y } = assertCalibrationInput(input);
+  if (!x && !y) return;
   const matrix = preparationMatrix(frame.source, frame.input);
   const crop = frame.input.crop;
   const [, , width, height] = polygonBounds(rect(crop).map((p) => project(matrix, p)));
-  let spans: readonly [number, number] = [width, height];
-  if (input.method === 'lines') {
-    if (![...input.horizontal, ...input.vertical].every((p) => inside(p, crop)))
-      throw new Error('Calibration endpoints must lie inside the crop');
-    const [a, b] = input.horizontal.map((p) => project(matrix, p));
-    const [c, d] = input.vertical.map((p) => project(matrix, p));
-    spans = [Math.abs(b![0] - a![0]), Math.abs(d![1] - c![1])];
-  } else if (input.method !== 'dimensions') throw new Error('Unknown calibration method');
-  if (spans[0] <= 1e-9 * width || spans[1] <= 1e-9 * height)
-    throw new Error('Calibration axis has no span');
-  const factor = metres[input.unit];
-  const scale = [(input.width * factor) / spans[0], (input.height * factor) / spans[1]] as const;
-  if (
-    !scale.every((v) => Number.isFinite(v) && v > 0) ||
-    !Number.isFinite(scale[0] * scale[1]) ||
-    scale[0] * scale[1] === 0
-  )
-    throw new Error('Calibration exceeds numeric range');
-  return scale;
+  if (!positive(width) || !positive(height)) throw new Error('Calibration axis has no span');
+
+  const axisScale = (axis: CalibrationAxisInput, index: 0 | 1, frameSpan: number) => {
+    let span = frameSpan;
+    if (axis.method === 'line') {
+      const [start, end] = axis.endpoints;
+      if (!inside(start, crop) || !inside(end, crop))
+        throw new Error('Calibration endpoints must lie inside the crop');
+      // Snap in the prepared frame by taking the component along the selected axis.
+      span = Math.abs(project(matrix, end)[index] - project(matrix, start)[index]);
+    }
+    if (span <= 1e-9 * frameSpan) throw new Error('Calibration axis has no span');
+    const value = (axis.length * metres[unit]) / span;
+    if (!positive(value)) throw new Error('Calibration exceeds numeric range');
+    return value;
+  };
+  const sx = x && axisScale(x, 0, width);
+  const sy = y && axisScale(y, 1, height);
+  // The missing physical extent follows the prepared aspect ratio at the same metres per pixel.
+  const scale: CalibrationScale = [sx ?? sy!, sy ?? sx!];
+  if (!positive(scale[0] * scale[1])) throw new Error('Calibration exceeds numeric range');
+  const derivedAxis = x && y ? undefined : x ? 'y' : 'x';
+  return { scale, derivedAxis };
+}
+
+export function calibrationScale(
+  frame: PhotoPreparation,
+  input: LegacyCalibrationInput,
+): CalibrationScale;
+export function calibrationScale(
+  frame: PhotoPreparation,
+  input: StoredCalibrationInput,
+): CalibrationScale | undefined;
+export function calibrationScale(frame: PhotoPreparation, input: StoredCalibrationInput) {
+  return resolveCalibration(frame, input)?.scale;
 }
