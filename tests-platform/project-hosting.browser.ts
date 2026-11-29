@@ -1,6 +1,15 @@
 import { expect, test } from '@playwright/test';
 import { chooseLanguage } from './app-navigation';
-import { browserControl, createItem, openItem, openProjectSettings } from './project-browser';
+import {
+  browserControl,
+  createItem,
+  openItem,
+  openProjectSettings,
+  openToolbarOverflow,
+} from './project-browser';
+import { signedIn } from './bin-fixtures';
+import { itemActionCopy } from '../src/ui/projects/browser/item-actions/copy';
+import { projectCopy } from '../src/ui/projects/project-copy';
 
 for (const language of ['en', 'hu'] as const)
   test(`hosting permission failures explain access and can retry: ${language}`, async ({
@@ -61,3 +70,57 @@ for (const language of ['en', 'hu'] as const)
     await expect(browserControl(settings, 'project.host')).toHaveCount(0);
     await expect(settings.getByText(messages[language], { exact: false })).toHaveCount(0);
   });
+
+for (const language of ['en', 'hu'] as const)
+  for (const viewport of [
+    { width: 1194, height: 834 },
+    { width: 834, height: 1194 },
+  ])
+    test(`remove hosting shows only explained errors: ${language} ${viewport.width}`, async ({
+      page,
+    }) => {
+      await page.setViewportSize(viewport);
+      await signedIn(page);
+      await page.route('**/api/v1/hosted-projects', (route) => route.fulfill({ json: [] }));
+      await page.route('**/api/v1/hosted-project-trash', (route) => route.fulfill({ json: [] }));
+      await page.route('**/api/v1/hosted-projects/*/visibility', (route) =>
+        route.fulfill({ json: { visibility: 'private', version: 1, name: 'Hosting check' } }),
+      );
+      let error = 'incomplete_recovery';
+      let requests = 0;
+      await page.route('**/api/v1/hosted-projects/*/hosting', (route) => {
+        expect(route.request().method()).toBe('DELETE');
+        requests++;
+        return route.fulfill({ status: 409, json: { error } });
+      });
+      await page.goto('/projects');
+      await chooseLanguage(page, language);
+      await createItem(page, 'Hosting check');
+      const hosting = browserControl(page, 'browser.action.hosting');
+      if (await hosting.isVisible()) {
+        await expect(hosting).toHaveAttribute('aria-pressed', 'true');
+        await hosting.click();
+      } else {
+        await openToolbarOverflow(page);
+        const hostingMenu = browserControl(page, 'browser.menu.hosting');
+        await expect(hostingMenu).toHaveAttribute('aria-checked', 'true');
+        await hostingMenu.click();
+      }
+      const dialog = page.getByRole('dialog');
+      const remove = browserControl(dialog, 'browser.hosting.remove');
+      await remove.click();
+      await expect(dialog.getByRole('alert')).toHaveText(
+        itemActionCopy[language].hostingIncomplete,
+      );
+      expect(requests).toBe(1);
+      await expect(page.getByRole('alert')).toHaveCount(1);
+      await expect(page.getByText(projectCopy[language].error, { exact: true })).toHaveCount(0);
+      await page.screenshot({
+        path: `../.analysis/codex-tmp/unhost-${language}-${viewport.width}x${viewport.height}.png`,
+      });
+
+      error = 'unexpected_failure';
+      await remove.click();
+      await expect(page.getByText(projectCopy[language].error, { exact: true })).toBeVisible();
+      expect(requests).toBe(2);
+    });

@@ -36,7 +36,7 @@ export function RemoveHosting(props: {
     if (code === 'pending_sync' || code === 'stale_revision') return c().hostingOutdated;
     if (code === 'forbidden' || (isBinError(error) && error.detail?.action))
       return c().hostingBinUnreadable;
-    return c().failed;
+    return undefined;
   }
 
   async function remove() {
@@ -58,25 +58,27 @@ export function RemoveHosting(props: {
         await app.request('/hosted-projects/' + id + '/hosting', request, 'DELETE');
         capture = { deletionIds, cachedRows };
       } catch (error) {
-        setFailed(failure(error));
+        const explained = failure(error);
+        setFailed(explained ?? c().failed);
+        if (explained) return;
         throw error;
       }
       setRemoved(true);
       try {
         await finishHostedTransfer(vault, capture.deletionIds, capture.cachedRows);
-      } catch (error) {
+      } catch {
         // The server already accepted removal. Leave the cached recovery data in the vault.
         setFailed(c().hostingTransferUnfinished);
-        throw error;
+        return;
       }
       try {
         await props.ws.sync.sync.forget(id);
-      } catch (error) {
+      } catch {
         setFailed(c().hostingSyncUnfinished);
-        throw error;
+        return;
       }
     });
-    if (ok) {
+    if (ok && !failed()) {
       props.onChanged();
       props.onClose();
     } else if (!failed()) setFailed(c().failed);
