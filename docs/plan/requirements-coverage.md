@@ -249,4 +249,4 @@ The server and release slices of Bin B08 (#146) add the following evidence.
 - **Rollout switches.** `BIN_WRITES` and `BIN_PHYSICAL_CLEANUP` are covered by PostgreSQL tests and by a rollback rehearsal on a disposable stack with no schema change ([evidence](../evidence/bin-b08-rollback.md)). The [rollout guide](../ops/bin-rollout.md) documents the order, the rollback and the difference between operational retention and user-visible recovery.
 - **Scale.** The numbers in [perf budgets](perf-budgets.md#bin-catalog-at-10000-entries-synthetic-no-budget) are synthetic measurements, not budgets.
 
-Rollout on a real deployment, canary verification and physical iPad qualification remain open.
+The rollback rehearsal was repeated on a build with migration 0039 ([evidence](../evidence/bin-b08-rollback.md#rehearsal-with-migration-0039)). Real deployment and canary verification continue in #53; physical iPad qualification stays with #49.
