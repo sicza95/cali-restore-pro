@@ -58,7 +58,7 @@ const missingSecret = spawnSync(
   ['compose', 'run', '--rm', '--no-deps', '-T', '-e', 'DB_PASSWORD_FILE=/missing-secret', 'app'],
   { encoding: 'utf8' },
 );
-assertStartupRejected(missingSecret, 'cannot read DB_PASSWORD_FILE');
+assertStartupRejected(missingSecret, 'DB_PASSWORD_FILE must name a readable password file');
 const inspect = spawnSync('docker', ['inspect', info], { encoding: 'utf8' });
 assert.equal(inspect.status, 0);
 const [container] = JSON.parse(inspect.stdout);
