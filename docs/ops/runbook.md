@@ -51,6 +51,8 @@ Never use `docker compose down -v` on a real deployment: it deletes the data vol
 
 ## Rollback
 
+For the Bin release, roll back with the switches in the [Bin rollout guide](bin-rollout.md) instead. Never run a pre-Bin binary or garbage collector over Bin data.
+
 Migrations only move forward, so the route depends on whether one ran.
 
 - **No migration ran** (the fault is in the image or configuration): set `IMAGE_TAG` to the previous release and run `docker compose up -d --wait`.

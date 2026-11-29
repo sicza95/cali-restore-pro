@@ -66,3 +66,24 @@ The `Desktop perf profile (report only)` job in `.github/workflows/ci.yml` follo
 - **PNG sources over about 17 MB are rejected as damaged.** `pngFrame` in `src/platform/images/raster.ts` scans at most 4096 chunks. Chrome writes about 4 KB IDAT chunks, so a 17 MB 8K PNG fails with "This image is damaged or incomplete", although the encoded-size cap is 64 MiB. A lossless 8K PNG photo is likely to hit this. The profile uses JPEG for that reason.
 - **A raw mask cannot be exported at 8K.** `assertRawMask` caps the area at 32 Mpx, and 8192 × 4096 (33.5 Mpx) and 7680 × 4320 (33.2 Mpx) are over it. The profile exports 8000 × 4000, the largest 2:1 size under the cap.
 - **The main-thread JS heap peaks at about 245 MB during the import of a 13.8 MB JPEG** and returns to about 7 MB. It is the dominant peak of the flow and the first number to check on a device.
+
+## Bin catalog at 10,000 entries (synthetic, no budget)
+
+Issue #146, Bin B08. These are measurements, not budgets. They use synthetic in-memory entries, and no tighter budget is set until a device has been measured. Measured on 2026-11-29 on the same Windows laptop, in Playwright Chromium 158 against the Storybook dev server, in three runs while other test suites were running on the machine. Expect noise.
+
+| What                                                                      | Measured (3 runs)                                                   |
+| ------------------------------------------------------------------------- | ------------------------------------------------------------------- |
+| Rows in the DOM at first paint / after scrolling to the end of the window | 120 / 240 every run (the list is bounded at 240 rows)               |
+| Thumbnail loads at first paint / after scrolling                          | 9 / 39 (only rendered and visible rows request one)                 |
+| Navigation to first rows visible (`tests/bin-scale.spec.ts`)              | 0.99 to 1.94 s                                                      |
+| Find over all 10,000 entries until 100 matching rows show                 | 0.23 to 4.07 s (the 4.07 s run was under load from parallel suites) |
+| Select all 10,000 matching entries                                        | 0.22 to 0.39 s                                                      |
+| Page JS heap (`JSHeapUsedSize`) at the end                                | 38.0 to 64.6 MB                                                     |
+
+Other synthetic checks:
+
+- **Server paging** (`bin_catalog_scale_test.go`, disposable PostgreSQL 18.6 in Docker): 10,000 entries read in 137 pages of 73, with a restore and a purge between pages. It returned 9,996 retained entries with no duplicates or gaps, in 3.25 s in total.
+- **Client paging** (`hosted-remote.test.ts`): new arrivals at the head never duplicate or skip older entries.
+- **Batch cancellation** (`batch.test.ts`): 10,000 targets in 100 groups of 100. Cancelling after two committed groups made two requests and skipped the other 98 groups, in 8 ms with a stubbed transport.
+
+Not measured: iPad Safari, real network latency, and decoding 10,000 sealed display names on a device. Those belong to physical qualification (#49).
