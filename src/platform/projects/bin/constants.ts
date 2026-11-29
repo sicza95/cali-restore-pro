@@ -9,6 +9,8 @@ export const binWriterProtocol = 2;
 /** Initial bulk limits; measure before raising. */
 export const binBatchSize = 100;
 export const binBatchConcurrency = 2;
+/** Catalog write availability is advisory; the server still checks each command. */
+export const binWritesCacheMs = 30_000;
 /** Recovery bodies are stored in bounded chunks, never inside the 65,552-byte revision head. */
 export const binChunkBytes = 1024 * 1024;
 

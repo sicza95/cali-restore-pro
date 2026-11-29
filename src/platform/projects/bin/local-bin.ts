@@ -14,6 +14,7 @@ import { BinError } from './errors';
 import { applyGraphEdits, type BinGraphEdit } from './graph';
 import { hostedBin } from './hosted-bin';
 import { hostedRemote } from './hosted-remote';
+import { checkBinWrites } from './hosted-writes';
 import { prepareHostedRestore } from './hosted-restore';
 import { planExpiry, planPurge, terminalFence } from './plan-purge';
 import { planTrash, type BinCommandContext } from './plan-trash';
@@ -87,9 +88,7 @@ export function localBin(
   async function checkHostedWrites(project: SavedProject) {
     if (!project.organisation || !navigator.onLine) return;
     const remote = hostedRemote(vault.revisions().signal);
-    // A catalog availability problem must not prevent using the existing outbox.
-    const page = await remote.catalogPage(project.organisation).catch(() => undefined);
-    if (page?.writes === false) throw new BinError('bin_writes_disabled');
+    await checkBinWrites(project.organisation, remote);
   }
 
   async function sealGraph(

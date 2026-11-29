@@ -4,6 +4,7 @@ import type { RevisionHead, RevisionState, RevisionWrite } from '../revisions';
 import { binWriterProtocol } from './constants';
 import { canonical } from './digest';
 import { BinError } from './errors';
+import { rememberBinWrites } from './hosted-writes';
 import { binFailureCodes, type BinFailureCode } from './types';
 
 type Ciphertext = { salt: string; ciphertext: string };
@@ -71,6 +72,14 @@ export class BinTransportError extends Error {
 const known = new Set<string>(binFailureCodes);
 
 async function failure(response: Response) {
+  if (response.status === 503) {
+    const body = (await response
+      .clone()
+      .json()
+      .catch(() => null)) as { error?: string } | null;
+    if (body?.error === 'bin_writes_disabled')
+      return new BinError('bin_writes_disabled', { status: response.status });
+  }
   if (response.status === 429 || response.status >= 500)
     return new BinTransportError(response.status);
   const body = (await response.json().catch(() => null)) as { error?: string } | null;
@@ -115,7 +124,9 @@ export function hostedRemote(signal: AbortSignal) {
     assertID(organisation);
     const query = before ? `?before=${encodeURIComponent(before)}` : '';
     const response = await send(`/api/v1/organisations/${organisation}/bin${query}`);
-    return (await response.json()) as BinCatalog;
+    const page = (await response.json()) as BinCatalog;
+    rememberBinWrites(organisation, page.writes);
+    return page;
   }
 
   return {

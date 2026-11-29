@@ -6,6 +6,7 @@ import { binWriterProtocol } from './constants';
 import { BinError, isBinError } from './errors';
 import { uploadBinAssets } from './hosted-assets';
 import { sealHostedRecovery } from './hosted-recovery-seal';
+import { refreshBinWrites } from './hosted-writes';
 import {
   BinTransportError,
   commandDigest,
@@ -92,6 +93,12 @@ export function hostedBin(
       return await remote.execute(row.projectId, command, csrf);
     } catch (error) {
       if (!isBinError(error)) throw error;
+      if (error.code === 'bin_writes_disabled') {
+        const entry = (await vault.bin().list()).find(
+          ({ entry }) => entry.deletionId === row.deletionId,
+        )?.entry;
+        if (entry?.organisationId) await refreshBinWrites(entry.organisationId, remote);
+      }
       if (row.intent === 'restore') {
         if (row.splits?.length && error.code === 'not_retained') {
           const outcome = await remote.lookup(row.projectId, row.command!);

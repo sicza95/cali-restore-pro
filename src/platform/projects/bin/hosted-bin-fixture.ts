@@ -18,6 +18,7 @@ import type { SavedProjectV2 } from '../types';
 import type { HostedChunk, HostedCommand } from './hosted-remote';
 import { localBin } from './local-bin';
 import { stripRevision } from './restore-prep';
+import { clearBinWritesCache } from './hosted-writes';
 
 /** Test-only fake of the hosted Bin and revision endpoints with one synthetic device. */
 export const account = '11111111-1111-4111-8111-111111111111';
@@ -102,7 +103,7 @@ async function server(input: string | URL | Request, init?: RequestInit) {
     return Response.json({ epoch, head: fake.savedHead });
   }
   if (path.includes('/bin/staging/')) {
-    if (!fake.writes) return Response.json({ error: 'bin_writes_disabled' }, { status: 409 });
+    if (!fake.writes) return Response.json({ error: 'bin_writes_disabled' }, { status: 503 });
     const deletion = path.split('/').at(-2)!;
     fake.staged.push(path);
     if (fake.committed.has(deletion))
@@ -235,6 +236,7 @@ export async function openDevice() {
 /** Registers the fake server and a fresh device around every test of the calling file. */
 export function useHostedFixture() {
   beforeEach(async () => {
+    clearBinWritesCache();
     vi.stubGlobal('fetch', vi.fn(server));
     vi.stubGlobal('navigator', { onLine: true });
     Object.assign(fake, {

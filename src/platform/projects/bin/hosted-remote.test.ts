@@ -1,8 +1,24 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { ids, t0 } from './bin-fixtures';
-import { hostedRemote } from './hosted-remote';
+import { hostedRemote, sendHostedBinRequest } from './hosted-remote';
 
 afterEach(() => vi.unstubAllGlobals());
+
+it('keeps a writes-disabled 503 distinct from an unavailable server', async () => {
+  vi.stubGlobal(
+    'fetch',
+    vi.fn().mockResolvedValue(Response.json({ error: 'bin_writes_disabled' }, { status: 503 })),
+  );
+  await expect(sendHostedBinRequest('/bin')).rejects.toMatchObject({
+    code: 'bin_writes_disabled',
+    detail: { status: 503 },
+  });
+  vi.mocked(fetch).mockResolvedValueOnce(Response.json({ error: 'unavailable' }, { status: 503 }));
+  await expect(sendHostedBinRequest('/bin')).rejects.toMatchObject({
+    name: 'BinTransportError',
+    status: 503,
+  });
+});
 
 it('continues a 10,000-entry catalog below the initial head as new entries arrive', async () => {
   const entry = (index: number, deletedAt: number) => ({
