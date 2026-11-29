@@ -61,14 +61,10 @@ Migration `0039_revision_asset_references.sql` adds nullable `referenced_assets`
 
 These regression tests extend the evidence; the release-build rollback rehearsal above was not repeated for migration 0039. Runtime rollout, canary and physical-device qualification remain open.
 
-Verified locally on 2026-11-29 in `wt-batch-c`, with existing dependencies:
+Verified on 2026-11-29 for commit `4bc673f`, rebased onto `2daf741`:
 
-- `npm run api:generate`: passed; updated `src/platform/api/types.gen.ts`.
-- Container `gofmt` on changed Go files: passed.
-- `docker compose -p calirestore-qa-batch-c -f compose.yaml -f deploy/compose.test.yaml run --build --rm test`: passed, including formatting, `go vet` and the complete Go race suite on migrated disposable PostgreSQL. The first run exposed a switch test's old collection expectation; that expectation was updated and the suite passed.
-- `docker compose -p calirestore-qa-batch-c -f compose.yaml -f deploy/compose.test.yaml down -v`: passed after each of the two runs. Other Compose projects were not operated on.
-- `npm run check`: passed after correcting missing currency arguments in new test fixtures.
-- `npx vitest run`: initially failed on those fixtures, incorrect synthetic asset expectations and three 5-second timeouts in unchanged raster/scope-grant-size cases. After correcting fixtures, `npx vitest run --maxWorkers=2` passed 678 of 679, with only the unchanged Hungarian scope-grant-size case timing out. `npx vitest run --maxWorkers=2 --testTimeout=30000` passed all 679 tests in 80 files. The repository timeout configuration was not changed.
-- `git diff --check` and physical line counts of changed authored source: passed; every authored file is at most 400 lines.
+- Go: `docker compose -p calirestore-qa-verify-c -f compose.yaml -f deploy/compose.test.yaml run --build --rm test` passed (gofmt, `go vet`, the race suite on migrated disposable PostgreSQL), and the stack was removed with `down -v`.
+- `npm run check` passed. `npx vitest run` passed 679 of 679 in 80 files at the default timeout, after the fixture speed-up in #150.
+- Live: `npx playwright test --config playwright.platform.config.ts` passed 35 of 35, including all seven `tests-platform/bin-hosted*` specs, on a fresh disposable stack (`calirestore-qa-verify-c`) built from that commit and removed afterwards.
 
-Storybook, browser suites, a new deployment and physical-device checks were not run for this protocol and worker change. No npm dependencies, commits or remote state were changed.
+The live run exercises declared references through real sync, trash, restore and hosting removal; it does not wait for physical collection. The rollback rehearsal above has not been repeated on a build with migration 0039. Runtime rollout, canary and physical-device qualification remain open.
