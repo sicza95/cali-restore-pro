@@ -12,6 +12,7 @@ import {
 } from 'solid-js';
 import { localProjects } from '../../platform/projects/projects';
 import { localBin } from '../../platform/projects/bin/local-bin';
+import { retryHostedTransfers } from '../../platform/projects/bin/hosted-transfer';
 import { preserveLegacyProjectSettings } from '../../platform/projects/settings';
 import type { SavedProject } from '../../platform/projects/types';
 import type { LocalVault } from '../../platform/vault/vault';
@@ -54,10 +55,13 @@ export function ProjectWorkspace(props: { vault: LocalVault; language: Language 
     rows: SavedProject[];
     failed?: boolean;
   }>(() =>
-    local.list().then(
-      (rows) => ({ rows }),
-      () => ({ rows: [] as SavedProject[], failed: true }),
-    ),
+    retryHostedTransfers(props.vault)
+      .catch(() => undefined)
+      .then(() => local.list())
+      .then(
+        (rows) => ({ rows }),
+        () => ({ rows: [] as SavedProject[], failed: true }),
+      ),
   );
   const route = () => {
     const current = app.router.route();

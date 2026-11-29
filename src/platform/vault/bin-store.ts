@@ -28,6 +28,8 @@ import {
 /** Name and original path, sealed like every other document. */
 export type BinDisplay = { name: string; path: string[] };
 export type BinEntryRow = {
+  /** Verified recovery cached before requesting hosting removal; retry while hosted. */
+  hostingTransfer?: true;
   entry: BinEntry;
   manifest: Envelope;
   display: Envelope;

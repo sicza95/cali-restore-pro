@@ -77,7 +77,7 @@ export async function captureHostedBin(
         if (!(await files.metadata({ project: projectId, id }).catch(() => undefined)))
           throw new BinError('incomplete_recovery');
     }
-    const cachedRows = await store.retain(recovery);
+    const cachedRows = await store.retain(recovery, true);
     return {
       binTransfer: Object.fromEntries(rows.map(({ deletionId, version }) => [deletionId, version])),
       deletionIds: rows.map(({ deletionId }) => deletionId),
@@ -116,6 +116,47 @@ export function finishHostedTransfer(
   vault: LocalVault,
   deletionIds: readonly string[],
   cachedRows: readonly BinEntryRow[],
+  forgetSync = false,
 ) {
-  return vault.bin().finishHostedTransfer(deletionIds, cachedRows);
+  return vault.bin().finishHostedTransfer(deletionIds, cachedRows, forgetSync);
+}
+
+/** A failed local finish keeps its marker and pins. Only a confirmed absence permits retry. */
+export async function retryHostedTransfers(vault: LocalVault) {
+  if (!navigator.onLine) return;
+  const queue = vault.revisions();
+  const store = vault.bin();
+  const rows = await store.pendingHostedTransfers();
+  const projects = new Set(rows.map(({ entry }) => entry.entity.projectId));
+  for (const project of projects) {
+    try {
+      const response = await fetch(`/api/v1/hosted-projects/${project}/visibility`, {
+        cache: 'no-store',
+        redirect: 'error',
+        signal: queue.signal,
+      });
+      if (response.status !== 404) continue;
+      const body = (await response.json()) as { error?: string };
+      if (body.error !== 'not_found') continue;
+      // Visibility also hides trashed projects, whose hosting and Bin history still exist.
+      const trashResponse = await fetch('/api/v1/hosted-project-trash', {
+        cache: 'no-store',
+        redirect: 'error',
+        signal: queue.signal,
+      });
+      if (!trashResponse.ok) continue;
+      const trash = (await trashResponse.json()) as { id: string }[];
+      if (trash.some(({ id }) => id === project)) continue;
+      const cached = rows.filter(({ entry }) => entry.entity.projectId === project);
+      await finishHostedTransfer(
+        vault,
+        cached.map(({ entry }) => entry.deletionId),
+        cached,
+        true,
+      );
+    } catch {
+      // Uncertain server state or a failed transaction leaves every row for the next load.
+      queue.signal.throwIfAborted();
+    }
+  }
 }

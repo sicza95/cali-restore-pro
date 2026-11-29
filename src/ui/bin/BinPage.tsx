@@ -2,6 +2,7 @@ import { createMemo, createResource, createSignal, onCleanup, untrack } from 'so
 import { BinError, isBinError } from '../../platform/projects/bin/errors';
 import { readHostedCatalog } from '../../platform/projects/bin/hosted-catalog';
 import { reconcilePurgedProjects } from '../../platform/projects/bin/purged-projects';
+import { retryHostedTransfers } from '../../platform/projects/bin/hosted-transfer';
 import { localBin } from '../../platform/projects/bin/local-bin';
 import type { LocalVault } from '../../platform/vault/vault';
 import { useApp } from '../app-context/AppContext';
@@ -40,6 +41,7 @@ export function BinPage(props: { vault: LocalVault; account: string; organisatio
     const connected = navigator.onLine;
     setOnline(connected);
     const token = app.csrf();
+    await retryHostedTransfers(props.vault).catch(() => undefined);
     if (token && connected) await bin.dispatch(token).catch(() => undefined);
     signal.throwIfAborted();
     const local = (connected ? reconcilePurgedProjects(props.vault, signal) : Promise.resolve())

@@ -3,16 +3,16 @@ import { BinError } from '../projects/bin/errors';
 import { entityId } from '../projects/bin/subtree';
 import type { BinEntryRow, SealedBin } from './bin-store';
 import { getThen, type BinTransact } from './bin-transaction';
-import { binEntryTable, binFenceTable } from './store';
+import { binEntryTable, binFenceTable, revisionSyncTable, revisionQueueTable } from './store';
 
 export function binTransfer(
   transact: BinTransact,
-  key: (...parts: string[]) => IDBValidKey,
+  key: (...parts: (string | never[])[]) => IDBValidKey,
   putRecovery: (tx: IDBTransaction, sealed: SealedBin) => void,
 ) {
   return {
     /** Cache verified hosted payloads together, preserving identical cached entries. */
-    retain(recovery: SealedBin | readonly SealedBin[]) {
+    retain(recovery: SealedBin | readonly SealedBin[], hostingTransfer = false) {
       const batch = 'row' in recovery ? [recovery] : recovery;
       if (!batch.length) return Promise.resolve([]);
       return transact<BinEntryRow[]>('readwrite', (tx, finish, abort) => {
@@ -40,8 +40,13 @@ export function binTransfer(
                   previous.manifest?.sha256 !== entry.manifest?.sha256)
               )
                 return stale();
-              if (!existing) putRecovery(tx, sealed);
-              cached.push(existing ?? sealed.row);
+              const row = {
+                ...(existing ?? sealed.row),
+                ...(hostingTransfer && { hostingTransfer: true as const }),
+              };
+              if (!existing) putRecovery(tx, { ...sealed, row });
+              else if (hostingTransfer) entries.put(row, key(deletionId));
+              cached.push(row);
               retainNext(index + 1);
             });
           });
@@ -50,24 +55,45 @@ export function binTransfer(
       });
     },
 
+    pendingHostedTransfers() {
+      return transact<BinEntryRow[]>('readonly', (tx, finish) => {
+        const request = tx.objectStore(binEntryTable).getAll(IDBKeyRange.bound(key(), key([])));
+        request.onsuccess = () =>
+          finish((request.result as BinEntryRow[]).filter((row) => row.hostingTransfer));
+      });
+    },
+
     /** Convert exactly the rows the device held when it confirmed the server handoff. */
-    finishHostedTransfer(deletionIds: readonly string[], cachedRows: readonly BinEntryRow[]) {
+    finishHostedTransfer(
+      deletionIds: readonly string[],
+      cachedRows: readonly BinEntryRow[],
+      forgetSync = false,
+    ) {
       if (!deletionIds.length) return Promise.resolve();
-      const expected = new Map(cachedRows.map((row) => [row.entry.deletionId, canonical(row)]));
+      const expected = new Map(cachedRows.map((row) => [row.entry.deletionId, row]));
       return transact<void>('readwrite', (tx, finish, abort) => {
         const entries = tx.objectStore(binEntryTable);
         for (const id of deletionIds) {
           getThen(entries, key(id), (value) => {
             const row = value as BinEntryRow | undefined;
-            if (!row || canonical(row) !== expected.get(id) || row.entry.scope !== 'hosted')
+            const source = expected.get(id);
+            if (!source) return abort(new BinError('stale_revision'));
+            const converted = {
+              ...source,
+              entry: { ...source.entry, scope: 'local', provisional: false, pending: null },
+            };
+            delete converted.hostingTransfer;
+            if (row && canonical(row) === canonical(converted)) return;
+            if (!row || canonical(row) !== canonical(source) || row.entry.scope !== 'hosted')
               return abort(new BinError('stale_revision'));
-            entries.put(
-              {
-                ...row,
-                entry: { ...row.entry, scope: 'local', provisional: false, pending: null },
-              },
-              key(id),
-            );
+            entries.put(converted, key(id));
+            if (forgetSync) {
+              const project = row.entry.entity.projectId;
+              tx.objectStore(revisionQueueTable).delete(key(project));
+              const sync = tx.objectStore(revisionSyncTable);
+              sync.delete(key(project));
+              sync.put({ hosting: false }, key(project, 'hosting'));
+            }
           });
         }
         finish(undefined);

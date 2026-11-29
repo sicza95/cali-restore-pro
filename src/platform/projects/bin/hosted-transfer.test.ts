@@ -16,7 +16,7 @@ import {
   trashNorth,
   useHostedFixture,
 } from './hosted-bin-fixture';
-import { captureHostedBin, finishHostedTransfer } from './hosted-transfer';
+import { captureHostedBin, finishHostedTransfer, retryHostedTransfers } from './hosted-transfer';
 import { reconcilePurgedProjects } from './purged-projects';
 import { decodedEntry } from './restore-prep';
 
@@ -193,4 +193,92 @@ it('preserves transferred entries and pinned originals during hosted-project pur
   expect((await decodedEntry(fake.vault.bin(), north.entry.deletionId)).body.captured).toEqual(
     north.surface,
   );
+});
+
+it('retries a failed conversion after the server 204, preserving every entry and original', async () => {
+  const { project, north } = await history(true);
+  fake.vault.files = () =>
+    ({ metadata: vi.fn().mockResolvedValue({ name: 'original' }) }) as unknown as ReturnType<
+      LocalVault['files']
+    >;
+  const captured = await capture(project.id);
+  const store = fake.vault.bin();
+  const original = await store.payload(north.entry.deletionId);
+  const convert = vi
+    .fn(store.finishHostedTransfer)
+    .mockRejectedValueOnce(new DOMException('Full', 'QuotaExceededError'))
+    .mockRejectedValueOnce(new Error('Transaction aborted'));
+  vi.spyOn(fake.vault, 'bin').mockReturnValue({ ...store, finishHostedTransfer: convert });
+  const server = fetch;
+  let removed = false;
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (path: string, init?: RequestInit) => {
+      if (path.endsWith('/hosting') && init?.method === 'DELETE') {
+        removed = true;
+        fake.retained.clear();
+        return new Response(null, { status: 204 });
+      }
+      if (path.endsWith('/visibility'))
+        return removed
+          ? Response.json({ error: 'not_found' }, { status: 404 })
+          : Response.json({ visibility: 'private' });
+      if (path === '/api/v1/hosted-project-trash') return Response.json([]);
+      return server(path, init);
+    }),
+  );
+
+  await retryHostedTransfers(fake.vault);
+  expect(convert).not.toHaveBeenCalled(); // Still hosted: capture alone never authorizes conversion.
+  expect(
+    (await fetch(`/api/v1/hosted-projects/${project.id}/hosting`, { method: 'DELETE' })).status,
+  ).toBe(204);
+  await expect(finish(captured)).rejects.toMatchObject({ name: 'QuotaExceededError' });
+  await retryHostedTransfers(fake.vault); // Another failure must keep the durable marker.
+  expect(await store.pendingHostedTransfers()).toHaveLength(2);
+  expect((await entries()).every(({ scope }) => scope === 'hosted')).toBe(true);
+  expect(await store.assetBytes(asset)).toBe(120);
+
+  vi.mocked(fake.vault.bin).mockRestore(); // The next load creates a fresh store from IndexedDB.
+  await retryHostedTransfers(fake.vault);
+  await finish(captured); // A duplicate finish is harmless, including after a reload.
+  await retryHostedTransfers(fake.vault);
+  expect(await store.pendingHostedTransfers()).toEqual([]);
+  expect(await fake.vault.revisions().checkpoints()).toEqual([]);
+  expect(await entries()).toHaveLength(2);
+  expect((await entries()).every(({ scope }) => scope === 'local')).toBe(true);
+  const restored = await store.payload(north.entry.deletionId);
+  expect(restored.manifest).toEqual(original.manifest);
+  expect(restored.chunks).toEqual(original.chunks);
+  expect(await store.assetBytes(asset)).toBe(120);
+  await bin().restore(north.entry.deletionId);
+  expect((await local()).objects[0]!.surfaces).toContainEqual(north.surface);
+});
+
+it.each([403, 503])('keeps captured entries hosted when visibility returns %s', async (status) => {
+  const { project } = await history();
+  await capture(project.id);
+  vi.stubGlobal(
+    'fetch',
+    vi.fn().mockResolvedValue(Response.json({ error: 'forbidden' }, { status })),
+  );
+  await retryHostedTransfers(fake.vault);
+  expect(await fake.vault.bin().pendingHostedTransfers()).toHaveLength(2);
+  expect((await entries()).every(({ scope }) => scope === 'hosted')).toBe(true);
+});
+
+it('does not mistake a trashed hosted project for removed hosting', async () => {
+  const { project } = await history();
+  await capture(project.id);
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (path: string) =>
+      path === '/api/v1/hosted-project-trash'
+        ? Response.json([{ id: project.id }])
+        : Response.json({ error: 'not_found' }, { status: 404 }),
+    ),
+  );
+  await retryHostedTransfers(fake.vault);
+  expect(await fake.vault.bin().pendingHostedTransfers()).toHaveLength(2);
+  expect((await entries()).every(({ scope }) => scope === 'hosted')).toBe(true);
 });
