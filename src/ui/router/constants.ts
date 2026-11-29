@@ -1,6 +1,7 @@
 import type { RouteAccess, RouteName } from './types';
 
 export const reviewSteps = ['estimates', 'reports', 'outputs'] as const;
+export const surfaceEditSegment = 'edit';
 
 export const publicRouteNames = [
   'recover-deleted-account',
@@ -37,7 +38,7 @@ export const routeAccess: Record<RouteName, RouteAccess> = {
   'reset-password': 'public',
   'verify-email': 'public',
   'confirm-email': 'public',
-  projects: 'signed-in',
+  projects: 'signed-in', // Also protects the dedicated surface editor.
   invitations: 'signed-in',
   organisations: 'signed-in',
   profile: 'signed-in',

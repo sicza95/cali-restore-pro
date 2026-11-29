@@ -17,7 +17,7 @@ function crumbControl(crumb: Crumb, current: Crumb) {
   if (crumb.kind === 'route' && crumb.name === 'projects') return 'project.library';
   if (crumb.kind === 'object') return 'surface.object';
   if (crumb.kind !== 'project') return undefined;
-  return current.kind === 'surface'
+  return current.kind === 'surface' || current.kind === 'surfaceEditor'
     ? 'surface.project'
     : current.kind === 'object'
       ? 'object.project'
@@ -25,7 +25,7 @@ function crumbControl(crumb: Crumb, current: Crumb) {
 }
 
 /** Breadcrumbs from the route table, then the page title: the last step of the trail. */
-export function PageHeading() {
+export function PageHeading(props: { hidden?: boolean }) {
   const app = useApp();
   const page = usePageTrail();
   const parents = () => page.trail().slice(0, -1);
@@ -36,6 +36,7 @@ export function PageHeading() {
   return (
     <header
       class="app-page-heading"
+      inert={props.hidden}
       classList={{
         'app-page-heading--browser': browsing(),
         'app-page-heading--settings': [...settingsPages, 'organisations'].includes(

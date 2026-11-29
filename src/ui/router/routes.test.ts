@@ -10,6 +10,7 @@ import {
   routeKey,
   signInDestination,
   signInLink,
+  surfaceEditorHref,
 } from './routes';
 import type { AppRoute } from './types';
 
@@ -78,12 +79,32 @@ describe('parseRoute', () => {
     expect(parseRoute(`/projects/${project}/`)).toMatchObject({ name: 'projects', project });
   });
 
+  it('parses and distinguishes the dedicated editor from its surface page', () => {
+    const page = projectHref(project, surface);
+    const edit = surfaceEditorHref(project, surface);
+    expect(edit).toBe(`${page}/edit`);
+    expect(parseRoute(edit + '/')).toMatchObject({
+      name: 'projects',
+      project,
+      surface,
+      edit: true,
+    });
+    expect(routeKey(parseRoute(edit))).toBe(edit);
+    expect(routeKey(parseRoute(page))).toBe(page);
+    expect(parseRoute(page)).not.toHaveProperty('edit');
+    expect(signInDestination(edit)).toBe(edit);
+    expect(signInLink('projects', edit)).toBe('/login?next=' + encodeURIComponent(edit));
+  });
+
   it('sends unknown, malformed and partial paths to notFound', () => {
     for (const path of [
       '/nope',
       '/projects/east-chapel',
       `/projects/${project}/surfaces/north-wall`,
       `/projects/${project}/surfaces`,
+      `/projects/${project}/edit`,
+      `/projects/${project}/surfaces/north-wall/edit`,
+      `/projects/${project}/surfaces/${surface}/edit/extra`,
       `/projects/${project}/drawings`,
       '/projects/ABCDEF00-0000-4000-8000-000000000001',
       '/settings',
@@ -112,6 +133,7 @@ describe('hrefs', () => {
       ...Object.keys(accountPaths).map((name) => ({ name }) as AppRoute & { name: 'admin' }),
       { name: 'projects', project },
       { name: 'projects', project, surface },
+      { name: 'projects', project, surface, edit: true },
       { name: 'projects', project, object: surface },
       ...reviewSteps.map((review) => ({ name: 'projects' as const, project, review })),
     ];

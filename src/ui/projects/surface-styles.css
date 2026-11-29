@@ -260,3 +260,10 @@
   flex: none;
   margin-inline-start: auto;
 }
+.surface-editor-entry {
+  display: inline-flex;
+  align-items: center;
+  min-block-size: var(--cr-touch);
+  padding-inline: 12px;
+  color: var(--cr-accent);
+}

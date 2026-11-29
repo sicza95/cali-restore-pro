@@ -6,6 +6,7 @@ import {
   projectHref,
   projectReviewHref,
   signInDestination,
+  surfaceEditorHref,
 } from '../src/ui/router/routes';
 import { toolRailRegistry } from '../src/ui/controls/tool-rail/constants';
 
@@ -43,6 +44,7 @@ test('documented account and project entries use the canonical matcher', () => {
     projectHref(),
     projectHref(project),
     projectHref(project, surface),
+    surfaceEditorHref(project, surface),
     ...(['estimates', 'reports', 'outputs'] as const).map((key) => projectReviewHref(project, key)),
   ];
   for (const path of paths) {

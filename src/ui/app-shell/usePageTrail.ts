@@ -1,6 +1,7 @@
 import { estimateCopy } from '../../platform/estimates/copy';
 import { navigationText } from '../account-access/navigation-copy';
 import { useApp } from '../app-context/AppContext';
+import { surfaceEditorCopy } from '../editor/surface-editor/copy';
 import { routeTrail } from '../router/breadcrumbs';
 import type { Crumb } from '../router/breadcrumbs';
 
@@ -22,6 +23,8 @@ export function usePageTrail() {
         return app.names()[crumb.id] ?? c.object;
       case 'surface':
         return app.names()[crumb.id] ?? c.surface;
+      case 'surfaceEditor':
+        return surfaceEditorCopy[app.lang()].editor;
       case 'organisation':
         return app.names()[crumb.id] ?? c.organisationCrumb;
       case 'bin':

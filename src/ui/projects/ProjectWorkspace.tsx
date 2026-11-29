@@ -33,6 +33,9 @@ const surfaceWorkspace = lazyView(() =>
   import('./SurfaceWorkspace').then((m) => m.SurfaceWorkspace),
 );
 const SurfaceWorkspace = surfaceWorkspace.View;
+const SurfaceEditorPage = lazyView(() =>
+  import('./SurfaceEditorPage').then((m) => m.SurfaceEditorPage),
+).View;
 const ProjectReview = lazyView(() =>
   import('../project-review/ProjectReview').then((m) => m.ProjectReview),
 ).View;
@@ -161,7 +164,12 @@ export function ProjectWorkspace(props: { vault: LocalVault; language: Language 
         classList={{ 'project-browser': browsing() }}
         aria-label={c().hierarchy}
       >
-        <Show when={busy() || projects.loading || (route()?.surface && activeSurface())}>
+        <Show
+          when={
+            projects.loading ||
+            (!route()?.edit && (busy() || (route()?.surface && activeSurface())))
+          }
+        >
           <p role="status" class="project-workspace-status">
             {busy() ? c().saving : projects.loading ? c().loading : c().surfaceLocal}
           </p>
@@ -187,7 +195,14 @@ export function ProjectWorkspace(props: { vault: LocalVault; language: Language 
               <Show
                 when={activeSurface()?.surface.id}
                 keyed
-                fallback={<p role="status">{c().missing}</p>}
+                fallback={
+                  <>
+                    <p role="status">{c().missing}</p>
+                    <Show when={route()?.edit}>
+                      <a href={projectHref()}>{c().back}</a>
+                    </Show>
+                  </>
+                }
               >
                 {(id) => {
                   // Keep the mounted route's last value during navigation teardown.
@@ -197,18 +212,36 @@ export function ProjectWorkspace(props: { vault: LocalVault; language: Language 
                     const match = activeSurface();
                     return project && match?.surface.id === id ? { project, ...match } : previous;
                   }, initial);
+                  const surfaceProps = {
+                    get project() {
+                      return context().project;
+                    },
+                    get object() {
+                      return context().object;
+                    },
+                    get surface() {
+                      return context().surface;
+                    },
+                    get vault() {
+                      return props.vault;
+                    },
+                    get language() {
+                      return props.language;
+                    },
+                    get busy() {
+                      return busy();
+                    },
+                    onRun: run,
+                    onSave: save,
+                    onNavigate: navigate,
+                  };
                   return (
-                    <SurfaceWorkspace
-                      project={context().project}
-                      object={context().object}
-                      surface={context().surface}
-                      vault={props.vault}
-                      language={props.language}
-                      busy={busy()}
-                      onRun={run}
-                      onSave={save}
-                      onNavigate={navigate}
-                    />
+                    <Show when={route()?.edit} fallback={<SurfaceWorkspace {...surfaceProps} />}>
+                      <SurfaceEditorPage
+                        {...surfaceProps}
+                        synced={sync.itemStatus(context().project) === 'synced'}
+                      />
+                    </Show>
                   );
                 }}
               </Show>

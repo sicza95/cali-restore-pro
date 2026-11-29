@@ -1,0 +1,69 @@
+import { createUniqueId, untrack } from 'solid-js';
+import { surfaceEditorCopy } from './copy';
+import { EditorDrawer } from './EditorDrawer';
+import { observeEditorInsets } from './insets';
+import { PanelHost } from './PanelHost';
+import { SurfaceTopBar } from './SurfaceTopBar';
+import { ZoomControl } from './ZoomControl';
+import type { SurfaceEditorProps } from './types';
+import './styles.css';
+
+export function SurfaceEditor(props: SurfaceEditorProps) {
+  const copy = () => props.copy ?? surfaceEditorCopy[props.language];
+  const id = createUniqueId();
+  let menu!: HTMLButtonElement;
+  let bar!: HTMLElement;
+  let panel!: HTMLElement;
+  observeEditorInsets(
+    () => ({ bar, panel }),
+    (insets) => untrack(() => props.onInsets(insets)),
+  );
+
+  return (
+    <section
+      class="surface-editor"
+      aria-label={copy().editor}
+      data-drawer-open={props.drawerOpen || undefined}
+    >
+      <div class="surface-editor-canvas" inert={props.drawerOpen}>
+        {props.canvas}
+      </div>
+      <SurfaceTopBar
+        editor={props}
+        copy={copy()}
+        drawerId={`${id}-drawer`}
+        panelId={`${id}-panel`}
+        barRef={(element) => (bar = element)}
+        menuRef={(element) => (menu = element)}
+      />
+      <div class="surface-editor-overlays">
+        <PanelHost
+          id={`${id}-panel`}
+          panel={props.panel}
+          copy={copy()}
+          layers={props.layersPanel}
+          history={props.historyPanel}
+          inert={props.drawerOpen}
+          panelRef={(element) => (panel = element)}
+        />
+        <div class="surface-editor-content" inert={props.drawerOpen}>
+          {props.children}
+        </div>
+        <ZoomControl
+          zoom={props.zoom}
+          copy={copy()}
+          language={props.language}
+          inert={props.drawerOpen}
+        />
+        <EditorDrawer
+          id={`${id}-drawer`}
+          open={props.drawerOpen}
+          copy={copy()}
+          content={props.drawer}
+          onClose={() => props.onDrawer(false)}
+          returnFocus={() => menu.focus()}
+        />
+      </div>
+    </section>
+  );
+}

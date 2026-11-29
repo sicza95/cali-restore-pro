@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { routeTrail } from './breadcrumbs';
 import { accountPaths } from './constants';
-import { parseRoute } from './routes';
+import { parseRoute, surfaceEditorHref } from './routes';
 
 const project = '00000000-0000-4000-8000-000000000001';
 const surface = '00000000-0000-4000-8000-000000000002';
@@ -51,5 +51,18 @@ describe('routeTrail', () => {
   it('links every step but the last to a page that parses back to it', () => {
     const trail = routeTrail(parseRoute(`/projects/${project}/surfaces/${surface}`));
     for (const crumb of trail) expect(routeTrail(parseRoute(crumb.href)).at(-1)).toEqual(crumb);
+  });
+
+  it('adds the editor after its surface and keeps the surface link navigable', () => {
+    const object = '00000000-0000-4000-8000-000000000003';
+    const edit = surfaceEditorHref(project, surface);
+    const trail = routeTrail(parseRoute(edit), () => object);
+    expect(trail.slice(-3)).toEqual([
+      { kind: 'object', id: object, href: `/projects/${project}/objects/${object}` },
+      { kind: 'surface', id: surface, href: `/projects/${project}/surfaces/${surface}` },
+      { kind: 'surfaceEditor', href: edit },
+    ]);
+    for (const crumb of trail)
+      expect(routeTrail(parseRoute(crumb.href), () => object).at(-1)).toEqual(crumb);
   });
 });

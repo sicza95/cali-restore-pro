@@ -1,4 +1,11 @@
-import { accountPaths, loginPath, offlinePath, publicRouteNames, reviewSteps } from './constants';
+import {
+  accountPaths,
+  loginPath,
+  offlinePath,
+  publicRouteNames,
+  reviewSteps,
+  surfaceEditSegment,
+} from './constants';
 import type {
   AccountDestination,
   AppRoute,
@@ -10,7 +17,7 @@ import type {
 
 const uuid = '[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}';
 const projectPattern = new RegExp(
-  `^/projects(?:/(${uuid})(?:/surfaces/(${uuid})|/objects/(${uuid})|/(${reviewSteps.join('|')}))?)?/*$`,
+  `^/projects(?:/(${uuid})(?:/surfaces/(${uuid})(/${surfaceEditSegment})?|/objects/(${uuid})|/(${reviewSteps.join('|')}))?)?/*$`,
 );
 
 const organisationPattern = new RegExp(`^/organisations(?:/(${uuid})(/bin)?)?/*$`);
@@ -26,10 +33,10 @@ export function projectLocation(path: string): ProjectLocation | undefined {
   const location: ProjectLocation = {
     project: match[1],
     surface: match[2],
-    review: match[4] as ReviewStep | undefined,
+    review: match[5] as ReviewStep | undefined,
   };
-  // Only object pages carry the key, so earlier routes keep their exact shape.
-  if (match[3]) location.object = match[3];
+  if (match[3]) location.edit = true;
+  if (match[4]) location.object = match[4];
   return location;
 }
 
@@ -65,6 +72,10 @@ export function projectHref(project?: string, surface?: string) {
   return accountPaths.projects + '/' + project + (surface ? '/surfaces/' + surface : '');
 }
 
+export function surfaceEditorHref(project: string, surface: string) {
+  return `${projectHref(project, surface)}/${surfaceEditSegment}`;
+}
+
 /** The surfaces of one object: the browser's third level. */
 export function objectHref(project: string, object: string) {
   return projectHref(project) + '/objects/' + object;
@@ -85,12 +96,15 @@ export function projectReviewHref(project: string, step: ReviewStep) {
 
 /** The canonical path of a route; `parseRoute(routeHref(route))` gives the route back. */
 export function routeHref(route: Exclude<AppRoute, { name: 'notFound' }>): string {
-  if (route.name === 'projects')
+  if (route.name === 'projects') {
+    if (route.edit && route.project && route.surface)
+      return surfaceEditorHref(route.project, route.surface);
     return route.project && route.review
       ? projectReviewHref(route.project, route.review)
       : route.project && route.object
         ? objectHref(route.project, route.object)
         : projectHref(route.project, route.surface);
+  }
   if (route.name === 'organisations')
     return route.organisation && route.bin
       ? binHref(route.organisation)

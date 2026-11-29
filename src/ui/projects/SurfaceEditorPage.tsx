@@ -1,0 +1,259 @@
+import { createMemo, createResource, createSignal, onCleanup, Show, untrack } from 'solid-js';
+import type { Component } from 'solid-js';
+import { drawingFrame } from '../../platform/projects/drawing-region';
+import { newPlanarSurface } from '../../platform/projects/planar-state';
+import type { PlanarSurface } from '../../platform/projects/planar-types';
+import { maxZoom, minZoom, zoomStep } from '../editor/drawing-review/canvas-zoom';
+import { control } from '../editor/drawing-review/constants';
+import { drawingCopy } from '../editor/drawing-review/copy';
+import { createDrawingReview } from '../editor/drawing-review/createDrawingReview';
+import type { DrawingReview } from '../editor/drawing-review/createDrawingReview';
+import {
+  DrawingDraftBar,
+  DrawingHistory,
+  historyLabel,
+} from '../editor/drawing-review/DrawingHistory';
+import { DrawingLayers, toggleFolder } from '../editor/drawing-review/DrawingLayers';
+import { clamp } from '../editor/drawing-review/geometry';
+import { workspaceCopy } from '../editor/drawing-review/workspace-copy';
+import { drawingSaveState, editorLayers } from '../editor/drawing-review/workspace-props';
+import { LayerPanel } from '../editor/layer-panel/LayerPanel';
+import { modeButtons, surfaceEditorControl } from '../editor/surface-editor/constants';
+import { surfaceEditorCopy } from '../editor/surface-editor/copy';
+import { SurfaceEditor } from '../editor/surface-editor/SurfaceEditor';
+import type { Insets, SurfaceEditorMode, SurfaceEditorPanel } from '../editor/surface-editor/types';
+import { projectHref, surfaceEditorHref } from '../router/routes';
+import { createSurfaceWorkspaceData } from './createSurfaceWorkspaceData';
+import type { SurfaceWorkspaceProps } from './surface-workspace-types';
+import { SurfaceRecoveryNotice } from './SurfaceRecoveryNotice';
+import { surfaceCopy } from './surface-copy';
+import '../components.css';
+import '../editor/drawing-review/styles.css';
+import './surface-styles.css';
+
+export type SurfaceEditorCanvasProps = {
+  model: DrawingReview;
+  state: PlanarSurface | undefined;
+  insets: Insets;
+  mode: SurfaceEditorMode;
+  zoom: number;
+};
+
+// Issue #159 part B mounts the canvas here with the live review model and canonical surface.
+const SurfaceCanvasSlot: Component<SurfaceEditorCanvasProps> = () => <div data-surface-canvas />;
+
+const allModes = modeButtons.map(({ id }) => id);
+const imageOnly = ['image'] as const;
+
+export function SurfaceEditorPage(props: SurfaceWorkspaceProps & { synced: boolean }) {
+  const { reference, assessment, recovery } = createSurfaceWorkspaceData(props);
+  const c = () => surfaceEditorCopy[props.language];
+  const draw = createMemo(() => drawingCopy(props.language));
+  const back = () => projectHref(props.project.id, props.surface.id);
+  const [selectedMode, setMode] = createSignal<SurfaceEditorMode>(
+    untrack(reference) ? 'brush' : 'image',
+  );
+  const mode = () => (reference() ? selectedMode() : 'image');
+  const [panel, setPanel] = createSignal<SurfaceEditorPanel>();
+  const [drawerOpen, setDrawerOpen] = createSignal(false);
+  const [insets, setInsets] = createSignal<Insets>({ top: 0, right: 0, bottom: 0, left: 0 });
+  const [zoom, setZoom] = createSignal(100);
+  const [online, setOnline] = createSignal(navigator.onLine);
+  const updateOnline = () => setOnline(navigator.onLine);
+  window.addEventListener('online', updateOnline);
+  window.addEventListener('offline', updateOnline);
+  onCleanup(() => {
+    window.removeEventListener('online', updateOnline);
+    window.removeEventListener('offline', updateOnline);
+  });
+  const changeZoom = (factor: number) =>
+    setZoom((value) => clamp(value * factor, minZoom * 100, maxZoom * 100));
+
+  // A newly attached mapping image may not have a saved assessment until its first edit.
+  const controller = new AbortController();
+  onCleanup(() => controller.abort());
+  const [initial] = createResource(
+    () => !assessment() && reference()?.id,
+    async (id) => {
+      const image = await props.vault
+        .files()
+        .workingImage({ project: props.project.id, id }, { signal: controller.signal })
+        .catch(() => undefined);
+      if (image) {
+        const { pixels, embeddedPreview } = image.manifest;
+        return newPlanarSurface({ id, ...pixels, embeddedPreview });
+      }
+    },
+  );
+  const state = createMemo(() => {
+    const saved = assessment();
+    if (saved) return saved;
+    const fallback = initial();
+    if (fallback?.source.id === reference()?.id) return fallback;
+  });
+  const model = createDrawingReview({
+    state,
+    region: () => {
+      const surface = state();
+      if (surface) return drawingFrame(surface, surface.source).region;
+    },
+    journal: recovery.journal,
+    save: recovery.save,
+    busy: () => props.busy,
+  });
+  const saveState = () => {
+    if (recovery.failed()) return 'error';
+    const local = reference() || props.busy ? drawingSaveState(model, recovery.journal()) : 'saved';
+    if (local !== 'saved') return local;
+    if (!online()) return 'offline';
+    return props.synced ? 'synced' : 'saved';
+  };
+  const selectSurface = (id: string) => {
+    setDrawerOpen(false);
+    if (id !== props.surface.id) props.onNavigate(surfaceEditorHref(props.project.id, id));
+  };
+  const undoDisabled = () => model.busy() || !model.canStep(false);
+  const redoDisabled = () => model.busy() || !model.canStep(true);
+  function shortcut(event: KeyboardEvent) {
+    if (
+      event.defaultPrevented ||
+      drawerOpen() ||
+      event.altKey ||
+      (!event.ctrlKey && !event.metaKey) ||
+      (event.target instanceof HTMLElement &&
+        event.target.closest('input, select, textarea, [contenteditable]'))
+    )
+      return;
+    const key = event.key.toUpperCase();
+    if (key !== 'Z' && key !== 'Y') return;
+    event.preventDefault();
+    const redo = key === 'Y' || event.shiftKey;
+    if (!(redo ? redoDisabled() : undoDisabled())) void model.step(redo);
+  }
+
+  return (
+    <div onKeyDown={shortcut}>
+      <SurfaceEditor
+        language={props.language}
+        mode={mode()}
+        onMode={setMode}
+        enabledModes={reference() ? allModes : imageOnly}
+        undo={{
+          label: historyLabel(model, draw(), false),
+          disabled: undoDisabled(),
+          onUndo: () => void model.step(false),
+        }}
+        redo={{
+          label: historyLabel(model, draw(), true),
+          disabled: redoDisabled(),
+          onRedo: () => void model.step(true),
+        }}
+        panel={panel()}
+        onPanel={setPanel}
+        layersPanel={
+          <LayerPanel
+            copy={workspaceCopy(props.language)}
+            empty={!state()}
+            layers={state() ? editorLayers(model, draw()) : []}
+            active={String(model.selected())}
+            onSelect={(id) => {
+              if (!model.busy()) model.select(Number(id));
+            }}
+            onToggleVisible={(id) => {
+              const layer = model.layers().find((row) => row.id === Number(id));
+              if (layer && !model.busy()) void model.update(layer.id, { visible: !layer.visible });
+            }}
+            tree
+            rowControlId={(kind) => control(`layer.${kind}`)}
+            onToggleExpand={(id) => {
+              if (!model.busy()) toggleFolder(model, Number(id));
+            }}
+            lead={
+              <fieldset disabled={model.busy()} class="drawing-layer-controls">
+                <DrawingDraftBar
+                  model={model}
+                  copy={draw()}
+                  onCommit={() => void model.commitDraft()}
+                  onDiscard={() => void model.discardDraft()}
+                />
+              </fieldset>
+            }
+            detail={
+              <fieldset disabled={model.busy()} class="drawing-layer-controls">
+                <DrawingLayers model={model} copy={draw()} vault={props.vault} />
+              </fieldset>
+            }
+          />
+        }
+        historyPanel={
+          <fieldset disabled={model.busy() || !state()} class="drawing-layer-controls">
+            <DrawingHistory model={model} copy={draw()} />
+          </fieldset>
+        }
+        saveState={saveState()}
+        drawerOpen={drawerOpen()}
+        onDrawer={setDrawerOpen}
+        drawer={{
+          backHref: back(),
+          backLabel: c().back,
+          surfaces: props.object.surfaces.filter(({ archived }) => !archived),
+          currentId: props.surface.id,
+          onSelect: selectSurface,
+        }}
+        zoom={{
+          percent: zoom(),
+          onZoomIn: () => changeZoom(zoomStep),
+          onZoomOut: () => changeZoom(1 / zoomStep),
+          onFit: () => setZoom(100),
+        }}
+        canvas={
+          <SurfaceCanvasSlot
+            model={model}
+            state={state()}
+            insets={insets()}
+            mode={mode()}
+            zoom={zoom()}
+          />
+        }
+        onInsets={setInsets}
+      >
+        <Show
+          when={reference()}
+          fallback={
+            <>
+              <p>{c().uploadImageHelp}</p>
+              <a
+                class="surface-editor-link"
+                href={`${back()}#surface-originals`}
+                data-control-id={surfaceEditorControl('image.upload')}
+              >
+                {c().uploadImage}
+              </a>
+            </>
+          }
+        >
+          <Show
+            when={recovery.failed() || recovery.journal()?.conflict}
+            fallback={
+              <p role="status">
+                {initial.loading
+                  ? surfaceCopy[props.language].loading
+                  : state()
+                    ? c().modeUnavailable
+                    : surfaceCopy[props.language].previewUnavailable}
+              </p>
+            }
+          >
+            <SurfaceRecoveryNotice
+              failed={recovery.failed()}
+              copy={draw()}
+              busy={props.busy}
+              onRetry={recovery.refetch}
+              onDiscard={recovery.discardConflict}
+            />
+          </Show>
+        </Show>
+      </SurfaceEditor>
+    </div>
+  );
+}

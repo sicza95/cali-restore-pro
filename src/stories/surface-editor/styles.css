@@ -1,0 +1,12 @@
+.surface-editor-story-canvas {
+  inline-size: 100%;
+  block-size: 100%;
+  background-color: var(--cr-canvas);
+  background-image: radial-gradient(var(--cr-border) 1px, transparent 1px);
+  background-size: 24px 24px;
+}
+
+.surface-editor-story-history {
+  margin: 16px;
+  padding-inline-start: 24px;
+}

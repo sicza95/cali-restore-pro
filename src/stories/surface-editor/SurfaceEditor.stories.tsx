@@ -1,0 +1,32 @@
+import type { Meta, StoryObj } from 'storybook-solidjs-vite';
+import { SurfaceEditorExample } from './SurfaceEditorExample';
+
+const meta = {
+  title: 'Editor/Surface editor',
+  component: SurfaceEditorExample,
+  globals: { viewport: { value: 'ipadLandscape', isRotated: false } },
+} satisfies Meta<typeof SurfaceEditorExample>;
+
+export default meta;
+type Story = StoryObj<typeof meta>;
+
+const portrait = { viewport: { value: 'ipadPortrait', isRotated: false } };
+
+export const Landscape: Story = {};
+export const Portrait: Story = { globals: portrait };
+export const LandscapeDrawer: Story = { args: { initialDrawer: true } };
+export const PortraitDrawer: Story = { ...LandscapeDrawer, globals: portrait };
+export const LandscapeLayers: Story = { args: { initialPanel: 'layers' } };
+export const PortraitLayers: Story = { ...LandscapeLayers, globals: portrait };
+export const LandscapeHistory: Story = { args: { initialPanel: 'history', saveState: 'synced' } };
+export const PortraitHistory: Story = { ...LandscapeHistory, globals: portrait };
+export const LandscapeOpaque: Story = {
+  ...LandscapeLayers,
+  globals: { transparency: 'opaque' },
+};
+export const PortraitOpaque: Story = {
+  ...LandscapeLayers,
+  globals: { ...portrait, transparency: 'opaque' },
+};
+export const LandscapeEmptyImage: Story = { args: { initialEmpty: true } };
+export const PortraitEmptyImage: Story = { ...LandscapeEmptyImage, globals: portrait };

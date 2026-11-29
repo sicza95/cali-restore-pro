@@ -1,0 +1,48 @@
+.account-shell[data-nav='app'] :is(.app-bar, .app-sidebar, .app-page-heading) {
+  transition:
+    transform 160ms ease,
+    opacity 160ms ease,
+    visibility 0s;
+}
+
+.account-shell[data-editor] :is(.app-bar, .app-sidebar, .app-page-heading) {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition-delay: 0s, 0s, 160ms;
+}
+
+.account-shell[data-editor] :is(.app-bar, .app-page-heading) {
+  transform: translateY(-14px);
+}
+
+.account-shell[data-editor] .app-sidebar {
+  transform: translateX(-20px);
+}
+
+.account-shell[data-editor] :is(.app-sidebar, .app-page-heading) {
+  position: relative;
+  z-index: 20;
+}
+
+.account-shell[data-editor] .app-sidebar[data-floating] {
+  position: fixed;
+}
+
+.account-shell[data-editor] .app-sidebar-edge {
+  display: none;
+}
+
+.account-shell[data-editor]:has(.surface-editor[data-drawer-open]) .toast-region {
+  visibility: hidden;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .account-shell[data-nav='app'] :is(.app-bar, .app-sidebar, .app-page-heading) {
+    transition: none;
+  }
+
+  .account-shell[data-editor] :is(.app-bar, .app-sidebar, .app-page-heading) {
+    transform: none;
+  }
+}

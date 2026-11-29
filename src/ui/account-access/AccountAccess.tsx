@@ -17,8 +17,10 @@ import { settingsCopy } from '../settings/settings-copy';
 import { deletionCopy } from '../settings/profile/deletion-copy';
 import { createRouter } from '../router/createRouter';
 import { OfflineOriginalsPage } from '../sharing/OfflineOriginalsPage';
+import { useLiveUpdates } from '../organisations/live-updates';
 import '../settings/styles.css';
 import '../account/access-form/styles.css';
+import './surface-editor-chrome.css';
 
 export function AccountAccess() {
   const router = createRouter();
@@ -58,6 +60,10 @@ function AccountShell() {
     const route = router.route();
     return route.name === 'projects' && !!route.surface;
   };
+  const editor = () => {
+    const route = router.route();
+    return route.name === 'projects' && !!route.edit;
+  };
   const browsing = () => {
     const route = router.route();
     return route.name === 'projects' && !route.surface && !route.review;
@@ -73,16 +79,18 @@ function AccountShell() {
       data-nav={mode()}
       data-sidebar={mode() === 'app' ? sidebar() : undefined}
       data-surface={surface() || undefined}
+      data-editor={editor() || undefined}
       data-browser={mode() === 'app' && browsing() ? '' : undefined}
     >
-      <AppNavigation mode={mode()} rail={rail()} />
+      <AppNavigation mode={mode()} rail={rail()} hidden={editor()} />
       <Show when={mode() === 'app'}>
+        <LiveUpdates />
         <ConfirmIdentity />
       </Show>
       <main class="account-content">
         <div class="account-page">
           <Show when={!publicView()}>
-            <PageHeading />
+            <PageHeading hidden={editor()} />
           </Show>
           {/* Messages float above the page, so they never push the content (or the sign-in card). */}
           <div class="toast-region">
@@ -171,4 +179,9 @@ function AccountShell() {
       </main>
     </div>
   );
+}
+
+function LiveUpdates() {
+  useLiveUpdates();
+  return null;
 }

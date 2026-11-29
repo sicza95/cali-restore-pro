@@ -40,7 +40,7 @@ export function ProjectOriginals(props: {
   const ids = createUniqueId();
 
   return (
-    <section class="project-pane project-originals">
+    <section id="surface-originals" class="project-pane project-originals">
       <h2>{props.copy.originals}</h2>
       <form
         class="project-fields"

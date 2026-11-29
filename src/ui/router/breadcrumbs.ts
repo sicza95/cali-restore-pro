@@ -5,6 +5,7 @@ import {
   projectHref,
   projectReviewHref,
   routeHref,
+  surfaceEditorHref,
 } from './routes';
 import type { AppRoute, ReviewStep, RouteName } from './types';
 
@@ -19,6 +20,7 @@ export type Crumb = { href: string } & (
   | { kind: 'bin' }
   | { kind: 'object'; id: string }
   | { kind: 'surface'; id: string }
+  | { kind: 'surfaceEditor' }
   | { kind: 'review'; step: ReviewStep }
 );
 
@@ -58,6 +60,14 @@ export function routeTrail(
         ? [{ kind: 'object', id: object, href: objectHref(route.project, object) } as const]
         : []),
       { kind: 'surface', id: route.surface, href: projectHref(route.project, route.surface) },
+      ...(route.edit
+        ? [
+            {
+              kind: 'surfaceEditor',
+              href: surfaceEditorHref(route.project, route.surface),
+            } as const,
+          ]
+        : []),
     ];
   }
   if (route.review)

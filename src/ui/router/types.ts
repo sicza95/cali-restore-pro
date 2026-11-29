@@ -9,6 +9,7 @@ export type ProjectLocation = {
   project?: string;
   object?: string;
   surface?: string;
+  edit?: true;
   review?: ReviewStep;
 };
 

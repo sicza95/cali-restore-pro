@@ -1,5 +1,6 @@
 import { checkpointControls } from '../editor/checkpoint-review/registry';
 import { drawingControls } from '../editor/drawing-review/registry';
+import { surfaceEditorControls } from '../editor/surface-editor/registry';
 import { accountControls } from '../account/account-controls';
 import { sharingControls } from '../sharing/sharing-controls';
 import { recipientReportControls } from '../recipient-reports/recipient-report-controls';
@@ -35,6 +36,7 @@ export const applicationControls = [
   ...recipientReportControls,
   ...surfaceControls,
   ...drawingControls,
+  ...surfaceEditorControls,
   ...checkpointControls,
   ...estimateControls,
   ...reportControls,

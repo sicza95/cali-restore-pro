@@ -12,7 +12,6 @@ import { Icon } from '../icon/Icon';
 import { ThemeToggle } from './ThemeToggle';
 import { AccountMenu } from './AccountMenu';
 import { OrganisationSwitcher } from '../organisations/OrganisationSwitcher';
-import { useLiveUpdates } from '../organisations/live-updates';
 import { useOrganisations } from '../organisations/organisation-state';
 import { organisationCopy } from '../organisations/organisation-copy';
 import { setSidebarPinned, sidebarPinned } from './sidebar-state';
@@ -40,11 +39,11 @@ const destinationIcons: Record<(typeof accountNavigationControls)[number]['label
 /** `app`: signed in, top bar and menu sidebar. `public`: signed-out pages, language and theme. */
 export type NavigationMode = 'app' | 'public';
 
-export function AppNavigation(props: { mode: NavigationMode; rail: boolean }) {
+export function AppNavigation(props: { mode: NavigationMode; rail: boolean; hidden?: boolean }) {
   return (
     <Show when={props.mode === 'app'} fallback={<PublicBar />}>
-      <AppBar />
-      <Sidebar rail={props.rail} />
+      <AppBar hidden={props.hidden} />
+      <Sidebar rail={props.rail} hidden={props.hidden} />
     </Show>
   );
 }
@@ -85,14 +84,13 @@ function PublicBar() {
   );
 }
 
-/** Always visible: the sidebar switch, the product name and the account menu. */
-function AppBar() {
+/** The sidebar switch, the product name and the account menu. */
+function AppBar(props: { hidden?: boolean }) {
   const app = useApp();
-  useLiveUpdates();
   const c = () => navigationText(app.lang());
   const label = () => (sidebarPinned() ? c().hideSidebar : c().showSidebar);
   return (
-    <header class="app-bar">
+    <header class="app-bar" inert={props.hidden}>
       <button
         type="button"
         class="app-bar-icon"
@@ -127,14 +125,22 @@ function AppBar() {
  * The menu sidebar. Pinned, it is a column beside the page (icons only on a surface or a narrow
  * screen). Not pinned, it floats over the page while the pointer is at the left edge or on it.
  */
-function Sidebar(props: { rail: boolean }) {
+function Sidebar(props: { rail: boolean; hidden?: boolean }) {
   const app = useApp();
   const c = () => navigationText(app.lang());
   const orgs = useOrganisations();
   const [peek, setPeek] = createSignal(false);
   let timer: ReturnType<typeof setTimeout> | undefined;
   onCleanup(() => clearTimeout(timer));
-  createEffect(on(app.router.route, () => setPeek(false), { defer: true }));
+  createEffect(
+    on(
+      app.router.route,
+      () => {
+        if (!props.hidden) setPeek(false);
+      },
+      { defer: true },
+    ),
+  );
   createEffect(on(sidebarPinned, () => setPeek(false), { defer: true }));
   const links = () =>
     accountNavigationControls.filter(({ labelKey }) => {
@@ -202,8 +208,9 @@ function Sidebar(props: { rail: boolean }) {
             <aside
               class="app-sidebar"
               data-floating=""
+              inert={props.hidden}
               onPointerLeave={(event) => {
-                if (event.pointerType === 'mouse') setPeek(false);
+                if (event.pointerType === 'mouse' && !props.hidden) setPeek(false);
               }}
               onKeyDown={(event) => event.key === 'Escape' && setPeek(false)}
             >
@@ -213,7 +220,7 @@ function Sidebar(props: { rail: boolean }) {
         </>
       }
     >
-      <aside class="app-sidebar" data-rail={props.rail ? '' : undefined}>
+      <aside class="app-sidebar" data-rail={props.rail ? '' : undefined} inert={props.hidden}>
         <Links rail={props.rail} />
       </aside>
     </Show>

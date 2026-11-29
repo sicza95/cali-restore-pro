@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { routeAccess } from './constants';
 import { routeGuard } from './guard';
+import { parseRoute, surfaceEditorHref } from './routes';
 import type { RouteName, SessionState } from './types';
 
 const session = (state: Partial<SessionState>): SessionState => ({
@@ -57,5 +58,16 @@ describe('routeGuard', () => {
         'libraries',
       ].sort(),
     );
+  });
+
+  it('uses the project session guard for a direct editor link', () => {
+    const href = surfaceEditorHref(
+      '00000000-0000-4000-8000-000000000001',
+      '00000000-0000-4000-8000-000000000002',
+    );
+    const route = parseRoute(href);
+    expect(routeGuard(route.name, session({ loaded: false, signedIn: false }))).toBe('loading');
+    expect(routeGuard(route.name, session({ signedIn: false }))).toBe('signIn');
+    expect(routeGuard(route.name, session({}))).toBe('allow');
   });
 });

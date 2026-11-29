@@ -1,4 +1,4 @@
-export type SaveState = 'saved' | 'saving' | 'offline' | 'draft' | 'error';
+export type SaveState = 'saved' | 'saving' | 'synced' | 'offline' | 'draft' | 'error';
 
 /** The long and compact text for each save state. */
 export type SaveLabels = Record<SaveState, { label: string; compact: string }>;

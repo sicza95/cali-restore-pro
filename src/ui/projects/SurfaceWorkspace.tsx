@@ -1,23 +1,18 @@
-import type { JournalWrite, PendingAttachment } from '../../platform/vault/project-store';
+import type { PendingAttachment } from '../../platform/vault/project-store';
 import { createMemo, createResource, createSignal, For, Show } from 'solid-js';
-import type {
-  SavedProject,
-  Surface,
-  RestorationObject,
-  Attachment,
-} from '../../platform/projects/types';
-import type { LocalVault } from '../../platform/vault/vault';
+import type { Attachment } from '../../platform/projects/types';
 import { changeSurfaceImages } from '../../platform/projects/surface-attachments';
 import type { PlanarSurface } from '../../platform/projects/planar-types';
 import { SurfaceMeasurements } from './SurfaceMeasurements';
-import type { Language } from '../account-access/types';
-import { createSurfaceJournal } from './createSurfaceJournal';
+import { createSurfaceWorkspaceData } from './createSurfaceWorkspaceData';
 import { createDraftPhotos } from './createDraftPhotos';
 import { hasDrafts, photoHistory, recordHistory } from '../../platform/projects/surface-journal';
 import { SurfaceCheckpoints } from './SurfaceCheckpoints';
 import { checkpointCopy } from '../editor/checkpoint-review/copy';
 import { control as drawingControl } from '../editor/drawing-review/constants';
 import { drawingCopy } from '../editor/drawing-review/copy';
+import { surfaceEditorCopy } from '../editor/surface-editor/copy';
+import { surfaceEditorControl } from '../editor/surface-editor/constants';
 import { SurfaceReviewAdapter } from './SurfaceReviewAdapter';
 import { SurfaceDrawing } from './SurfaceDrawing';
 import { SurfaceRecoveryNotice } from './SurfaceRecoveryNotice';
@@ -26,25 +21,12 @@ import { surfaceCopy } from './surface-copy';
 import './surface-styles.css';
 import { ProjectOriginals } from './ProjectOriginals';
 import { projectCopy } from './project-copy';
-import { projectHref } from '../router/routes';
+import { projectHref, surfaceEditorHref } from '../router/routes';
 import { resolveSettings } from '../../platform/projects/settings';
 import { useProjectDefaults } from '../organisations/defaults/useProjectDefaults';
+import type { SurfaceWorkspaceProps } from './surface-workspace-types';
 
-export function SurfaceWorkspace(props: {
-  project: SavedProject;
-  object: RestorationObject;
-  surface: Surface;
-  vault: LocalVault;
-  language: Language;
-  busy: boolean;
-  onRun: (task: () => Promise<void>) => Promise<boolean>;
-  onSave: (
-    project: SavedProject,
-    attachment?: PendingAttachment,
-    journal?: JournalWrite | JournalWrite[],
-  ) => Promise<void>;
-  onNavigate: (href: string) => void;
-}) {
+export function SurfaceWorkspace(props: SurfaceWorkspaceProps) {
   const accountDefaults = useProjectDefaults(() => props.project);
   const c = () => projectCopy[props.language];
   const view = () => surfaceCopy[props.language];
@@ -66,9 +48,8 @@ export function SurfaceWorkspace(props: {
       images().findIndex((image) => image.id === selected()),
     );
   const photo = () => images()[index()];
-  const reference = () => images().find((image) => image.role === 'mapping');
-  const assessment = () =>
-    props.surface.assessments?.find((entry) => entry.source.id === reference()?.id);
+  const { reference, assessment, saveSurface, withAssessment, recovery } =
+    createSurfaceWorkspaceData(props);
   const role = () =>
     photo()?.role === 'reference'
       ? 'reference'
@@ -77,43 +58,6 @@ export function SurfaceWorkspace(props: {
         : 'detail';
   const reviewKey = createMemo(() => [photo()?.id, role(), reference()?.id].join('/'));
   const move = (offset: number) => setSelected(images()[index() + offset]?.id);
-  const saveSurface = (
-    changes: Partial<Surface>,
-    attachment?: PendingAttachment,
-    journal?: JournalWrite | JournalWrite[],
-  ) =>
-    props.onSave(
-      {
-        ...props.project,
-        objects: props.project.objects.map((object) =>
-          object.id === props.object.id
-            ? {
-                ...object,
-                surfaces: object.surfaces.map((surface) =>
-                  surface.id === props.surface.id ? { ...surface, ...changes } : surface,
-                ),
-              }
-            : object,
-        ),
-      },
-      attachment,
-      journal,
-    );
-  const withAssessment = (state: PlanarSurface) => ({
-    assessments: [
-      ...(props.surface.assessments ?? []).filter((entry) => entry.source.id !== state.source.id),
-      state,
-    ],
-  });
-  const recovery = createSurfaceJournal({
-    vault: () => props.vault,
-    ref: (source) => ({ project: props.project.id, surface: props.surface.id, source }),
-    source: () => reference()?.id,
-    assessment,
-    projectRevision: () => props.project.revision,
-    run: (task) => props.onRun(task),
-    saveAssessment: (state, write) => saveSurface(withAssessment(state), undefined, write),
-  });
   // The reference's drafts come from its open journal; the other photos' from storage (#75).
   const drafts = createDraftPhotos({
     vault: () => props.vault,
@@ -142,7 +86,6 @@ export function SurfaceWorkspace(props: {
         checkpoint: { before: assessment()!, after: state },
       }),
       state,
-      // eslint-disable-next-line solid/reactivity -- recovery.save calls this once the journal is written, during the user's command.
       (next, write) => saveSurface({ ...withAssessment(next), checkpoints }, undefined, write),
     );
   // Under the caller's save guard; the open journal is replaced by the carried one (#67).
@@ -200,6 +143,13 @@ export function SurfaceWorkspace(props: {
         >
           {checkpointCopy[props.language].mode}
         </button>
+        <a
+          class="surface-mode-tab surface-editor-entry"
+          href={surfaceEditorHref(props.project.id, props.surface.id)}
+          data-control-id={surfaceEditorControl('open')}
+        >
+          {surfaceEditorCopy[props.language].openEditor}
+        </a>
       </div>
       {/* Every mode is paused until this is resolved, so it sits above them all (#38). */}
       <Show when={reference() && (recovery.failed() || recovery.journal()?.conflict)}>
