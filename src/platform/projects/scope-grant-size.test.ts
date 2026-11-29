@@ -38,13 +38,30 @@ const vaultLimit = maxLocalDocument;
 
 /** The most objects (one measured phase each) whose draft and one issued snapshot fit the vault. */
 function largestSavable(customize: (input: EstimateInput) => EstimateInput) {
-  let last: EstimateInput | undefined;
-  for (let objects = 1; ; objects++) {
+  const candidate = (objects: number) => {
     const input = customize(largeEstimate(objects, 1, 1));
     const document = { schema: 1, draft: input, snapshots: [snapshot(input, 1, true)] };
-    if (JSON.stringify(document).length > vaultLimit) return last!;
-    last = input;
+    return { input, fits: JSON.stringify(document).length <= vaultLimit };
+  };
+  // Every added object increases the document size; UUID lengths are fixed.
+  // Bracket the boundary, then find the last fitting count in logarithmic probes.
+  let low = 1;
+  let high = 2;
+  let last = candidate(low);
+  expect(last.fits).toBe(true);
+  while (candidate(high).fits) {
+    low = high;
+    high *= 2;
   }
+  while (low + 1 < high) {
+    const middle = Math.floor((low + high) / 2);
+    if (candidate(middle).fits) low = middle;
+    else high = middle;
+  }
+  last = candidate(low);
+  expect(last.fits).toBe(true);
+  expect(candidate(low + 1).fits).toBe(false);
+  return last.input;
 }
 
 describe('scope grant size (#88, #91)', () => {

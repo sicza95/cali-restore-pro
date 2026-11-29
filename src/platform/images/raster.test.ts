@@ -58,10 +58,13 @@ describe('pngFrame', () => {
 
   it('rejects oversized dimensions and a chunk flood', async () => {
     await expect(pngFrame(source(png(12289, 10, chunk('IDAT', 1))))).rejects.toThrow('limit');
-    const idat = chunk('IDAT', 0);
-    const run: number[] = [];
-    for (let i = 0; i < 1024 ** 2 + 1; i++) run.push(...chunk('tEXt', 0));
-    await expect(pngFrame(source(png(10, 10, [...idat, ...run])))).rejects.toThrow('limit');
+    // Keep the real million-chunk boundary without building and spreading million-element arrays.
+    const start = png(10, 10, chunk('IDAT', 0), []);
+    const empty = new Uint8Array(chunk('tEXt', 0));
+    const bytes = new Uint8Array(start.length + (1024 ** 2 + 1) * empty.length);
+    bytes.set(start);
+    for (let at = start.length; at < bytes.length; at += empty.length) bytes.set(empty, at);
+    await expect(pngFrame(source(bytes))).rejects.toThrow('limit');
   });
 
   it('never reads outside the blob', async () => {
