@@ -18,3 +18,5 @@ One short file per decision that shapes the code or the way we work and would be
 | [0008](0008-recipient-own-reports.md)     | Recipients author their own report copies, kept in their vault | Accepted                  |
 | [0009](0009-passkey-sign-in-factor.md)    | Passkeys are an optional sign-in factor only                   | Accepted                  |
 | [0010](0010-organisations.md)             | Projects belong to organisations                               | Accepted                  |
+| [0011](0011-project-browser.md)           | A three-level project browser                                  | Accepted                  |
+| [0012](0012-dedicated-surface-editor.md)  | Dedicated full-viewport surface editor; drawing creates phases | Accepted                  |

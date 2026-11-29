@@ -1,0 +1,76 @@
+# Dedicated surface editor view
+
+29 November 2026 · Status: draft, waiting for the owner's decisions · Source: the owner's refactor brief of 2026-11-29 · Reviewed and red-teamed with Codex (read-only) · Keeps [ADR 0004](../adr/0004-one-editor-workspace.md): one controlled editor shell
+
+Goal: working on a surface takes over the whole screen. The canvas fills the viewport, and glass panels float over it. One minimal top bar switches between Image, Crop/Rectify, Measure, Brush/Eraser and Pen/Shape, and toggles the Layers and History panels. Drawing a mask is what creates a work phase.
+
+Out of scope here: making the estimate, reports and outputs easier to find in a project. That is the next milestone. This one only guarantees what the next one needs: stable layer identity, committed quantities with provenance, and clear stale or unavailable states.
+
+## Where things stand
+
+| Area          | Today                                                                                                                                                                                                                                                                        | What the brief needs                                                                                     |
+| ------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| Mount         | `ProjectWorkspace` → `SurfaceWorkspace` → `SurfaceDrawing` → `EditorWorkspace`. The surface switches locally between Photo, Drawing and Checkpoint. The account bar stays mounted, and on a surface route the sidenav collapses to icons. `AppBar` also starts live updates. | A full-viewport view. The chrome animates out, and live updates move above it.                           |
+| Canvas        | DOM photo plus `DrawingOverlay` (SVG) inside a letterboxed viewport                                                                                                                                                                                                          | A render canvas and a UI canvas, both viewport-sized, sharing one camera, with insets for obscured areas |
+| Panels        | `.cr-glass` exists; the opaque preference and `prefers-reduced-transparency` apply. AGENTS.md: inspectors are opaque.                                                                                                                                                        | Glass panels; fields stay opaque. Needs an AGENTS.md amendment.                                          |
+| Mapping image | The first `mapping` attachment is canonical, but several attachments can have that role                                                                                                                                                                                      | Exactly one mapping image, uploaded from an empty state                                                  |
+| Crop/rectify  | `Preparation`: rectangular `crop`, `rotation`, `flip`, one `skew`, one horizontal `perspective`                                                                                                                                                                              | Per-axis skew and perspective, 90° turns, a free quad. Needs a new representation and a migration.       |
+| Masks         | Stored in source pixels. A preparation change keeps them and advances `frame.revision`.                                                                                                                                                                                      | No change                                                                                                |
+| Calibration   | Separate X/Y scales; both axes required, from two lines or two dimensions                                                                                                                                                                                                    | Each axis from its own line or dimension                                                                 |
+| Layer kinds   | `damage` layers feed the affected-area union, categories, checkpoint coverage and the report. `phase` layers are linked from estimate rows through a scope dropdown.                                                                                                         | Layers are work phases (see the model below)                                                             |
+| History       | Journal of 30 entries / 384 KiB. Checkpoints with compare and restore, no thumbnails.                                                                                                                                                                                        | Checkpoint list with thumbnails above a history list                                                     |
+
+## Layer model: drawing creates the work phase
+
+- Every non-master layer has a purpose. **Treatment** is the default, and every treatment layer is a work phase. **Condition** is documentation only (salt damage, cracks, losses).
+- Treatment layers feed the estimate: one quantity per surface, keyed by surface, source and stable layer id. Overlapping treatments are each billed on their own area.
+- Condition layers keep today's damage role: affected-area union, categories, checkpoint coverage and difference, and the report.
+- Adding a layer offers the project's existing work phases (for example "Cleaning", already used on wall 1) or a new one. Layers that share a project phase roll up into one estimate line in the next milestone. A shared name alone never merges lines.
+- Folders group layers and show the clipped union of their descendants as a subtotal, per purpose.
+- Rename updates the default label and recolor updates the presentation. Delete retires the estimate line but keeps its pricing for undo. Issued estimate snapshots never change.
+- Migration: `damage` becomes condition and `phase` becomes treatment. Ids, ancestry, styles and checkpoint references are kept. Existing estimate scope links attach to the exact layer. Manual and historical scopes become legacy lines, and missing or ambiguous links are flagged for review. Running it twice changes nothing.
+
+## Cross-cutting rules
+
+- **Rendering** (gated by the 6× CPU throttle profile until #49): DPR ≤ 2, ≤ 32 MiB of combined canvas backing store, DPR 1 fallback. The UI canvas redraws for transient marks; the render canvas redraws only when its inputs change. The menu scrim is a plain dimmer plus one bounded backdrop blur. Chrome transitions use transform and opacity only, with a reduced-motion variant. Panels turn opaque when blur is unsupported, over budget, or the opaque preference is set.
+- **Gestures:** Pencil draws, and touches during a Pencil stroke are ignored. Fingers pan and pinch unless finger drawing is on; then a second finger cancels the provisional stroke and starts a pinch. In Crop, pan and pinch move the image under the fixed frame, and handle drags change the frame. `pointercancel` and lost capture clear the interaction. Layer rows scroll normally and reorder only from the drag handle, with a Move menu as the keyboard path. Delete acts only on a focused canvas selection. The inline line-length field is DOM, positioned through the camera and kept visible above the on-screen keyboard. `touch-action: none` and callout suppression apply only to the canvas.
+- **History:** each applied action (frame, scale line, brush batch, path) is one transaction, with labels as in the reference image. One chronological undo across modes, with draft undo first. Undoing a frame restores or invalidates calibration with it. Crop and brush drafts autosave separately from committed history. Commits are fenced by project and journal revision, and a conflicting draft is kept for review. Checkpoint thumbnails are generated lazily, and any cached copy is encrypted like the project.
+- **Accessibility:** 44 px targets. In portrait (834 px) the top bar holds about 11 controls (menu, 5 modes, layers, history, undo, redo, save state), which fits. Crop actions live in their own contextual bar. Modeless panels sit in tab order; the drawer traps focus, closes on Escape and returns focus. Canvas edits keep DOM or number equivalents, and `surface.draw.*` parity also checks keyboard reachability. Glass contrast is checked over light, dark and busy photos in both themes. EN and HU ship together.
+
+## Slices
+
+Each slice is a GitHub issue in the milestone "Dedicated surface editor" (#154–#169; the estimate and navigation follow-up is #170), with stories, tests and screenshots of both orientations. The old Photo, Drawing and Checkpoint paths stay until slice 9.
+
+1. **Decisions.** Record the owner's answers here. Add an ADR for the full-viewport view, the two canvases and the layer purpose model. Amend AGENTS.md: floating editor panels may be glass, and fields stay opaque.
+2. **Model foundations, no UI** (three parallel worktrees). (a) Preparation v2 with legacy round-trip, quad validation, and parity for clipping, alignment, measurement, reports and checkpoint restore. (b) Layer purpose, project work-phase identity and the estimate-link migration (estimate UI unchanged). (c) Per-axis calibration.
+3. **Rendering spike.** Two canvases, one camera and a glass panel over a 4K/8K image. Add a 6× CPU throttle to the `#50` perf profile and measure the budget at both iPad sizes. Physical iPad checks stay with #49.
+4. **Vertical slice on the real route.** Open a legacy fixture: the chrome animates out and the top bar comes in. Apply a quad, draw a treatment over a condition mask, reload, undo, and confirm the quantity and report match. Includes the drawer and the exclusive right-panel host.
+5. **Image and Crop/Rectify UI.**
+6. **Measure UI.**
+7. **Brush/Eraser, then Pen/Shape** (Line is an open stroke with a width; single handles need a model extension).
+8. **Panels:** Layers (rows, purpose, project phase picker, master rules), drag and drop, Fill/Pattern/Outline, History.
+9. **Reference images and cutover.** Gate: save and reopen of old projects, undo, checkpoint restore, report and export parity, then remove the old paths.
+
+## Owner decisions (2026-11-29)
+
+The owner accepted the layer purpose model, the glass amendment and the defaults below, with two additions.
+
+- **Top bar:** `[Menu] [Undo] [Redo] | [Image] [Crop/Rectify] [Measure] ··· [Brush/Eraser] [Pen/Shape] | [Layers] [History] [save state]`. Undo and redo are dedicated buttons on the left. Their names describe the step ("Undo · Brush stroke · Layer 1").
+- **Undo inside a draft:** while a brush batch or path is not yet applied, undo and redo step through the draft first (each stroke, point or handle edit), then through committed history. Two-finger tap undoes and three-finger tap redoes at both levels, as do Ctrl/⌘+Z and Shift+Ctrl/⌘+Z.
+- **Performance gate until #49:** Chromium with a 6× CPU throttle (CDP `Emulation.setCPUThrottlingRate`) in the `#50` perf profile at 1194 × 834 and 834 × 1194. Physical iPad, Safari and Pencil checks stay with #49 after the refactor.
+- **Exit and navigation:** the left menu holds Back to the object and a surface picker. Leaving with an unapplied crop or path asks Apply, Discard or Stay. Brush drafts stay recoverable on their surface.
+- **Save state:** separate draft, saved locally and synced states at the right end of the top bar.
+- **Zoom:** pinch, wheel and keys as today, plus a small floating zoom/fit control at the bottom right.
+- **Portrait:** the right panel becomes a bottom sheet over the canvas. The crop adjustment panel shares that area.
+- **Left menu:** navigation, surface picker, surface settings (including commit mode) and help.
+- **Gating:** Crop, Measure, Brush and Pen are disabled until a mapping image exists. Drawing works before Measure, and areas show "—" until then.
+- **Replacing or deleting the mapping image:** show which masks, drafts and checkpoints are affected and confirm. Geometry is never transferred.
+- **Free mode and perspective:** in Free mode the perspective sliders are disabled until reset. Transform order: flip, quarter turns, rotation, skew, perspective, crop.
+- **Measure lines:** one horizontal and one vertical line can coexist. A new line replaces the old line of the same direction. Each axis comes from its line or a typed size; a single axis derives the other from the rectified aspect ratio. Changing the unit converts the values.
+- **Brush settings:** pressure, smoothing, strength, cursor outline and finger drawing sit behind a settings button in the brush top bar.
+- **Line tool:** an open stroke with a width.
+- **Applied shapes stay editable** by selecting them in Pen/Shape mode.
+- **History rows are read-only.** A checkpoint row opens preview and compare. Its ⋯ menu offers Restore (confirmed, with a snapshot first), Rename and Delete.
+- **Reference image mapping** reuses today's manual and automatic alignment inside the new frame. A redesign is later work.
+- **Keyboard:** B brush, E eraser, P pen, Enter applies, Esc discards, Delete removes the selection. All canvas edits have DOM or number equivalents, and layers have a Move menu.
+- **Reduced motion:** chrome, blur, flip and rotate animations become short fades.

@@ -6,7 +6,7 @@ This repository starts with the UI library. It is not a replacement editing engi
 - Follow the [source layout conventions](docs/source-layout.md). Organize code by feature and keep authored source files within 400 lines. Keep types, constants and utilities with the scope that owns them.
 - Keep production renderer, persistence, encryption and project data independent of the UI. Stories use synthetic in-memory data.
 - iPad first: 1194 × 834 landscape and 834 × 1194 portrait. Tools stay on the left. Portrait inspectors dock below the canvas.
-- Use tokens for both themes. Translucency is reserved for floating tools and masks; fields and inspectors are opaque. Preserve the opaque fallback and reduced-transparency preference.
+- Use tokens for both themes. Translucency is reserved for floating tools, masks and the floating panels of the dedicated surface editor (ADR 0012); fields and page inspectors are opaque. Preserve the opaque fallback and reduced-transparency preference.
 - Maintain at least 44px touch targets, visible keyboard focus, labelled controls and distinct save/sync states.
 - Avoid adding libraries, default components or alternate visual styles without a concrete need. One icon family, one type family.
 - Run `npm run check`, `npm run build-storybook` and `npm test` for UI changes. Inspect landscape and portrait screenshots before delivery. Physical Pencil/Safari testing remains separate.

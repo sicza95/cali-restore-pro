@@ -44,7 +44,7 @@ File size, colocation and naming follow the [source layout conventions](source-l
 - **Vault.** Each account has a local encrypted vault unlocked on trusted devices or with a recovery key. Content keys never leave authorized clients.
 - **Files and revisions.** Originals are immutable, chunked and encrypted locally first, then uploaded against a storage reservation and published only if `base_revision` still matches; a stale base is a conflict the client resolves.
 - **Sharing.** Invitations bind to a verified account; grants are scoped (assessment, estimate, history) and wrapped per recipient. Revocation is enforced in PostgreSQL on every request, and keys are rotated for the remaining recipients ([M-06](milestones/m06-sharing.md)). Recipients may keep their own report drafts from granted content in their own vault ([ADR 0008](adr/0008-recipient-own-reports.md)).
-- **Editor.** One shell, `EditorWorkspace`, renders the shipped editor and its Storybook stories ([ADR 0004](adr/0004-one-editor-workspace.md)).
+- **Editor.** One shell, `EditorWorkspace`, renders the shipped editor and its Storybook stories ([ADR 0004](adr/0004-one-editor-workspace.md)). The editor is becoming a dedicated full-viewport view ([ADR 0012](adr/0012-dedicated-surface-editor.md)).
 
 ## Targets and delivery
 
