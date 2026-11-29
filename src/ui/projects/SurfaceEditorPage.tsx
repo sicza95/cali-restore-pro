@@ -1,20 +1,26 @@
-import { createMemo, createResource, createSignal, onCleanup, Show, untrack } from 'solid-js';
-import type { Component } from 'solid-js';
+import {
+  createEffect,
+  createMemo,
+  createResource,
+  createSignal,
+  onCleanup,
+  Show,
+  untrack,
+} from 'solid-js';
 import { drawingFrame } from '../../platform/projects/drawing-region';
 import { newPlanarSurface } from '../../platform/projects/planar-state';
-import type { PlanarSurface } from '../../platform/projects/planar-types';
-import { maxZoom, minZoom, zoomStep } from '../editor/drawing-review/canvas-zoom';
 import { control } from '../editor/drawing-review/constants';
 import { drawingCopy } from '../editor/drawing-review/copy';
 import { createDrawingReview } from '../editor/drawing-review/createDrawingReview';
-import type { DrawingReview } from '../editor/drawing-review/createDrawingReview';
 import {
   DrawingDraftBar,
   DrawingHistory,
   historyLabel,
 } from '../editor/drawing-review/DrawingHistory';
 import { DrawingLayers, toggleFolder } from '../editor/drawing-review/DrawingLayers';
-import { clamp } from '../editor/drawing-review/geometry';
+import { createDrawingTools } from '../editor/drawing-review/createDrawingTools';
+import { SurfaceCanvas } from '../editor/surface-canvas/SurfaceCanvas';
+import type { SurfaceZoomRequest } from '../editor/surface-canvas/types';
 import { workspaceCopy } from '../editor/drawing-review/workspace-copy';
 import { drawingSaveState, editorLayers } from '../editor/drawing-review/workspace-props';
 import { LayerPanel } from '../editor/layer-panel/LayerPanel';
@@ -24,23 +30,13 @@ import { SurfaceEditor } from '../editor/surface-editor/SurfaceEditor';
 import type { Insets, SurfaceEditorMode, SurfaceEditorPanel } from '../editor/surface-editor/types';
 import { projectHref, surfaceEditorHref } from '../router/routes';
 import { createSurfaceWorkspaceData } from './createSurfaceWorkspaceData';
+import { createWorkingBitmap } from './createWorkingBitmap';
 import type { SurfaceWorkspaceProps } from './surface-workspace-types';
 import { SurfaceRecoveryNotice } from './SurfaceRecoveryNotice';
 import { surfaceCopy } from './surface-copy';
 import '../components.css';
 import '../editor/drawing-review/styles.css';
 import './surface-styles.css';
-
-export type SurfaceEditorCanvasProps = {
-  model: DrawingReview;
-  state: PlanarSurface | undefined;
-  insets: Insets;
-  mode: SurfaceEditorMode;
-  zoom: number;
-};
-
-// Issue #159 part B mounts the canvas here with the live review model and canonical surface.
-const SurfaceCanvasSlot: Component<SurfaceEditorCanvasProps> = () => <div data-surface-canvas />;
 
 const allModes = modeButtons.map(({ id }) => id);
 const imageOnly = ['image'] as const;
@@ -58,6 +54,7 @@ export function SurfaceEditorPage(props: SurfaceWorkspaceProps & { synced: boole
   const [drawerOpen, setDrawerOpen] = createSignal(false);
   const [insets, setInsets] = createSignal<Insets>({ top: 0, right: 0, bottom: 0, left: 0 });
   const [zoom, setZoom] = createSignal(100);
+  const [zoomRequest, requestZoom] = createSignal<SurfaceZoomRequest>();
   const [online, setOnline] = createSignal(navigator.onLine);
   const updateOnline = () => setOnline(navigator.onLine);
   window.addEventListener('online', updateOnline);
@@ -66,8 +63,6 @@ export function SurfaceEditorPage(props: SurfaceWorkspaceProps & { synced: boole
     window.removeEventListener('online', updateOnline);
     window.removeEventListener('offline', updateOnline);
   });
-  const changeZoom = (factor: number) =>
-    setZoom((value) => clamp(value * factor, minZoom * 100, maxZoom * 100));
 
   // A newly attached mapping image may not have a saved assessment until its first edit.
   const controller = new AbortController();
@@ -101,6 +96,16 @@ export function SurfaceEditorPage(props: SurfaceWorkspaceProps & { synced: boole
     save: recovery.save,
     busy: () => props.busy,
   });
+  const tools = createDrawingTools(model, () => undefined);
+  // Brush/Eraser mode drives the brush tools; other modes keep the canvas navigable only.
+  createEffect(() => {
+    if (mode() === 'brush' && !tools.brushing()) tools.activate('brush');
+  });
+  const image = createWorkingBitmap(
+    untrack(() => props.vault),
+    untrack(() => props.project.id),
+    () => reference()?.id,
+  );
   const saveState = () => {
     if (recovery.failed()) return 'error';
     const local = reference() || props.busy ? drawingSaveState(model, recovery.journal()) : 'saved';
@@ -202,17 +207,21 @@ export function SurfaceEditorPage(props: SurfaceWorkspaceProps & { synced: boole
         }}
         zoom={{
           percent: zoom(),
-          onZoomIn: () => changeZoom(zoomStep),
-          onZoomOut: () => changeZoom(1 / zoomStep),
-          onFit: () => setZoom(100),
+          onZoomIn: () => requestZoom({ action: 'in' }),
+          onZoomOut: () => requestZoom({ action: 'out' }),
+          onFit: () => requestZoom({ action: 'fit' }),
         }}
         canvas={
-          <SurfaceCanvasSlot
-            model={model}
+          <SurfaceCanvas
             state={state()}
+            image={image()}
+            model={model}
+            tools={tools}
             insets={insets()}
-            mode={mode()}
-            zoom={zoom()}
+            zoomRequest={zoomRequest()}
+            onZoom={setZoom}
+            canDraw={mode() === 'brush'}
+            language={props.language}
           />
         }
         onInsets={setInsets}
@@ -235,13 +244,16 @@ export function SurfaceEditorPage(props: SurfaceWorkspaceProps & { synced: boole
           <Show
             when={recovery.failed() || recovery.journal()?.conflict}
             fallback={
-              <p role="status">
-                {initial.loading
-                  ? surfaceCopy[props.language].loading
-                  : state()
-                    ? c().modeUnavailable
-                    : surfaceCopy[props.language].previewUnavailable}
-              </p>
+              // Brush mode draws on the canvas, so no message may cover it.
+              <Show when={initial.loading || !state() || mode() !== 'brush'}>
+                <p role="status">
+                  {initial.loading
+                    ? surfaceCopy[props.language].loading
+                    : state()
+                      ? c().modeUnavailable
+                      : surfaceCopy[props.language].previewUnavailable}
+                </p>
+              </Show>
             }
           >
             <SurfaceRecoveryNotice

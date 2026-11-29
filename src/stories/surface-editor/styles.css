@@ -10,3 +10,8 @@
   margin: 16px;
   padding-inline-start: 24px;
 }
+
+/* The editor is fixed to the viewport; give the story root a box so it counts as rendered. */
+#surface-editor-story {
+  block-size: 100dvh;
+}

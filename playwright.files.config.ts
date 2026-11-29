@@ -29,6 +29,7 @@ export default defineConfig({
     'original-pins.browser.ts',
     'project-backups.browser.ts',
     'projects.browser.ts',
+    'surface-editor.browser.ts',
     'project-browser.browser.ts',
     'bin.browser.ts',
     'bin-states.browser.ts',

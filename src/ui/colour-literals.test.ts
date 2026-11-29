@@ -18,6 +18,8 @@ const exceptions: Record<string, string> = {
   'ui/reports/useReport.ts': 'fallback report accent for an invalid saved preference',
   'ui/account/profile-fields/photo.ts': 'background behind a transparent photo, saved in the JPEG',
   'ui/colour-literals.test.ts': 'this test',
+  'stories/surface-canvas/fixture.ts': 'pixels of the synthetic photo the story draws',
+  'stories/surface-editor/SurfaceEditorExample.tsx': 'synthetic layer colours, saved drawing data',
 };
 
 const literal = /#[0-9a-f]{3,8}\b|\b(rgba?|hsla?)\(/i;

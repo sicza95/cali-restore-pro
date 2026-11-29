@@ -71,8 +71,8 @@ export async function verifyRecoveryWarning(page: Page, info: TestInfo) {
       }
     }
   }
-  // Keyboard: Tab from the last mode tab reaches the action, with a visible outline.
-  await page.locator('[data-control-id="checkpoint.review.mode"]').focus();
+  // Keyboard: Tab from the last entry in the mode row (Open editor) reaches the action, outlined.
+  await page.locator('[data-control-id="surface.editor.open"]').focus();
   await page.keyboard.press('Tab');
   await expect(discard).toBeFocused();
   await expect(discard).toHaveCSS('outline-style', 'solid');

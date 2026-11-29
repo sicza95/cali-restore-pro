@@ -47,7 +47,7 @@ export function EditorDrawer(props: {
   return (
     <>
       <div class="surface-editor-scrim" aria-hidden="true" onClick={() => props.onClose()} />
-      <aside
+      <div
         ref={(element) => (drawer = element)}
         id={props.id}
         class="surface-editor-drawer cr-glass"
@@ -96,7 +96,7 @@ export function EditorDrawer(props: {
           <h2>{props.copy.settings}</h2>
           <p>{props.copy.settingsUnavailable}</p>
         </section>
-      </aside>
+      </div>
     </>
   );
 }
