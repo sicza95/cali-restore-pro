@@ -146,7 +146,7 @@ export function BinPage(props: { vault: LocalVault; account: string; organisatio
           'deferred' in plan
             ? copy().sync.restoreRequested
             : plan.group.length > 1
-              ? copy().restoredWithParent(row.name)
+              ? copy().restoredToOriginalPlace(row.name)
               : copy().restored(row.name);
       }
     } else {

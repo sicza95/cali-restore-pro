@@ -71,9 +71,12 @@ test('a second device restores a surface with its deleted object, then the whole
     const surfaceRow = device.locator('.bin-row').filter({ hasText: 'West fresco' });
     await browserControl(surfaceRow, 'bin.select').click();
     await browserControl(device.locator('.bin-toolbar'), 'bin.restore').click();
+    await expect(device.getByRole('dialog')).toContainText(
+      '“Nave” comes back to hold this item. Its other contents stay in the Bin.',
+    );
     await browserControl(device.getByRole('dialog'), 'bin.restore.confirm').click();
     await expect(device.locator('.bin-page [aria-live="polite"]')).toHaveText(
-      'Restored “West fresco” and the deleted items that contain it.',
+      'Restored “West fresco” to its original place.',
     );
     await expect(device.locator('.bin-empty')).toBeVisible();
     expect(await catalog()).toEqual([]);

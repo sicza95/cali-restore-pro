@@ -107,6 +107,9 @@ test('Bin range, matching selection and Empty Bin expose distinct scopes', async
   await find.fill('');
   await page.locator('[data-control-id="bin.select-all"]').click();
   await page.locator('.bin-toolbar [data-control-id="bin.restore"]').click();
+  await expect(dialog).toContainText(
+    'Its other contents stay in the Bin unless you also select the project or object, or an older project entry comes back whole.',
+  );
   await expect(dialog).toContainText('Blocked before starting');
   await expect(dialog).toContainText('Ceiling');
   await expect(dialog).toContainText('3 entries will be affected');

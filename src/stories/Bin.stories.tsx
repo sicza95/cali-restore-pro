@@ -1,5 +1,6 @@
 import { createSignal } from 'solid-js';
 import type { Meta, StoryObj } from 'storybook-solidjs-vite';
+import { userEvent, within } from 'storybook/test';
 import type { BinEntry } from '../platform/projects/bin/types';
 import { groupBatch } from '../platform/projects/bin/batch';
 import { day } from '../platform/projects/bin/bin-fixtures';
@@ -8,6 +9,7 @@ import { batchItem, preflightBinBatch } from '../ui/bin/bin-batch';
 import { BinBulkDialog } from '../ui/bin/BinBulkDialog';
 import { BinView, type BinRow } from '../ui';
 
+import { bulkCopy } from '../ui/bin/bin-bulk-copy';
 import { binCopy } from '../ui/bin/bin-copy';
 
 const meta = { title: 'Projects/Bin', parameters: { layout: 'fullscreen' } } satisfies Meta;
@@ -113,7 +115,7 @@ function composition(
   language: 'en' | 'hu' = 'en',
   initialView: 'list' | 'grid' = 'list',
   paused?: ReadonlySet<string>,
-  trackPreviews = false,
+  options: { trackPreviews?: boolean; restoreAncestors?: boolean } = {},
 ): Story {
   return {
     render: () => {
@@ -121,10 +123,14 @@ function composition(
       const [status, setStatus] = createSignal(catalog);
       const [previewCalls, setPreviewCalls] = createSignal(0);
       const preview = async (item: BinRow) => {
-        if (trackPreviews) setPreviewCalls((count) => count + 1);
+        if (options.trackPreviews) setPreviewCalls((count) => count + 1);
         return item.entry.entity.kind === 'surface' ? { cover: '/photos/painted-plaster.png' } : {};
       };
       const change = async (action: 'restore' | 'purge', item: BinRow) => {
+        if (action === 'restore' && options.restoreAncestors && current().length > 1) {
+          setCurrent([]);
+          return binCopy[language].restoredToOriginalPlace(item.name);
+        }
         setCurrent((all) => all.filter((row) => row !== item));
         return action === 'restore'
           ? binCopy[language].restored(item.name)
@@ -140,7 +146,10 @@ function composition(
         );
       };
       return (
-        <main class="cr-story-page" data-preview-calls={trackPreviews ? previewCalls() : undefined}>
+        <main
+          class="cr-story-page"
+          data-preview-calls={options.trackPreviews ? previewCalls() : undefined}
+        >
           <header class="cr-story-title">
             <h1>{binCopy[language].title}</h1>
           </header>
@@ -207,6 +216,61 @@ export const PartialCatalog = composition(entries.slice(0, 2), 'unavailable');
 
 export const Selection = composition(entries);
 
+const chapel = row(11, 'project', 'Chapel', [], 0);
+const nave = row(12, 'object', 'Nave', ['Chapel'], 1);
+const fresco = row(13, 'surface', 'West fresco', ['Chapel', 'Nave'], 2, {
+  entity: {
+    kind: 'surface',
+    projectId: chapel.entry.entity.projectId,
+    objectId: nave.entry.deletionId,
+    surfaceId: '10000000-0000-4000-8000-000000000002',
+  },
+});
+const legacyChapel: BinRow = {
+  ...chapel,
+  entry: { ...chapel.entry, scope: 'hosted' },
+  hostedProject: true,
+  wholeRestore: true,
+};
+const hostedFresco: BinRow = { ...fresco, entry: { ...fresco.entry, scope: 'hosted' } };
+
+function restoreConfirmation(
+  rows: readonly BinRow[],
+  name: string,
+  language: 'en' | 'hu' = 'en',
+): Story {
+  return {
+    ...composition(rows, 'ready', language, 'list', undefined, { restoreAncestors: true }),
+    play: async ({ canvasElement }) => {
+      const canvas = within(canvasElement);
+      await userEvent.click(
+        await canvas.findByRole('checkbox', {
+          name: bulkCopy[language].checkbox(name),
+        }),
+      );
+      await userEvent.click(canvas.getByRole('button', { name: binCopy[language].restore }));
+    },
+  };
+}
+
+export const RestoreSurface = restoreConfirmation([fresco, nave, chapel], fresco.name);
+export const RestoreObject = restoreConfirmation([nave, chapel], nave.name);
+export const RestoreSurfaceHungarian = restoreConfirmation(
+  [
+    { ...fresco, name: 'Nyugati falkép', path: ['Kápolna', 'Templomhajó'] },
+    { ...nave, name: 'Templomhajó', path: ['Kápolna'] },
+    { ...chapel, name: 'Kápolna' },
+  ],
+  'Nyugati falkép',
+  'hu',
+);
+export const RestoreLegacyProject = restoreConfirmation([legacyChapel], legacyChapel.name);
+export const RestoreThroughLegacyProject = restoreConfirmation(
+  [hostedFresco, legacyChapel],
+  fresco.name,
+);
+export const RestoreHostedUnchecked = restoreConfirmation([hostedFresco], fresco.name);
+
 export const Scale = composition(
   () =>
     Array.from({ length: 10_000 }, (_, index) =>
@@ -222,7 +286,7 @@ export const Scale = composition(
   'en',
   'list',
   undefined,
-  true,
+  { trackPreviews: true },
 );
 
 const sampleItems = entries.slice(0, 3).map((item, i) => ({

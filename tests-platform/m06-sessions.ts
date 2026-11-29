@@ -11,6 +11,7 @@ const accounts = [
   ['M06_BIN_SESSION', 'bin-owner@example.test', true, 1],
   ['M06_BIN_BULK_SESSION', 'bin-bulk@example.test', true, 8],
   ['M06_BIN_RECOVERY_SESSION', 'bin-recovery@example.test', true, 1],
+  ['M06_BIN_SPLIT_SESSION', 'bin-split@example.test', true, 1],
   ['M06_BIN_SAFETY_SESSION', 'bin-safety@example.test', true, 1],
   ['M06_BIN_REPLAY_SESSION', 'bin-replay@example.test', true, 1],
   ['M06_BIN_UNHOST_SESSION', 'bin-unhost@example.test', true, 1],

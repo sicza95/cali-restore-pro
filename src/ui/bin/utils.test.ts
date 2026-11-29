@@ -82,6 +82,7 @@ it('offers restore and permanent delete for a whole project deleted before the B
     entry: { deletionId: 'p', version: 3, entity: { kind: 'project' } },
     name: binCopy.en.unnamed.project,
     hostedProject: true,
+    wholeRestore: true,
     remotePurge: true,
     limitedRecovery: true,
   });
@@ -113,7 +114,12 @@ it('restores and purges a whole hosted project from the Bin on the server alone'
     display: { name: 'Chapel', path: [] },
   } as unknown as HostedCatalogItem;
   const [row] = mergeHostedRows([], [project], binCopy.en, day);
-  expect(row).toMatchObject({ name: 'Chapel', hostedProject: true, remotePurge: true });
+  expect(row).toMatchObject({
+    name: 'Chapel',
+    hostedProject: true,
+    wholeRestore: false,
+    remotePurge: true,
+  });
   expect(row!.restoreDenied).toBeUndefined();
   expect(row!.purgeDenied).toBeUndefined();
   expect(row!.limitedRecovery).toBe(false);

@@ -206,7 +206,8 @@ test('opaque preference removes blur without moving the tool rail', async ({ pag
 });
 
 test('all component stories render without browser errors', async ({ page, request }) => {
-  test.setTimeout(90_000);
+  // Visits every story; alone it already takes about 90 s, so leave room for parallel workers.
+  test.setTimeout(240_000);
   const response = await request.get('/index.json');
   const index = (await response.json()) as {
     entries: Record<string, { id: string; type: string }>;

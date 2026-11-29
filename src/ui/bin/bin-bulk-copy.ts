@@ -17,8 +17,9 @@ export const bulkCopy = defineCopy({
     organisationHelp: 'Includes entries hidden by Find and entries belonging to deleted projects.',
     onDeviceFirst:
       'Resolve the items kept on this device before permanently deleting the hosted project.',
-    selectedHelp:
-      'Only the selected entries are requested. Required parents and project contents are listed below.',
+    restoreHelp:
+      'A deleted project or object needed to hold selected items comes back with those items. Its other contents stay in the Bin unless you also select the project or object, or an older project entry comes back whole.',
+    purgeHelp: 'Selected entries and any entries removed with them are listed below.',
     checking: 'Checking what can be changed…',
     affected: (count: number) =>
       count === 1 ? '1 entry will be affected.' : count + ' entries will be affected.',
@@ -59,8 +60,9 @@ export const bulkCopy = defineCopy({
       'A keresésben nem látható és a törölt projektekhez tartozó elemekre is vonatkozik.',
     onDeviceFirst:
       'A szerveres projekt végleges törlése előtt rendezd az ezen az eszközön megőrzött elemeket.',
-    selectedHelp:
-      'A művelet a kijelölt elemekre vonatkozik. A szükséges szülőelemek és a projekt tartalma alább látható.',
+    restoreHelp:
+      'A kijelölt elemekkel együtt az őket tartalmazó törölt projekt vagy objektum is visszaáll. A többi tartalma a lomtárban marad, kivéve, ha a projektet vagy az objektumot is kijelölöd, illetve ha egy régebbi projektbejegyzés áll vissza a teljes tartalmával együtt.',
+    purgeHelp: 'Alább láthatók a kijelölt és a velük együtt törölt elemek.',
     checking: 'A módosítható elemek ellenőrzése…',
     affected: (count: number) => count + ' elemet érint a művelet.',
     included: 'A projekttel együtt érintett vagy a visszaállításhoz szükséges elem',

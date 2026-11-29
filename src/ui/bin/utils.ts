@@ -1,6 +1,7 @@
 import { isBinError } from '../../platform/projects/bin/errors';
 import type { HostedCatalogItem } from '../../platform/projects/bin/hosted-catalog';
 import { binCapabilities } from '../../platform/projects/bin/policy';
+import { canSplit } from '../../platform/projects/bin/restore-splits';
 import { availability } from '../../platform/projects/bin/states';
 import type {
   BinAvailability,
@@ -34,6 +35,7 @@ export type BinRow = {
   localPreview?: boolean;
   metadataMissing?: boolean;
   limitedRecovery?: boolean;
+  wholeRestore?: boolean;
   restoreDenied?: BinFailureCode;
   purgeDenied?: BinFailureCode;
   remotePurge?: true;
@@ -73,6 +75,7 @@ export function binRows(
       path: display.path,
       localPreview: !!entry.manifest,
       limitedRecovery: entry.coverage.legacy || entry.coverage.missing.length > 0,
+      wholeRestore: !canSplit(entry),
       restoreDenied:
         entry.scope === 'local' || entry.pending ? localRestoreReason(entry, now) : undefined,
       state: availability(entry, now),
@@ -133,6 +136,7 @@ export function mergeHostedRows(
       localPreview: matching?.localPreview,
       metadataMissing: !matching && !display,
       limitedRecovery: remote.coverageLegacy || remote.coverageMissing.length > 0,
+      wholeRestore: remote.legacy || remote.coverageLegacy,
       restoreDenied: reason('restore'),
       remoteRestore: whole ? undefined : true,
       hostedProject: whole ? true : undefined,

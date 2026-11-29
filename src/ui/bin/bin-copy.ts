@@ -1,6 +1,9 @@
 import { defineCopy } from '../../platform/i18n/define';
 import type { BinFailureCode } from '../../platform/projects/bin/types';
 
+const enNames = new Intl.ListFormat('en');
+const huNames = new Intl.ListFormat('hu');
+
 const en = {
   title: 'Bin',
   intro:
@@ -24,9 +27,17 @@ const en = {
   checkingRestore: 'Checking where this item can be restored…',
   restoreTitle: 'Restore item?',
   restoreHelp: (path: string) => `The item will return to its original place: ${path}.`,
-  restoreAncestor: (name: string) => `This also restores “${name}”, which contains this item.`,
+  restoreContainers: (names: readonly string[]) => {
+    const chain = enNames.format(names.map((name) => `“${name}”`));
+    return names.length === 1
+      ? `${chain} comes back to hold this item. Its other contents stay in the Bin.`
+      : `${chain} come back to hold this item. Their other contents stay in the Bin.`;
+  },
+  restoreWholeAncestor: (name: string) =>
+    `This also restores “${name}”, which contains this item, with all its contents.`,
+  restoreWholeProject: 'The project comes back with all its contents.',
   restorePossibleAncestor:
-    'Any deleted project or object needed to return the item to its original place will also be restored.',
+    'If this item needs a deleted project or object, the restore brings it back too. Its other contents stay in the Bin, except when an older project entry comes back whole.',
   purgeProjectHelp: 'Permanently deleting this project also removes its other items from the Bin.',
   purgeObjectHelp:
     'Separately deleted surfaces stay in the Bin. They need another object to be restored.',
@@ -101,7 +112,7 @@ const en = {
       : `${count} more items of this project in the Bin are removed with them.`,
   cannotUndo: 'This cannot be undone.',
   restored: (name: string) => `Restored “${name}”.`,
-  restoredWithParent: (name: string) => `Restored “${name}” and the deleted items that contain it.`,
+  restoredToOriginalPlace: (name: string) => `Restored “${name}” to its original place.`,
   purged: (name: string) => `Permanently deleted “${name}”.`,
   failures: {
     forbidden: 'You cannot manage this item.',
@@ -153,9 +164,15 @@ export const binCopy = defineCopy({
     checkingRestore: 'Ellenőrizzük, hová állítható vissza az elem…',
     restoreTitle: 'Visszaállítod az elemet?',
     restoreHelp: (path: string) => `Az elem visszakerül az eredeti helyére: ${path}.`,
-    restoreAncestor: (name: string) => `Az elemet tartalmazó „${name}” is visszaáll.`,
+    restoreContainers: (names: readonly string[]) => {
+      const chain = huNames.format(names.map((name) => `„${name}”`));
+      return `${chain} is visszaáll, hogy az elem visszakerülhessen a helyére. A többi tartalom a lomtárban marad.`;
+    },
+    restoreWholeAncestor: (name: string) =>
+      `Az elemet tartalmazó „${name}” is visszaáll, a teljes tartalmával együtt.`,
+    restoreWholeProject: 'A projekt a teljes tartalmával együtt áll vissza.',
     restorePossibleAncestor:
-      'Az eredeti helyre való visszaállításhoz szükséges törölt projekt vagy objektum is visszaáll.',
+      'Az elem eredeti helyéhez szükséges törölt projekt vagy objektum is visszaáll. A többi tartalma a lomtárban marad, kivéve, ha egy régebbi projektbejegyzés a teljes tartalmával együtt áll vissza.',
     purgeProjectHelp:
       'A projekt végleges törlése a projekt többi elemét is eltávolítja a lomtárból.',
     purgeObjectHelp:
@@ -231,8 +248,7 @@ export const binCopy = defineCopy({
       `A projekt további ${count} lomtárbeli eleme is törlődik vele.`,
     cannotUndo: 'Ez nem vonható vissza.',
     restored: (name: string) => `Visszaállítva: „${name}”.`,
-    restoredWithParent: (name: string) =>
-      `Visszaállítva: „${name}” és az azt tartalmazó törölt elemek.`,
+    restoredToOriginalPlace: (name: string) => `„${name}” visszakerült az eredeti helyére.`,
     purged: (name: string) => `Véglegesen törölve: „${name}”.`,
     failures: {
       forbidden: 'Ezt az elemet nem kezelheted.',

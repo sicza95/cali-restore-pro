@@ -281,6 +281,10 @@
   color: var(--cr-muted);
 }
 
+.bin-confirm-form p {
+  overflow-wrap: anywhere;
+}
+
 .browser-dialog .cr-dialog-actions .bin-confirm-danger {
   color: var(--cr-negative);
   border-color: currentColor;

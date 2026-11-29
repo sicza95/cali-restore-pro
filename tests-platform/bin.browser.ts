@@ -101,7 +101,9 @@ test('deleted work moves to the Bin and comes back with its contents', async ({ 
   await expect(rows(page)).toHaveCount(2);
   await select(page, 'Altar').click();
   await control(toolbar(page), 'bin.restore').click();
-  await expect(page.getByRole('dialog')).toContainText('This also restores “Chapel”');
+  await expect(page.getByRole('dialog')).toContainText(
+    '“Chapel” comes back to hold this item. Its other contents stay in the Bin.',
+  );
   await expect(control(page.getByRole('dialog'), 'bin.restore.confirm')).toBeEnabled();
   await page.keyboard.press('Escape');
   await select(page, 'Chapel').click();

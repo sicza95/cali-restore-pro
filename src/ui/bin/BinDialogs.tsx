@@ -1,4 +1,4 @@
-import { createUniqueId, For, Show } from 'solid-js';
+import { createMemo, createUniqueId, For, Show } from 'solid-js';
 import type { Language } from '../../platform/i18n/language';
 import { formatFileSize } from '../../platform/format/number';
 import { DialogItem } from '../projects/browser/dialogs/DialogItem';
@@ -153,23 +153,40 @@ export function BinConfirmDialog(props: {
         entry.entity.projectId === entity().projectId &&
         entry.deletionId !== props.row.entry.deletionId,
     );
-  const ancestors = () =>
-    props.checkedAncestors
-      ? props.checkedAncestors.flatMap((id) =>
-          siblings().filter(({ entry }) => entry.deletionId === id),
-        )
-      : entity().kind === 'project'
-        ? []
-        : siblings()
-            .filter(
-              ({ entry }) =>
-                entry.entity.kind === 'project' ||
-                (entity().kind === 'surface' &&
-                  entry.entity.kind === 'object' &&
-                  entity().objectId &&
-                  entry.entity.objectId === entity().objectId),
-            )
-            .sort((a, b) => a.entry.entity.kind.localeCompare(b.entry.entity.kind) * -1);
+  const ancestors = createMemo(() => {
+    if (purge() || entity().kind === 'project') return [];
+    const candidates = siblings().filter(({ entry }) =>
+      props.checkedAncestors
+        ? props.checkedAncestors.includes(entry.deletionId)
+        : entry.scope === props.row.entry.scope,
+    );
+    const project = candidates.find(({ entry }) => entry.entity.kind === 'project');
+    const object =
+      entity().kind === 'surface' && entity().objectId
+        ? candidates.find(
+            ({ entry }) =>
+              entry.entity.kind === 'object' && entry.entity.objectId === entity().objectId,
+          )
+        : undefined;
+    return [project, object].filter((row) => row !== undefined);
+  });
+  const containerNames = createMemo(() => {
+    const names = ancestors()
+      .filter((row) => !row.wholeRestore)
+      .map(({ name }) => name);
+    const [project, object] = ancestors();
+    const objectName = props.row.path?.[1];
+    // A surface's object can still be inside the deleted project rather than a separate Bin entry.
+    if (
+      entity().kind === 'surface' &&
+      project?.entry.entity.kind === 'project' &&
+      !project.wholeRestore &&
+      !object &&
+      objectName
+    )
+      names.push(objectName);
+    return names;
+  });
   const reasonId = createUniqueId();
   return (
     <DialogShell
@@ -187,6 +204,7 @@ export function BinConfirmDialog(props: {
       }
     >
       <form
+        class="bin-confirm-form"
         onSubmit={(event) => {
           event.preventDefault();
           if (!props.disabledReason) props.onConfirm();
@@ -197,9 +215,15 @@ export function BinConfirmDialog(props: {
           fallback={
             <>
               <p>{copy().restoreHelp(pathText(copy(), props.row.path))}</p>
-              <For each={ancestors()}>
-                {(ancestor) => <p>{copy().restoreAncestor(ancestor.name)}</p>}
+              <Show when={entity().kind === 'project' && props.row.wholeRestore}>
+                <p>{copy().restoreWholeProject}</p>
+              </Show>
+              <For each={ancestors().filter((row) => row.wholeRestore)}>
+                {(ancestor) => <p>{copy().restoreWholeAncestor(ancestor.name)}</p>}
               </For>
+              <Show when={containerNames().length}>
+                <p>{copy().restoreContainers(containerNames())}</p>
+              </Show>
               <Show
                 when={
                   !ancestors().length &&

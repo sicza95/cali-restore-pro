@@ -74,7 +74,13 @@ export function BinBulkDialog(props: {
           when={props.action === 'info'}
           fallback={
             <>
-              <p>{props.scope === 'empty_bin' ? bulk().organisationHelp : bulk().selectedHelp}</p>
+              <p>
+                {props.scope === 'empty_bin'
+                  ? bulk().organisationHelp
+                  : props.action === 'restore'
+                    ? bulk().restoreHelp
+                    : bulk().purgeHelp}
+              </p>
               <Show when={props.error}>
                 <p role="alert">{failureText(copy(), props.error)}</p>
               </Show>
