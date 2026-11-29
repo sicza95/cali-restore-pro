@@ -36,7 +36,13 @@ export function sealRestoreSplits(
         assetSizes.reduce<number>((total, size) => total + (size ?? 0), 0),
         localBinChunkBytes,
       );
-      return store.seal(bundle, entry, { name: captured.name, path });
+      const display = { name: captured.name, path };
+      return {
+        bundle,
+        display,
+        sealed: await store.seal(bundle, entry, display),
+        ancestorDeletionId,
+      };
     }),
   );
 }

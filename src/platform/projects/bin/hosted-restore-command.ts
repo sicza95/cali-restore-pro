@@ -4,7 +4,8 @@ import type { LocalVault } from '../../vault/vault';
 import { sealRevision } from '../revisions';
 import { binWriterProtocol } from './constants';
 import { BinError } from './errors';
-import { commandDigest, type HostedCommand } from './hosted-remote';
+import { sealHostedRecovery } from './hosted-recovery-seal';
+import { commandDigest, type HostedCommand, type HostedSplit } from './hosted-remote';
 import { headBase } from './hosted-trash-command';
 import type { PreparedRestore, RestoreOptions } from './restore-prep';
 
@@ -28,7 +29,25 @@ export async function buildRestoreRow(
     deletionId: row.deletionId,
     version: row.version - 1,
   }));
-  if (options.batch?.whole) entries.push(options.batch.whole);
+  const legacy = options.hostedProject?.legacy
+    ? options.hostedProject.target
+    : options.batch?.whole;
+  if (legacy) entries.push(legacy);
+  const splits: HostedSplit[] = [];
+  const stage: NonNullable<BinOutboxRow['splits']> = [];
+  for (const { bundle, display, sealed, ancestorDeletionId } of prep.splits) {
+    const { entity } = bundle.manifest;
+    if (entity.kind === 'project') throw new BinError('incomplete_recovery');
+    const { descriptor, staged } = await sealHostedRecovery(key, projectId, bundle, display);
+    splits.push({
+      ...descriptor,
+      ancestorDeletionId,
+      entityKind: entity.kind,
+      entityId: entity.kind === 'object' ? entity.objectId : entity.surfaceId,
+      objectId: entity.kind === 'surface' ? entity.objectId : null,
+    });
+    stage.push({ deletionId: descriptor.deletionId, chunks: staged, sealed });
+  }
   const command: Omit<HostedCommand, 'digest'> = {
     operationId: prep.plan.operation.operationId,
     writerProtocol: binWriterProtocol,
@@ -39,6 +58,7 @@ export async function buildRestoreRow(
     ),
     head: await sealRevision(projectId, headBase(checkpoint), key, prep.text),
     trash: null,
+    ...(splits.length && { splits }),
   };
   return {
     ...queued,
@@ -52,5 +72,6 @@ export async function buildRestoreRow(
     localRevision: checkpoint.localRevision,
     restore: options,
     restoreAt: prep.now,
+    ...(stage.length && { splits: stage }),
   };
 }

@@ -1,6 +1,9 @@
 import { expect, it } from 'vitest';
 import { plaintextCode } from '../../vault/aead';
-import { localProjects } from '../projects';
+import { localProjects, newObject, newSurface } from '../projects';
+import { groupBatch, type BatchItem } from './batch';
+import { documents } from './bin-fixtures';
+import { hostedRemote } from './hosted-remote';
 import {
   account,
   bin,
@@ -165,17 +168,196 @@ it('restores a surface together with its deleted object on another device', asyn
   expect(await entries()).toEqual([]);
 });
 
-it('rejects a hosted restore that would split the deleted object before sending a command', async () => {
-  const { entry, object, project } = await trashSurfaceThenObject();
+it('restores only the object shell and selected surface, and later restores the split', async () => {
+  const { entry, object, parent, project, surface } = await trashSurfaceThenObject();
+  const original = fake.retained.get(parent.deletionId)!;
   fake.controller.abort();
   await openDevice();
-  const sent = fake.commands.length;
-  await expect(
-    bin().restoreRemote(account, project.id, { deletionId: entry.deletionId, version: 1 }),
-  ).rejects.toMatchObject({ code: 'protocol_outdated' });
-  expect(fake.commands).toHaveLength(sent);
-  expect(fake.retained.size).toBe(2);
-  expect((await local()).objects.some(({ id }) => id === object.id)).toBe(false);
+  await bin().restoreRemote(account, project.id, entry);
+  expect((await local()).objects[0]?.surfaces).toEqual([surface]);
+  const [split] = await entries();
+  expect(split).toMatchObject({
+    entity: { kind: 'surface', objectId: object.id, surfaceId: object.surfaces[0]!.id },
+    deletedAt: Date.parse(original.deletedAt),
+    deletedBy: original.deletedBy,
+    recoverUntil: Date.parse(original.recoverUntil),
+    version: 1,
+    scope: 'hosted',
+    provisional: false,
+  });
+  expect(fake.commands.at(-1)?.splits).toEqual([
+    expect.objectContaining({
+      ancestorDeletionId: parent.deletionId,
+      deletionId: split!.deletionId,
+    }),
+  ]);
+  await bin().restoreRemote(account, project.id, split!);
+  expect((await local()).objects[0]?.surfaces).toEqual([surface, ...object.surfaces]);
+  expect(await entries()).toEqual([]);
+});
+
+async function trashThroughProject(kind: 'surface' | 'object') {
+  const graph = await hosted(async (value) => {
+    value.objects.push(newObject('Door', 'Panel', account));
+    const { estimate, report } = documents(value);
+    await fake.vault.estimates().save(value.id, 0, JSON.stringify(estimate));
+    await fake.vault.reports().save(value.id, 0, JSON.stringify(report));
+  });
+  const altar = graph.objects[0]!;
+  const { entry, project } =
+    kind === 'surface'
+      ? await trashNorth(graph)
+      : await bin().trash(graph, { kind: 'object', objectId: altar.id });
+  await bin().dispatch('csrf');
+  await bin().trashHostedProject(project!);
+  const whole = fake.commands.at(-1)!.trash!.deletionId;
+  return { graph, entry, whole };
+}
+
+it('restores a surface through the gated project head and verifies the project recovery bundle', async () => {
+  const { graph, entry, whole } = await trashThroughProject('surface');
+  const chunk = fake.chunks.get(`${whole}/0`)!;
+  fake.chunks.set(`${whole}/0`, { sha256: '', body: btoa('{}') });
+  fake.controller.abort();
+  await openDevice();
+  await expect(bin().restoreRemote(account, graph.id, entry)).rejects.toMatchObject({
+    code: 'incomplete_recovery',
+  });
+  expect(await entries()).toEqual([]);
+  expect(await local()).toBeUndefined();
+  fake.chunks.set(`${whole}/0`, chunk);
+  await bin().restoreRemote(account, graph.id, entry);
+  const [altar, door] = graph.objects;
+  expect((await local()).objects).toEqual([
+    expect.objectContaining({ id: altar!.id, surfaces: [altar!.surfaces[0]] }),
+  ]);
+  const splits = fake.commands.at(-1)!.splits!;
+  expect(splits.map(({ ancestorDeletionId, entityId }) => [ancestorDeletionId, entityId])).toEqual([
+    [whole, altar!.surfaces[1]!.id],
+    [whole, door!.id],
+  ]);
+  // A fresh device sees the same two entries and restores one into the cloud shell.
+  fake.controller.abort();
+  await openDevice();
+  const catalog = await hostedRemote(fake.controller.signal).catalog(account);
+  expect(catalog.map(({ deletionId }) => deletionId).sort()).toEqual(
+    splits.map(({ deletionId }) => deletionId).sort(),
+  );
+  const surfaceSplit = catalog.find(({ entityKind }) => entityKind === 'surface')!;
+  await bin().restoreRemote(account, graph.id, surfaceSplit);
+  expect((await local()).objects[0]?.surfaces).toEqual(altar!.surfaces);
+  const estimate = JSON.parse((await fake.vault.estimates().changed(graph.id, 0))!.text);
+  expect(estimate.draft.phases.map(({ surface }: { surface: string }) => surface)).toEqual([
+    altar!.surfaces[1]!.id,
+  ]);
+});
+
+it.each([false, true])(
+  'restores an object through a project batch (project selected: %s)',
+  async (explicit) => {
+    const { graph, entry, whole } = await trashThroughProject('object');
+    const project: BatchItem = {
+      projectId: graph.id,
+      projectName: graph.name,
+      name: graph.name,
+      kind: 'project',
+      route: 'hosted-project',
+      deletionId: whole,
+      version: 1,
+    };
+    const object: BatchItem = {
+      ...project,
+      name: graph.objects[0]!.name,
+      kind: 'object',
+      route: 'hosted',
+      deletionId: entry.deletionId,
+    };
+    const [group] = groupBatch(
+      'restore',
+      explicit ? [project, object] : [object],
+      [project, object],
+      new Map([[object.deletionId, [project]]]),
+    );
+    await bin().batch.executor(account, 'restore')(group!);
+    expect((await local()).objects.map(({ id }) => id)).toEqual(
+      explicit ? [graph.objects[1]!.id, graph.objects[0]!.id] : [graph.objects[0]!.id],
+    );
+    expect(fake.commands.at(-1)?.splits?.map(({ entityId }) => entityId) ?? []).toEqual(
+      explicit ? [] : [graph.objects[1]!.id],
+    );
+  },
+);
+
+it('keeps the whole gated graph when the project is a legacy adapter row', async () => {
+  const { graph, entry, whole } = await trashThroughProject('surface');
+  const parent = fake.retained.get(whole)!;
+  fake.retained.delete(whole);
+  fake.retained.set(graph.id, { ...parent, legacy: true });
+  fake.controller.abort();
+  await openDevice();
+  await bin().restoreRemote(account, graph.id, entry);
+  expect((await local()).objects.map(({ id }) => id)).toEqual(graph.objects.map(({ id }) => id));
+  expect((await local()).objects[0]!.surfaces.map(({ id }) => id).sort()).toEqual(
+    graph.objects[0]!.surfaces.map(({ id }) => id).sort(),
+  );
+  expect(fake.commands.at(-1)?.deletionIds).toContain(graph.id);
+  expect(fake.commands.at(-1)?.splits).toBeUndefined();
+});
+
+it('uses a split from an earlier batch group when a later selected surface needs it', async () => {
+  const graph = await hosted(async (value) => {
+    const door = newObject('Door', 'Panel', account);
+    door.surfaces.push(newSurface('Frame', account));
+    value.objects.push(door);
+  });
+  const north = await trashNorth(graph);
+  await bin().dispatch('csrf');
+  const door = graph.objects[1]!;
+  const panel = await bin().trash(north.project!, {
+    kind: 'surface',
+    objectId: door.id,
+    surfaceId: door.surfaces[0]!.id,
+  });
+  await bin().dispatch('csrf');
+  await bin().trashHostedProject(panel.project!);
+  const whole: BatchItem = {
+    projectId: graph.id,
+    projectName: graph.name,
+    name: graph.name,
+    kind: 'project',
+    route: 'hosted-project',
+    deletionId: fake.commands.at(-1)!.trash!.deletionId,
+    version: 1,
+  };
+  const first: BatchItem = {
+    ...whole,
+    kind: 'surface',
+    name: 'North',
+    route: 'hosted',
+    deletionId: north.entry.deletionId,
+  };
+  const second: BatchItem = { ...first, name: 'Panel', deletionId: panel.entry.deletionId };
+  const [groupOne] = groupBatch(
+    'restore',
+    [first],
+    [whole, first],
+    new Map([[first.deletionId, [whole]]]),
+  );
+  const [groupTwo] = groupBatch('restore', [second], [second]);
+  const execute = bin().batch.executor(account, 'restore');
+  await execute(groupOne!);
+  const split = fake.commands.at(-1)!.splits!.find(({ entityId }) => entityId === door.id)!;
+  await execute(groupTwo!);
+  expect(fake.commands.at(-1)!.deletionIds).toContain(split.deletionId);
+  expect((await local()).objects.find(({ id }) => id === door.id)?.surfaces).toEqual([
+    door.surfaces[0],
+  ]);
+  expect((await entries()).map(({ entity }) => entity)).toContainEqual({
+    kind: 'surface',
+    projectId: graph.id,
+    objectId: door.id,
+    surfaceId: door.surfaces[1]!.id,
+  });
 });
 
 it('refuses a surface restore when its object is no longer in the Bin', async () => {

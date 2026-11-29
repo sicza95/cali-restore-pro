@@ -1,6 +1,7 @@
 import { expect, it, vi } from 'vitest';
 import { localProjects } from '../projects';
 import {
+  account,
   bin,
   checkpoint,
   entries,
@@ -12,10 +13,47 @@ import {
   useHostedFixture,
   writeRemote,
 } from './hosted-bin-fixture';
+import { commandDigest } from './hosted-remote';
 
 useHostedFixture();
 
 const outbox = () => fake.vault.binOutbox().list();
+
+it.each(['lost', 'unsent'] as const)(
+  'reconciles an ancestor split after a %s restore response',
+  async (failure) => {
+    const { entry, project, surface } = await trashNorth(await hosted());
+    await bin().dispatch('csrf');
+    const object = project!.objects[0]!;
+    await bin().trash(project!, { kind: 'object', objectId: object.id });
+    await bin().dispatch('csrf');
+    fake.fails = [failure];
+    await expect(bin().restoreRemote(account, project!.id, entry)).rejects.toThrow();
+    const [row] = await outbox();
+    const { digest, ...command } = row!.command!;
+    expect(await commandDigest(command)).toBe(digest);
+    expect(command.splits).toHaveLength(1);
+    const split = command.splits![0]!;
+    const stages = fake.staged.length;
+    expect(await bin().dispatch('csrf')).toBe(false);
+    expect(fake.receiptLookups).toContain(command.operationId);
+    expect(fake.commands.filter(({ operationId }) => operationId === command.operationId)).toEqual([
+      { ...command, digest },
+    ]);
+    expect(fake.staged.length - stages).toBe(failure === 'lost' ? 0 : split.chunkCount);
+    expect((await local()).objects[0]?.surfaces).toEqual([surface]);
+    expect(await entries()).toMatchObject([
+      {
+        deletionId: split.deletionId,
+        state: 'retained',
+        scope: 'hosted',
+        version: 1,
+        manifest: { sha256: split.manifestSha256 },
+      },
+    ]);
+    expect(await outbox()).toEqual([]);
+  },
+);
 
 it('replans an unchanged surface deletion against the newer remote head', async () => {
   const project = await hosted();

@@ -68,6 +68,7 @@ export type {
   BinLifecycleIntent,
   BinOutcome,
   BinSealed,
+  BinSplit,
   BinStagedChunk,
   BinTrash,
   CancelEncryptedFileData,

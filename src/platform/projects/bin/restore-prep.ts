@@ -33,7 +33,15 @@ export async function decodedEntry(store: BinDocuments, deletionId: string) {
 export type RestoreOptions = {
   destinationObjectId?: string;
   unarchive?: string[];
-  batch?: { operationId: string; targets: BinTarget[]; effects: BinTarget[]; whole?: BinTarget };
+  hostedProject?: { target: BinTarget; legacy: boolean };
+  batch?: {
+    operationId: string;
+    targets: BinTarget[];
+    selected?: BinTarget[];
+    effects: BinTarget[];
+    generated?: BinTarget[];
+    whole?: BinTarget;
+  };
 };
 
 /** Plan the whole command against one graph, adding each ancestor only once. */
@@ -48,19 +56,13 @@ export function planRestores(
   return planRestoreGroup({ project, catalog, payloads, ...options }, targets, context);
 }
 
-export function requireUnsplitRestore(plan: BinRestorePlan) {
-  if (plan.splits.length)
-    throw new BinError('protocol_outdated', {
-      reason: 'Hosted ancestor restore requires split support',
-    });
-}
-
 export type PreparedRestore = Awaited<ReturnType<typeof prepareRestore>>;
 
 /** Cancels an unaccepted trash and restores its subtree in the same local commit. */
 export function finishLocalCancel(store: BinDocuments, prep: PreparedRestore, row: BinOutboxRow) {
-  requireUnsplitRestore(prep.plan);
-  if (prep.change.transitions.length !== 1) throw new BinError('pending_sync');
+  // The server has no accepted trash entry to split when cancelling an unsent deletion.
+  if (prep.plan.splits.length || prep.change.transitions.length !== 1)
+    throw new BinError('pending_sync');
   return store.finish({ ...prep.change, cancel: row });
 }
 
@@ -94,14 +96,24 @@ export async function prepareRestore(
     .filter((row) => row.entity.projectId === projectId && row.state === 'retained')
     .map((row) => (row.deletionId === deletionId ? entry : row));
   const batch = options.batch;
-  if (batch) checkBatchVersions(batch.effects, siblings);
+  const hostedProject = options.hostedProject?.legacy ? undefined : options.hostedProject?.target;
+  if (hostedProject && !current) throw new BinError('pending_sync');
+  const effects = batch?.effects;
+  const generated = batch?.generated ?? [];
+  if (effects) checkBatchVersions(effects, siblings);
+  else if (hostedProject) checkBatchVersions([hostedProject], siblings);
   const targets = batch
-    ? batch.targets.map((target) => siblings.find((row) => row.deletionId === target.deletionId)!)
+    ? (batch.selected ?? batch.targets).map((target) =>
+        siblings.find((row) => row.deletionId === target.deletionId)!,
+      )
     : [entry];
   const selected = new Set(targets.map((row) => row.deletionId));
-  const candidates = batch
-    ? siblings.filter((row) => batch.effects.some((item) => item.deletionId === row.deletionId))
-    : siblings;
+  const planned = new Set([...(effects ?? []), ...generated].map(({ deletionId }) => deletionId));
+  const candidates = effects
+    ? siblings.filter(({ deletionId }) => planned.has(deletionId))
+    : found.scope === 'hosted' && !cancelsLocalTrash
+      ? siblings.filter((row) => row.scope === 'hosted')
+      : siblings;
   const payloads = new Map<string, BinEntity>();
   const manifests = new Map<string, readonly string[]>();
   const epochs = new Map<string, number | null>();
@@ -109,13 +121,16 @@ export async function prepareRestore(
   for (const row of candidates)
     if (selected.has(row.deletionId) || row.entity.kind !== 'surface') {
       const { manifest, body } = await decodedEntry(store, row.deletionId);
-      payloads.set(row.deletionId, body.captured);
+      payloads.set(
+        row.deletionId,
+        row.deletionId === hostedProject?.deletionId ? upgradeProject(current!) : body.captured,
+      );
       bodies.set(row.deletionId, body);
       manifests.set(row.deletionId, manifest.assets);
       epochs.set(row.deletionId, manifest.sourceEpoch);
     }
   const plan = planRestores(
-    current,
+    hostedProject ? null : current,
     targets,
     candidates,
     payloads,
@@ -126,9 +141,14 @@ export async function prepareRestore(
       paths: new Map(listed.map(({ entry, display }) => [entry.deletionId, display.path])),
     },
   );
-  if (batch) checkBatchVersions(batch.effects, plan.group, true);
-  if (found.scope === 'hosted' || plan.group.some((row) => row.scope === 'hosted'))
-    requireUnsplitRestore(plan);
+  if (effects) {
+    const used = new Set(plan.group.map(({ deletionId }) => deletionId));
+    checkBatchVersions(
+      [...effects, ...generated.filter(({ deletionId }) => used.has(deletionId))],
+      plan.group,
+      true,
+    );
+  }
   const splits = await sealRestoreSplits(store, plan.splits, epochs);
   const digest = await operationDigest(plan.operation);
   const projectEntry = plan.edits.find((edit) => edit.op === 'restore-project');
@@ -136,18 +156,20 @@ export async function prepareRestore(
   let project: ProjectWrite | { id: string; restoreRowFrom: string };
   let text: string | null = null;
   let documents;
-  if (projectEntry && !childEdits.length)
+  if (projectEntry && !hostedProject && !childEdits.length)
     project = { id: projectId, restoreRowFrom: projectEntry.deletionId };
   else {
     const base = projectEntry
       ? {
           ...(plan.payloads.get(projectEntry.deletionId) as ProjectV2),
-          revision: siblings.find((row) => row.deletionId === projectEntry.deletionId)!
-            .sourceRevision,
+          revision:
+            hostedProject && current
+              ? current.revision
+              : siblings.find((row) => row.deletionId === projectEntry.deletionId)!.sourceRevision,
         }
       : { ...upgradeProject(current!), revision: current!.revision };
     const next = applyGraphEdits(base, childEdits, plan.payloads, now);
-    const expected = projectEntry ? null : current!.revision;
+    const expected = projectEntry && !hostedProject ? null : current!.revision;
     const revision = base.revision + 1;
     const restored = await restoreDocuments(
       vault,
@@ -163,10 +185,11 @@ export async function prepareRestore(
     entry: found,
     now,
     plan,
+    splits,
     text,
     change: {
       transitions: plan.transitions,
-      splits,
+      splits: splits.map(({ sealed }) => sealed),
       manifests,
       fences: plan.transitions.map((row) => terminalFence(row, digest)),
       project,

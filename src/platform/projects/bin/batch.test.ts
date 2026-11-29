@@ -38,6 +38,20 @@ it('orders dependencies first once and caps atomic groups at 100 entries', () =>
   const groups = groupBatch('restore', children, [parent, ...children], required);
   expect(groups.map(({ targets }) => targets.length)).toEqual([100, 100, 26]);
   expect(groups.flatMap(({ targets }) => targets)).toEqual([parent, ...children]);
+  expect(groups.flatMap(({ selected }) => selected)).toEqual(children);
+});
+
+it('keeps the first dependent child with its ancestor, even across the command limit', () => {
+  const parents = Array.from({ length: 101 }, (_, i) => item('p', 'parent-' + i, 'object'));
+  const children = parents.map((parent) => item('p', parent.deletionId + '-child'));
+  const required = new Map(children.map((child, index) => [child.deletionId, [parents[index]!]]));
+  const groups = groupBatch('restore', children, [...parents, ...children], required);
+  expect(groups.map(({ targets }) => targets.length)).toEqual([100, 100, 2]);
+  for (const { selected, targets } of groups) {
+    expect(targets).toEqual(
+      selected.flatMap((child) => [...required.get(child.deletionId)!, child]),
+    );
+  }
 });
 
 it('cancels only waiting groups, retains success, and retries the same operation', async () => {

@@ -7,7 +7,7 @@ import type { HostedBin } from './hosted-bin';
 import { finishHostedEntries, hostedRemote } from './hosted-remote';
 import { prepareHostedRestore } from './hosted-restore';
 import type { BinCommandContext } from './plan-trash';
-import { prepareRestore, requireUnsplitRestore } from './restore-prep';
+import { finishLocalCancel, prepareRestore, type RestoreOptions } from './restore-prep';
 import type { BinEntry } from './types';
 
 export function binBatchCommands(deps: {
@@ -26,9 +26,9 @@ export function binBatchCommands(deps: {
   async function inspectRestore(organisation: string, item: BatchItem, whole?: BatchItem) {
     if (item.route === 'hosted-project') return [];
     if (item.route === 'hosted') {
-      const group = await prepareHostedRestore(vault, organisation, item.projectId, item, {
+      const { group } = await prepareHostedRestore(vault, organisation, item.projectId, item, {
         inspect: context,
-        throughProject: !!whole,
+        throughProject: whole,
       });
       return group?.filter(({ deletionId }) => deletionId !== item.deletionId) ?? [];
     }
@@ -50,29 +50,49 @@ export function binBatchCommands(deps: {
     organisation: string,
     group: BatchGroup,
     remembered: Map<string, BinOutboxRow>,
+    completed: ReadonlySet<string>,
   ) {
-    const { projectId, operationId, targets, effects } = group;
+    const { projectId, operationId, targets, effects, selected } = group;
     const whole = targets.find(({ route }) => route === 'hosted-project');
     const children = targets.filter(({ route }) => route !== 'hosted-project');
     const first = children[0] ?? whole!;
+    let hostedProject: RestoreOptions['hostedProject'];
     if (!children.length && whole) {
       await finishHostedEntries(remote(), projectId, targets, deps.token(), 'restore', group);
       return;
     }
+    const expected = new Set(effects.map(({ deletionId }) => deletionId));
+    const generated = completed.size
+      ? (await vault.bin().list())
+          .map(({ entry }) => entry)
+          .filter(
+            (entry) =>
+              entry.entity.projectId === projectId &&
+              entry.entity.kind === 'object' &&
+              entry.scope === (first.route === 'hosted' ? 'hosted' : 'local') &&
+              entry.state === 'retained' &&
+              completed.has(entry.operationId) &&
+              !expected.has(entry.deletionId),
+          )
+          .map(({ deletionId, version }) => ({ deletionId, version }))
+      : [];
     if (first.route === 'hosted') {
       const previous = remembered.get(operationId);
       if (previous) return deps.hosted().retryRestore(previous, deps.token());
-      await prepareHostedRestore(vault, organisation, projectId, first, {
+      ({ hostedProject } = await prepareHostedRestore(vault, organisation, projectId, first, {
         targets: children,
-        throughProject: !!whole,
-      });
+        generated,
+        throughProject: whole,
+      }));
     }
     const options = {
+      hostedProject,
       batch: {
         operationId,
-        targets: children,
-        effects: effects.filter((item) => item !== whole),
-        whole,
+        targets,
+        selected: selected.filter((item) => !hostedProject?.legacy || item !== whole),
+        effects: effects.filter((item) => !hostedProject?.legacy || item !== whole),
+        generated,
       },
     };
     const prep = await prepareRestore(
@@ -94,8 +114,7 @@ export function binBatchCommands(deps: {
       );
       if (!row || row.stage === 'dispatched' || row.intent !== 'trash')
         throw new BinError('pending_sync');
-      requireUnsplitRestore(prep.plan);
-      await vault.bin().finish({ ...prep.change, cancel: row });
+      await finishLocalCancel(vault.bin(), prep, row);
     } else {
       if (prep.plan.group.some((entry) => entry.scope !== 'local' || entry.pending))
         throw new BinError('pending_sync');
@@ -120,8 +139,12 @@ export function binBatchCommands(deps: {
     inspectRestore,
     executor(organisation: string, action: 'restore' | 'purge') {
       const remembered = new Map<string, BinOutboxRow>();
-      return (group: BatchGroup) =>
-        action === 'restore' ? restore(organisation, group, remembered) : purge(group);
+      const completed = new Set<string>();
+      return async (group: BatchGroup) => {
+        if (action === 'purge') return purge(group);
+        await restore(organisation, group, remembered, completed);
+        completed.add(group.operationId);
+      };
     },
   };
 }

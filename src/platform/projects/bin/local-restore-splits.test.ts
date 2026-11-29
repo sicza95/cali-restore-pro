@@ -2,6 +2,7 @@ import { expect, it } from 'vitest';
 import { binEntryTable, binFenceTable, binPayloadTable, binPinTable } from '../../vault/store';
 import { emptyJournal, journalText } from '../surface-journal';
 import type { SavedProjectV2 } from '../types';
+import { groupBatch, type BatchItem } from './batch';
 import { context, documents } from './bin-fixtures';
 import {
   account,
@@ -33,6 +34,36 @@ async function trashThroughProject(project: SavedProjectV2) {
   advanceClock(2_000);
   return { child, whole };
 }
+
+it.each([false, true])('restores a local child batch (project selected: %s)', async (explicit) => {
+  const original = await seeded();
+  const { child, whole } = await trashThroughProject(original);
+  const selected: BatchItem = {
+    ...child.entry,
+    projectId: original.id,
+    projectName: original.name,
+    name: 'North',
+    kind: 'surface',
+    route: 'device',
+  };
+  const parent: BatchItem = {
+    ...selected,
+    ...whole.entry,
+    name: original.name,
+    kind: 'project',
+  };
+  const [group] = groupBatch(
+    'restore',
+    explicit ? [parent, selected] : [selected],
+    [parent, selected],
+    new Map([[selected.deletionId, [parent]]]),
+  );
+  await bin().batch.executor(account, 'restore')(group!);
+  expect((await projects())[0]!.objects.map(({ surfaces }) => surfaces.length)).toEqual(
+    explicit ? [2, 1] : [1],
+  );
+  expect(await bin().list()).toHaveLength(explicit ? 0 : 2);
+});
 
 it('moves project capsule siblings, draft rows and journals to Bin and merges them on later restores', async () => {
   const project = await seeded();

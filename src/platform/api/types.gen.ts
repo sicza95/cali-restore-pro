@@ -742,6 +742,23 @@ export type BinTrash = {
   manifest: BinSealed;
 };
 
+export type BinSplit = {
+  ancestorDeletionId: string;
+  deletionId: string;
+  entityKind: 'object' | 'surface';
+  entityId: string;
+  objectId?: string | null;
+  manifestSchema: number;
+  manifestSha256: string;
+  coverageMissing: Array<string>;
+  sourceRevision: number;
+  logicalBytes: number;
+  chunkCount: number;
+  assets: Array<string>;
+  display: BinSealed;
+  manifest: BinSealed;
+};
+
 export type BinCommand = {
   operationId: string;
   digest: string;
@@ -758,6 +775,10 @@ export type BinCommand = {
     [key: string]: number;
   };
   head?: ProjectRevisionWrite | null;
+  /**
+   * Retained children of ancestors restored by this command. The server inherits their deletion metadata and pins from the ancestor.
+   */
+  splits?: Array<BinSplit>;
   trash?: BinTrash | null;
 };
 

@@ -205,9 +205,12 @@ func (a fileAccess) stageBinChunk(ctx context.Context, project, deletion string,
 	if err := a.binGrowth(ctx, project, int64(len(body))); err != nil {
 		return err
 	}
-	_, err = a.tx.Exec(ctx, `INSERT INTO bin_chunks(deletion_id,idx,project_id,sha256,body,staged_by) VALUES($1,$2,$3,$4,$5,$6)
+	tag, err := a.tx.Exec(ctx, `INSERT INTO bin_chunks(deletion_id,idx,project_id,sha256,body,staged_by) VALUES($1,$2,$3,$4,$5,$6)
  ON CONFLICT (deletion_id,idx) DO UPDATE SET sha256=excluded.sha256,body=excluded.body,staged_by=excluded.staged_by,staged_at=clock_timestamp()
- WHERE NOT bin_chunks.committed`, deletion, index, project, digest, body, a.account)
+ WHERE NOT bin_chunks.committed AND bin_chunks.project_id=excluded.project_id`, deletion, index, project, digest, body, a.account)
+	if err == nil && tag.RowsAffected() == 0 {
+		return errBinNotRetained
+	}
 	return err
 }
 

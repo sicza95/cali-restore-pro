@@ -4,7 +4,7 @@ import type { BinFailureCode, BinLifecycleIntent, BinPendingStage } from '../pro
 import { advanceCheckpoint, checkBinProject } from './bin-checkpoint';
 import { commitBinRebase } from './bin-rebase';
 import { outboxPending, sameCheckpoint, sameOutboxRow } from './bin-outbox-state';
-import type { BinEntryRow } from './bin-store';
+import type { BinEntryRow, SealedBin } from './bin-store';
 import { binTransaction, getThen } from './bin-transaction';
 import type { SyncCheckpoint } from './revision-queue';
 import type { ProjectRow } from './project-store';
@@ -31,6 +31,8 @@ export type BinOutboxRow = {
   /** Kept unchanged for receipt lookup and a safe retry if the server did not commit. */
   command?: HostedCommand;
   chunks?: HostedChunk[];
+  /** The original seals are reused for staging and local completion after a lost response. */
+  splits?: { deletionId: string; chunks: HostedChunk[]; sealed: SealedBin }[];
   assets?: string[];
   /** Sync checkpoint the head was sealed against, and the local revision it carries. */
   checkpoint?: SyncCheckpoint;

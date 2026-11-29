@@ -1,12 +1,11 @@
 import type { BinOutboxRow } from '../../vault/bin-outbox';
-import { seal } from '../../vault/crypto';
 import type { SyncCheckpoint } from '../../vault/revision-queue';
 import type { BinDisplay } from '../../vault/bin-store';
 import type { LocalVault } from '../../vault/vault';
 import { binWriterProtocol } from './constants';
 import { BinError, isBinError } from './errors';
 import { uploadBinAssets } from './hosted-assets';
-import { sealChunks } from './hosted-chunks';
+import { sealHostedRecovery } from './hosted-recovery-seal';
 import {
   BinTransportError,
   commandDigest,
@@ -85,14 +84,21 @@ export function hostedBin(
       }
       for (const [index, chunk] of (row.chunks ?? []).entries())
         await remote.stage(row.projectId, row.deletionId, index, chunk, csrf);
+      for (const { deletionId, chunks } of row.splits ?? [])
+        for (const [index, chunk] of chunks.entries())
+          await remote.stage(row.projectId, deletionId, index, chunk, csrf);
       if (command.trash)
         await uploadBinAssets(vault, row.projectId, row.assets ?? command.trash.assets, csrf);
       return await remote.execute(row.projectId, command, csrf);
     } catch (error) {
       if (!isBinError(error)) throw error;
-      if (row.intent === 'restore')
+      if (row.intent === 'restore') {
+        if (row.splits?.length && error.code === 'not_retained') {
+          const outcome = await remote.lookup(row.projectId, row.command!);
+          if (outcome) return outcome;
+        }
         await outbox().settle(row, row.inverseOf ? error.code : undefined);
-      else {
+      } else {
         const conflict = {
           ...row,
           stage: 'conflict' as const,
@@ -288,15 +294,9 @@ export function hostedBin(
       (remoteState.head?.revision ?? 0) !== checkpoint.revision
     )
       throw new BinError('pending_sync');
-    const { manifest, chunks, ref } = bundle;
-    if (manifest.coverage.missing.length) throw new BinError('incomplete_recovery');
     const key = await queue.projectKey(projectId, checkpoint.epoch);
     const id = entry.deletionId;
-    const sealedText = (purpose: `bin:${string}`, text: string) =>
-      seal(key.key, projectId, purpose, text).then(({ salt, ciphertext }) => ({
-        salt,
-        ciphertext,
-      }));
+    const { descriptor, staged } = await sealHostedRecovery(key, projectId, bundle, display);
     const command: Omit<HostedCommand, 'digest'> = {
       operationId: entry.operationId,
       writerProtocol: binWriterProtocol,
@@ -305,25 +305,15 @@ export function hostedBin(
       expectedVersions: {},
       head: null,
       trash: {
-        deletionId: id,
+        ...descriptor,
         entityKind: 'project',
         entityId: projectId,
         objectId: null,
-        manifestSchema: manifest.schema,
-        manifestSha256: ref.sha256,
-        coverageMissing: [],
-        sourceRevision: manifest.sourceRevision,
-        logicalBytes: manifest.logicalBytes,
-        chunkCount: chunks.length,
-        assets: manifest.assets,
-        display: await sealedText(`bin:${id}:display`, JSON.stringify(display)),
-        manifest: await sealedText(`bin:${id}:manifest`, JSON.stringify(manifest)),
       },
     };
-    const sealed = await sealChunks(key, projectId, id, chunks);
-    for (const [index, chunk] of sealed.entries())
+    for (const [index, chunk] of staged.entries())
       await remote.stage(projectId, id, index, chunk, csrf);
-    await uploadBinAssets(vault, projectId, manifest.assets, csrf);
+    await uploadBinAssets(vault, projectId, descriptor.assets, csrf);
     return remote.execute(projectId, { ...command, digest: await commandDigest(command) }, csrf);
   }
 

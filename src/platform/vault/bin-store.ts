@@ -311,7 +311,41 @@ export function binDocuments(root: CryptoKey, account: string, stamp: string, si
           });
         };
         const commit = () => {
-          for (const split of change.splits ?? []) putRecovery(tx, split, true);
+          const hosted = change.hosted;
+          const splits = change.splits ?? [];
+          if (hosted) {
+            const staged = new Map(
+              hosted.row.splits?.map(({ deletionId, sealed }) => [deletionId, sealed]),
+            );
+            if (staged.size !== splits.length) return abort(new BinError('incomplete_recovery'));
+            for (const { row } of splits) {
+              const id = row.entry.deletionId;
+              const sealed = staged.get(id);
+              const version = hosted.outcome.versions[id];
+              const recoverUntil = Date.parse(hosted.outcome.recoverUntil[id] ?? '');
+              if (!sealed || version !== 1 || !Number.isFinite(recoverUntil))
+                return abort(new BinError('incomplete_recovery'));
+              putRecovery(
+                tx,
+                {
+                  ...sealed,
+                  row: {
+                    ...sealed.row,
+                    entry: {
+                      ...sealed.row.entry,
+                      scope: 'hosted',
+                      provisional: false,
+                      version,
+                      recoverUntil,
+                    },
+                  },
+                },
+                true,
+              );
+            }
+          } else {
+            for (const split of splits) putRecovery(tx, split, true);
+          }
           for (const [id, row] of rows) dropRecovery(tx, row, change.manifests.get(id) ?? []);
           for (const fence of change.fences) {
             const { entity } = fence;

@@ -36,8 +36,9 @@ type binCommand struct {
 	ExpectedCascade  map[string]int64 `json:"expectedCascade"`
 	ExpectedVersions map[string]int64 `json:"expectedVersions"`
 	// Head is the child graph change committed with the lifecycle transition.
-	Head  *revisionWrite `json:"head"`
-	Trash *binTrash      `json:"trash"`
+	Head   *revisionWrite `json:"head"`
+	Trash  *binTrash      `json:"trash"`
+	Splits []binSplit     `json:"splits,omitempty"`
 }
 
 type binOutcome struct {
@@ -63,6 +64,14 @@ func (a fileAccess) binExecute(ctx context.Context, project string, cmd binComma
 		return outcome, err
 	} else if saved != nil {
 		return *saved, nil
+	}
+	if len(cmd.Splits) != 0 {
+		if cmd.Intent != "restore" || cmd.Head == nil {
+			return outcome, errBinIncomplete
+		}
+		if !a.bin.Writes {
+			return outcome, errBinWritesDisabled
+		}
 	}
 	now, err := a.now(ctx)
 	if err != nil {
@@ -143,13 +152,8 @@ func (a fileAccess) binTrash(ctx context.Context, project string, cmd binCommand
 	if missingAsset {
 		return errBinIncomplete
 	}
-	var staged int
-	if err := a.tx.QueryRow(ctx, `SELECT count(*) FROM bin_chunks WHERE deletion_id=$1 AND project_id=$2 AND NOT committed AND idx<$3`,
-		t.DeletionID, project, t.ChunkCount).Scan(&staged); err != nil {
+	if err := a.commitBinChunks(ctx, project, t); err != nil {
 		return err
-	}
-	if staged != t.ChunkCount {
-		return errBinIncomplete
 	}
 	recoverUntil := now.Add(binRecovery)
 	var committed *int
@@ -177,18 +181,7 @@ func (a fileAccess) binTrash(ctx context.Context, project string, cmd binCommand
 		outcome.Head = state.Head
 		committed = &state.Head.Revision
 	}
-	_, err := a.tx.Exec(ctx, `INSERT INTO bin_entries(deletion_id,project_id,entity_kind,entity_id,object_id,deleted_at,deleted_by,recover_until,
- manifest_schema,manifest_sha256,coverage_missing,source_revision,operation_id,logical_bytes,chunk_count,display_salt,display_ciphertext,manifest_salt,manifest_ciphertext,committed_revision)
- VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20)`,
-		t.DeletionID, project, t.EntityKind, t.EntityID, t.ObjectID, now, a.account, recoverUntil, t.ManifestSchema, t.ManifestSHA256,
-		[]string{}, t.SourceRevision, cmd.OperationID, t.LogicalBytes, t.ChunkCount, t.Display.Salt, t.Display.Ciphertext, t.Manifest.Salt, t.Manifest.Ciphertext, committed)
-	if err != nil {
-		return err
-	}
-	if _, err := a.tx.Exec(ctx, `UPDATE bin_chunks SET committed=true WHERE deletion_id=$1 AND idx<$2`, t.DeletionID, t.ChunkCount); err != nil {
-		return err
-	}
-	if _, err := a.tx.Exec(ctx, `DELETE FROM bin_chunks WHERE deletion_id=$1 AND NOT committed`, t.DeletionID); err != nil {
+	if err := a.insertBinEntry(ctx, project, cmd.OperationID, t, now, &a.account, recoverUntil, committed); err != nil {
 		return err
 	}
 	if _, err := a.tx.Exec(ctx, `INSERT INTO bin_pins(asset_id,deletion_id,exclusive)
@@ -204,6 +197,28 @@ func (a fileAccess) binTrash(ctx context.Context, project string, cmd binCommand
 	outcome.Versions[t.DeletionID] = 1
 	outcome.RecoverUntil[t.DeletionID] = recoverUntil
 	return nil
+}
+
+func (a fileAccess) insertBinEntry(ctx context.Context, project, operation string, t *binTrash, deletedAt time.Time, deletedBy *string, deadline time.Time, revision *int) error {
+	_, err := a.tx.Exec(ctx, `INSERT INTO bin_entries(deletion_id,project_id,entity_kind,entity_id,object_id,deleted_at,deleted_by,recover_until,
+ manifest_schema,manifest_sha256,coverage_missing,source_revision,operation_id,logical_bytes,chunk_count,display_salt,display_ciphertext,manifest_salt,manifest_ciphertext,committed_revision)
+ VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20)`,
+		t.DeletionID, project, t.EntityKind, t.EntityID, t.ObjectID, deletedAt, deletedBy, deadline, t.ManifestSchema, t.ManifestSHA256,
+		[]string{}, t.SourceRevision, operation, t.LogicalBytes, t.ChunkCount, t.Display.Salt, t.Display.Ciphertext, t.Manifest.Salt, t.Manifest.Ciphertext, revision)
+	return err
+}
+
+func (a fileAccess) commitBinChunks(ctx context.Context, project string, t *binTrash) error {
+	tag, err := a.tx.Exec(ctx, `UPDATE bin_chunks SET committed=true WHERE deletion_id=$1 AND project_id=$2 AND NOT committed AND idx<$3`,
+		t.DeletionID, project, t.ChunkCount)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() != int64(t.ChunkCount) {
+		return errBinIncomplete
+	}
+	_, err = a.tx.Exec(ctx, `DELETE FROM bin_chunks WHERE deletion_id=$1 AND project_id=$2 AND NOT committed`, t.DeletionID, project)
+	return err
 }
 
 func validExclusiveAssets(t *binTrash) bool {

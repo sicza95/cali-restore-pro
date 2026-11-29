@@ -256,13 +256,28 @@ func validBinCommand(cmd binCommand) bool {
 			return false
 		}
 	}
-	t := cmd.Trash
 	if cmd.Intent != "trash" {
-		return t == nil && len(cmd.DeletionIDs) > 0
+		if cmd.Trash != nil || len(cmd.DeletionIDs) == 0 {
+			return false
+		}
+		if len(cmd.Splits) > 0 && (cmd.Intent != "restore" || cmd.Head == nil) {
+			return false
+		}
+		for _, split := range cmd.Splits {
+			if !httpjson.UUID(split.AncestorDeletionID) || !validBinTrash(&split.binTrash) {
+				return false
+			}
+		}
+		return true
 	}
+	return len(cmd.Splits) == 0 && validBinTrash(cmd.Trash)
+}
+
+func validBinTrash(t *binTrash) bool {
 	if t == nil || !httpjson.UUID(t.DeletionID) || !httpjson.UUID(t.EntityID) || !hexDigest.MatchString(t.ManifestSHA256) ||
 		t.ManifestSchema < 1 || t.SourceRevision < 0 || t.LogicalBytes < 0 || t.ChunkCount < 1 || t.ChunkCount > 64 || len(t.Assets) > 10000 ||
-		len(t.Display.Salt) != 32 || len(t.Manifest.Salt) != 32 || len(t.Display.Ciphertext) < 16 || len(t.Manifest.Ciphertext) < 16 ||
+		len(t.Display.Salt) != 32 || len(t.Manifest.Salt) != 32 || len(t.Display.Ciphertext) < 16 || len(t.Display.Ciphertext) > 65552 ||
+		len(t.Manifest.Ciphertext) < 16 || len(t.Manifest.Ciphertext) > 1048600 ||
 		!validExclusiveAssets(t) {
 		return false
 	}

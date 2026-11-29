@@ -12431,6 +12431,94 @@
           }
         }
       },
+      "BinSplit": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "ancestorDeletionId",
+          "deletionId",
+          "entityKind",
+          "entityId",
+          "manifestSchema",
+          "manifestSha256",
+          "coverageMissing",
+          "sourceRevision",
+          "logicalBytes",
+          "chunkCount",
+          "assets",
+          "display",
+          "manifest"
+        ],
+        "properties": {
+          "ancestorDeletionId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "deletionId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "entityKind": {
+            "enum": ["object", "surface"]
+          },
+          "entityId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "objectId": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "manifestSchema": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "manifestSha256": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "coverageMissing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "sourceRevision": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "logicalBytes": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "chunkCount": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 64
+          },
+          "assets": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "maxItems": 10000
+          },
+          "display": {
+            "$ref": "#/components/schemas/BinSealed"
+          },
+          "manifest": {
+            "$ref": "#/components/schemas/BinSealed"
+          }
+        }
+      },
       "BinCommand": {
         "type": "object",
         "additionalProperties": false,
@@ -12483,6 +12571,13 @@
                 "type": "null"
               }
             ]
+          },
+          "splits": {
+            "type": "array",
+            "description": "Retained children of ancestors restored by this command. The server inherits their deletion metadata and pins from the ancestor.",
+            "items": {
+              "$ref": "#/components/schemas/BinSplit"
+            }
           },
           "trash": {
             "anyOf": [

@@ -2,7 +2,7 @@ import type { BinDetail } from '../../api';
 import { aead, plaintextCode } from '../../vault/aead';
 import { importCode, open } from '../../vault/crypto';
 import type { LocalVault } from '../../vault/vault';
-import { validateProject } from '../projects';
+import { upgradeProject, validateProject } from '../projects';
 import { openRevision, RevisionError } from '../revisions';
 import type { Project } from '../types';
 import { decodeBundle } from './bundle';
@@ -11,6 +11,7 @@ import { hostedRemote } from './hosted-remote';
 import { downloadBinAssets } from './hosted-assets';
 import { planRestore } from './plan-restore';
 import type { BinCommandContext } from './plan-trash';
+import type { RestoreOptions } from './restore-prep';
 import type { BinTarget } from './selection';
 import type { BinEntityRef, BinEntry, BinManifest } from './types';
 import { canonical } from './digest';
@@ -34,6 +35,8 @@ export function checkDetail(
   }
   if (detail.entityKind === 'object')
     return { kind: 'object', projectId, objectId: detail.entityId };
+  if (detail.entityKind === 'project' && detail.entityId === projectId && !detail.legacy)
+    return { kind: 'project', projectId };
   if (detail.entityKind === 'surface' && detail.objectId)
     return { kind: 'surface', projectId, objectId: detail.objectId, surfaceId: detail.entityId };
   throw new BinError('incomplete_recovery');
@@ -47,7 +50,8 @@ export async function prepareHostedRestore(
   target: Target,
   options: {
     targets?: readonly Target[];
-    throughProject?: boolean;
+    generated?: readonly Target[];
+    throughProject?: Target;
     inspect?: (entry: BinEntry) => BinCommandContext;
   } = {},
 ) {
@@ -64,8 +68,26 @@ export async function prepareHostedRestore(
   )
     throw new BinError('pending_sync');
 
+  let hostedProject: RestoreOptions['hostedProject'];
+  if (options.throughProject || (!options.targets && !options.inspect)) {
+    const whole = (await remote.catalog(organisationId)).find(
+      (row) =>
+        row.projectId === projectId && row.entityKind === 'project' && row.state === 'retained',
+    );
+    if (
+      options.throughProject &&
+      (whole?.deletionId !== options.throughProject.deletionId ||
+        whole.version !== options.throughProject.version)
+    )
+      throw new BinError('stale_revision');
+    if (whole)
+      hostedProject = {
+        target: { deletionId: whole.deletionId, version: whole.version },
+        legacy: whole.legacy,
+      };
+  }
   const state = await (
-    options.throughProject ? remote.restoreHead(target.deletionId) : queue.readRemote(projectId)
+    hostedProject ? remote.restoreHead(target.deletionId) : queue.readRemote(projectId)
   ).catch((error: unknown) => {
     if (error instanceof RevisionError && [401, 403, 404].includes(error.status))
       throw new BinError('forbidden');
@@ -74,12 +96,12 @@ export async function prepareHostedRestore(
   const head = state.head;
   if (!head || head.epoch !== state.epoch || (checkpoint && checkpoint.epoch !== head.epoch))
     throw new BinError('pending_sync');
-  const key = aead.enabled
-    ? await queue.projectKey(projectId, head.epoch).catch(() => {
+  const code = aead.enabled
+    ? await queue.projectCode(projectId, head.epoch).catch(() => {
         throw new BinError('incomplete_recovery');
       })
-    : { epoch: head.epoch, key: await importCode(plaintextCode) };
-  if (!checkpoint && aead.enabled) throw new BinError('pending_sync');
+    : plaintextCode;
+  const key = { epoch: head.epoch, key: await importCode(code) };
 
   const text = await openRevision(projectId, head, key);
   const graph = validateProject(JSON.parse(text) as Project, projectId);
@@ -89,6 +111,12 @@ export async function prepareHostedRestore(
     const detail = await remote.detail(item.deletionId);
     targets.push({ detail, entity: checkDetail(detail, projectId, item) });
   }
+  if (hostedProject && !hostedProject.legacy) {
+    const detail = await remote.detail(hostedProject.target.deletionId);
+    const entity = checkDetail(detail, projectId, hostedProject.target);
+    if (entity.kind !== 'project') throw new BinError('incomplete_recovery');
+    targets.push({ detail, entity });
+  }
   for (const { entity } of [...targets]) {
     if (
       entity.kind === 'surface' &&
@@ -97,8 +125,18 @@ export async function prepareHostedRestore(
         ({ entity: parent }) => parent.kind === 'object' && parent.objectId === entity.objectId,
       )
     ) {
-      if (options.targets) throw new BinError('missing_parent', { objectId: entity.objectId });
-      targets.push(await hostedAncestor(remote, organisationId, projectId, entity.objectId));
+      if (options.targets && !options.generated?.length)
+        throw new BinError('missing_parent', { objectId: entity.objectId });
+      const ancestor = await hostedAncestor(remote, organisationId, projectId, entity.objectId);
+      if (
+        options.targets &&
+        !options.generated?.some(
+          ({ deletionId, version }) =>
+            deletionId === ancestor.detail.deletionId && version === ancestor.detail.version,
+        )
+      )
+        throw new BinError('stale_revision');
+      targets.push(ancestor);
     }
   }
 
@@ -110,31 +148,35 @@ export async function prepareHostedRestore(
     );
   if (options.inspect) {
     const entry = recovered[0]!.sealed.row.entry;
-    return planRestore(
+    const captured = new Map(
+      recovered.map(({ sealed, captured }) => [sealed.row.entry.deletionId, captured]),
+    );
+    const whole = hostedProject && !hostedProject.legacy && hostedProject.target.deletionId;
+    if (whole) captured.set(whole, upgradeProject(graph));
+    const plan = planRestore(
       {
-        project: { ...graph, revision: head.revision },
+        project: whole ? null : { ...graph, revision: head.revision },
         entry,
         catalog: recovered.map(({ sealed }) => sealed.row.entry),
-        payloads: new Map(
-          recovered.map(({ sealed, captured }) => [sealed.row.entry.deletionId, captured]),
-        ),
+        payloads: captured,
       },
       options.inspect(entry),
-    ).group;
+    );
+    return { group: plan.group, hostedProject };
   }
   // A deleted hosted project keeps the originals pinned until the atomic restore. The
   // ordinary original reader opens again with the project, and can load them on demand.
-  if (!options.throughProject)
+  if (!hostedProject)
     for (const { sealed } of recovered) await downloadBinAssets(vault, projectId, sealed.pins);
   for (const { sealed } of recovered) await store.retain(sealed);
   if (!checkpoint) {
-    if (!(await queue.acceptKey(projectId, head, plaintextCode, text)))
-      throw new BinError('stale_revision');
+    if (!(await queue.acceptKey(projectId, head, code, text))) throw new BinError('stale_revision');
   } else if (head.revision !== checkpoint.revision) {
     if (head.revision < checkpoint.revision) throw new BinError('stale_revision');
     const next = await store.sealProject(projectId, checkpoint.localRevision + 1, text);
     await vault.binOutbox().refreshProject(checkpoint, next, head);
   }
+  return { hostedProject };
 }
 
 /** The retained hosted object a surface restore needs; it returns in the same command. */

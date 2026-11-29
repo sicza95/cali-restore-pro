@@ -15,6 +15,7 @@ export type BatchGroup = {
   operationId: string;
   projectId: string;
   targets: BatchItem[];
+  selected: BatchItem[];
   effects: BatchItem[];
 };
 export type BatchBlocked = { item: BatchItem; error: unknown };
@@ -31,6 +32,37 @@ const unique = (items: readonly BatchItem[]) => [
   ...new Map(items.map((item) => [item.deletionId, item])).values(),
 ];
 
+function restoreGroups(
+  targets: BatchItem[],
+  explicit: ReadonlySet<string>,
+  dependencies: ReadonlyMap<string, readonly BatchItem[]>,
+  limit: number,
+  add: (targets: BatchItem[]) => void,
+) {
+  const route = new Map(targets.map((item) => [item.deletionId, item]));
+  const scheduled = new Set<string>();
+  const splitProject = targets.some(
+    (item) => item.kind === 'project' && !explicit.has(item.deletionId),
+  );
+  let group: BatchItem[] = [];
+  for (const item of targets) {
+    if (!explicit.has(item.deletionId) || scheduled.has(item.deletionId)) continue;
+    const required = unique(dependencies.get(item.deletionId) ?? []).flatMap(({ deletionId }) => {
+      const ancestor = route.get(deletionId);
+      return ancestor && !scheduled.has(deletionId) ? [ancestor] : [];
+    });
+    if (group.length && group.length + required.length + 1 > limit) {
+      add(group);
+      group = [];
+      // After a project split, a later surface can need its newly retained object.
+      if (splitProject && limit === binBatchSize) limit = Math.floor(limit / 2);
+    }
+    group.push(...required, item);
+    for (const row of [...required, item]) scheduled.add(row.deletionId);
+  }
+  if (group.length) add(group);
+}
+
 /** Dependencies enter the schedule once, ahead of their children. Project purge is one command. */
 export function groupBatch(
   action: BatchAction,
@@ -39,6 +71,7 @@ export function groupBatch(
   dependencies: ReadonlyMap<string, readonly BatchItem[]> = new Map(),
 ): BatchGroup[] {
   const projects = new Map<string, BatchItem[]>();
+  const explicit = new Set(eligible.map(({ deletionId }) => deletionId));
   for (const item of eligible) {
     const rows = projects.get(item.projectId) ?? [];
     rows.push(item, ...(dependencies.get(item.deletionId) ?? []));
@@ -47,7 +80,13 @@ export function groupBatch(
   const groups: BatchGroup[] = [];
   for (const [projectId, rows] of projects) {
     const add = (targets: BatchItem[], effects = targets) =>
-      groups.push({ projectId, operationId: crypto.randomUUID(), targets, effects });
+      groups.push({
+        projectId,
+        operationId: crypto.randomUUID(),
+        targets,
+        selected: targets.filter(({ deletionId }) => explicit.has(deletionId)),
+        effects,
+      });
     const whole = rows.find((item) => item.kind === 'project');
     const covered = new Set<string>();
     if (action === 'purge' && whole) {
@@ -74,6 +113,10 @@ export function groupBatch(
     }
     for (const [route, targets] of routes) {
       const size = route === 'hosted-project' || route === 'queued' ? 1 : binBatchSize;
+      if (action === 'restore') {
+        restoreGroups(targets, explicit, dependencies, size, add);
+        continue;
+      }
       for (let start = 0; start < targets.length; start += size)
         add(targets.slice(start, start + size));
     }

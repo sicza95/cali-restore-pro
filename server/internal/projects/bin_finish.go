@@ -120,11 +120,6 @@ func (a fileAccess) binFinish(ctx context.Context, project string, cmd binComman
 			return err
 		}
 	}
-	if action == binRestore || a.bin.Collection {
-		if err := releaseBinPayloads(ctx, a.tx, append(ids, outcome.Cascaded...)); err != nil {
-			return err
-		}
-	}
 	switch {
 	case whole && action == binRestore:
 		tag, err := a.tx.Exec(ctx, `DELETE FROM project_deletions WHERE id=$1 AND recover_until>clock_timestamp() AND purged_at IS NULL AND forced_account_id IS NULL`, project)
@@ -152,6 +147,14 @@ func (a fileAccess) binFinish(ctx context.Context, project string, cmd binComman
 			return err
 		}
 		outcome.Head = state.Head
+	}
+	if len(cmd.Splits) != 0 {
+		if err := a.createBinSplits(ctx, project, cmd, rows, outcome); err != nil {
+			return err
+		}
+	}
+	if action == binRestore || a.bin.Collection {
+		return releaseBinPayloads(ctx, a.tx, append(ids, outcome.Cascaded...))
 	}
 	return nil
 }

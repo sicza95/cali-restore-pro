@@ -25,7 +25,14 @@ export const epoch = '22222222-2222-4222-8222-222222222222';
 export const deadline = '2027-01-01T00:00:00Z';
 
 type Fail = { status: number; error: string } | 'lost' | 'unsent';
-type Retained = { trash: NonNullable<HostedCommand['trash']>; version: number };
+type Retained = {
+  trash: NonNullable<HostedCommand['trash']>;
+  version: number;
+  deletedAt: string;
+  deletedBy: string | null;
+  recoverUntil: string;
+  legacy?: boolean;
+};
 const capabilities: BinDetail['capabilities'] = {
   read: { allowed: true },
   restore: { allowed: true },
@@ -76,7 +83,15 @@ async function server(input: string | URL | Request, init?: RequestInit) {
     return Response.json(saved.outcome);
   }
   if (path.endsWith('/revision')) {
-    if (init?.method === 'GET') return Response.json({ epoch, head: fake.savedHead });
+    if (init?.method === 'GET') {
+      if (path.startsWith('/api/v1/bin/')) {
+        const entry = fake.retained.get(path.split('/').at(-2)!);
+        if (!entry || entry.trash.entityKind === 'project')
+          return new Response(null, { status: 404 });
+      } else if ([...fake.retained.values()].some(({ trash }) => trash.entityKind === 'project'))
+        return new Response(null, { status: 404 });
+      return Response.json({ epoch, head: fake.savedHead });
+    }
     fake.projectId = path.split('/').at(-2)!;
     const write = body as RevisionWrite;
     fake.revisions.push(write);
@@ -96,13 +111,13 @@ async function server(input: string | URL | Request, init?: RequestInit) {
     return new Response(null, { status: 204 });
   }
   if (path.startsWith('/api/v1/organisations/')) {
-    const entries = [...fake.retained].reverse().map(([deletionId, { trash, version }]) => ({
+    const entries = [...fake.retained].reverse().map(([deletionId, { trash, ...metadata }]) => ({
       ...trash,
       deletionId,
       projectId: fake.projectId,
       state: 'retained',
-      version,
       legacy: false,
+      ...metadata,
       capabilities: fake.capabilities,
     }));
     return Response.json({
@@ -115,15 +130,14 @@ async function server(input: string | URL | Request, init?: RequestInit) {
   if (path.startsWith('/api/v1/bin/')) {
     const [, , , , deletion, , index] = path.split('/');
     if (index) return new Response(atob(fake.chunks.get(`${deletion}/${index}`)!.body));
-    const trash = fake.commands.find((cmd) => cmd.trash?.deletionId === deletion)!.trash!;
+    const retained = fake.retained.get(deletion!);
+    if (!retained || retained.legacy) return new Response(null, { status: 404 });
+    const { trash, ...metadata } = retained;
     return Response.json({
       ...trash,
       projectId: fake.projectId,
       state: 'retained',
-      version: fake.retained.get(deletion!)?.version ?? 1,
-      deletedAt: new Date().toISOString(),
-      deletedBy: account,
-      recoverUntil: deadline,
+      ...metadata,
       capabilities: fake.capabilities,
     });
   }
@@ -140,18 +154,53 @@ async function server(input: string | URL | Request, init?: RequestInit) {
     return Response.json({ error: fail.error }, { status: fail.status });
   if (command.head && command.head.expected !== fake.head)
     return Response.json({ error: 'stale_revision' }, { status: 409 });
-  if (command.head) fake.savedHead = { ...command.head, revision: ++fake.head };
   const versions: Record<string, number> = {};
+  const recoverUntil: Record<string, string> = {};
+  const splits = [];
+  for (const split of command.splits ?? []) {
+    const parent = fake.retained.get(split.ancestorDeletionId);
+    if (
+      !parent ||
+      !command.deletionIds.includes(split.ancestorDeletionId) ||
+      Array.from({ length: split.chunkCount }, (_, i) => i).some(
+        (i) => !fake.chunks.has(`${split.deletionId}/${i}`),
+      )
+    )
+      return Response.json({ error: 'incomplete_recovery' }, { status: 409 });
+    splits.push({ ...parent, trash: split, version: 1 });
+  }
+  if (command.head) fake.savedHead = { ...command.head, revision: ++fake.head };
+  const cascade =
+    command.intent === 'purge' &&
+    command.deletionIds.some((id) => fake.retained.get(id)?.trash.entityKind === 'project')
+      ? [...fake.retained.keys()].filter((id) => !command.deletionIds.includes(id))
+      : [];
   for (const id of command.deletionIds) {
     versions[id] = command.intent === 'trash' ? 1 : (command.expectedVersions[id] ?? 0) + 1;
-    if (command.trash) fake.retained.set(id, { trash: command.trash, version: 1 });
-    else fake.retained.delete(id);
+    if (command.trash) {
+      fake.retained.set(id, {
+        trash: command.trash,
+        version: 1,
+        deletedAt: new Date().toISOString(),
+        deletedBy: account,
+        recoverUntil: deadline,
+      });
+      recoverUntil[id] = deadline;
+    } else fake.retained.delete(id);
+  }
+  for (const id of cascade) fake.retained.delete(id);
+  for (const split of splits) {
+    const id = split.trash.deletionId;
+    fake.retained.set(id, split);
+    fake.committed.add(id);
+    versions[id] = 1;
+    recoverUntil[id] = split.recoverUntil;
   }
   const id = command.deletionIds[0]!;
   const outcome = {
     versions,
-    cascaded: [],
-    recoverUntil: command.intent === 'trash' ? { [id]: deadline } : {},
+    cascaded: cascade,
+    recoverUntil,
     head: command.head ? { ...command.head, revision: fake.head } : null,
   };
   fake.receipts.set(command.operationId, { digest: command.digest, outcome });

@@ -35,7 +35,13 @@ export type HostedCommand = {
   expectedVersions: Record<string, number>;
   head: RevisionWrite | null;
   trash: HostedTrash | null;
+  splits?: HostedSplit[];
   expectedCascade?: Record<string, number>;
+};
+
+export type HostedSplit = Omit<HostedTrash, 'entityKind' | 'exclusiveAssets'> & {
+  ancestorDeletionId: string;
+  entityKind: 'object' | 'surface';
 };
 
 export type HostedOutcome = {

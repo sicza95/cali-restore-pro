@@ -289,8 +289,8 @@ export function localBin(
       target: { deletionId: string; version: number },
     ) {
       token();
-      await prepareHostedRestore(vault, organisation, project, target);
-      return restore(target.deletionId);
+      const { hostedProject } = await prepareHostedRestore(vault, organisation, project, target);
+      return restore(target.deletionId, { hostedProject });
     },
     /** Sends queued hosted commands; true when something should be retried later. */
     dispatch: (csrfToken: string) => hosted().dispatch(csrfToken),
