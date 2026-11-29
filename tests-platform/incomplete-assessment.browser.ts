@@ -30,6 +30,9 @@ test('empty and partial assessments survive reopening and a draft estimate workb
       const { measuredAssessments } = (await load(
         '/tests-platform/fixtures/measured-assessment.ts',
       )) as typeof import('./fixtures/measured-assessment');
+      const { migrateAssessmentLayers } = (await load(
+        '/src/platform/projects/assessment-layer-migration.ts',
+      )) as typeof import('../src/platform/projects/assessment-layer-migration');
       const vault = new LocalVault(owner, () => undefined);
       try {
         await vault.openWithoutKey();
@@ -50,7 +53,8 @@ test('empty and partial assessments survive reopening and a draft estimate workb
         const reopened = (await localProjects(vault).list()).find(({ id }) => id === saved.id)!;
         return {
           path: '/projects/' + saved.id,
-          expected: JSON.stringify(current),
+          // Saving persists the layer purpose migration (#156).
+          expected: JSON.stringify(migrateAssessmentLayers(current, partial.id)),
           actual: JSON.stringify(reopened.objects[0]!.surfaces[1]!.assessments![0]),
           empty: reopened.objects[0]!.surfaces[0]!.assessments ?? [],
         };

@@ -13,6 +13,6 @@ export async function expectNoticeFollowsLanguage(page: Page, notice: Notice) {
   for (const lang of ['en', 'hu', 'en'] as const) {
     await chooseLanguage(page, lang);
     const copy = drawingCopy(lang);
-    await expect(status, `drawing notice ${lang}`).toHaveText(`${copy[notice]} · ${copy.damage}`);
+    await expect(status, `drawing notice ${lang}`).toHaveText(`${copy[notice]} · ${copy.phase}`);
   }
 }
