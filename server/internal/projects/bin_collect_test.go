@@ -144,25 +144,21 @@ func TestPostgresBinCollectionRollbackAndNewPin(t *testing.T) {
 	f.assert("SELECT attempts=0 FROM bin_collections WHERE asset_id=$1", photo)
 
 	// Inject a pin between attempts so the worker itself must reject the job.
-	// The new trash moves the head; pretend the job matches it so the pin decides.
+	// The new trash moves the head, but its live reference set is still empty.
 	retained := f.trash("object", nil, nil)
 	f.exec("INSERT INTO bin_pins(asset_id,deletion_id) VALUES($1,$2)", photo, retained)
-	f.exec("UPDATE bin_collections SET committed_revision=(SELECT revision FROM project_revision_heads WHERE project_id=$2) WHERE asset_id=$1",
-		photo, f.project)
 	f.worker()
 	f.assert("SELECT NOT EXISTS(SELECT 1 FROM bin_collections WHERE asset_id=$1)", photo)
 	f.photoReadable(photo)
 	f.ok(f.run(f.finish("restore", f.head(), retained)))
 }
 
-// A revision committed after the trash may reference the photo again, for
-// example a device publishing its own copy after a sync conflict. The server
-// cannot read the graph, so the claim no longer holds and the photo stays.
-func TestPostgresBinCollectionKeepsPhotoAfterLaterRevision(t *testing.T) {
+// Missing declarations from old clients must replace any known set with NULL.
+func TestPostgresBinCollectionKeepsPhotoWithoutDeclaration(t *testing.T) {
 	f := newBinFixture(t)
 	photo := f.photo()
 	entry := f.trash("surface", []string{photo}, []string{photo})
-	f.commitRevision()
+	f.commitLegacyRevision()
 	f.ok(f.run(f.finish("purge", nil, entry)))
 	f.assert("SELECT committed_revision=1 FROM bin_collections WHERE asset_id=$1", photo)
 	f.due(photo)
@@ -175,7 +171,7 @@ func TestPostgresBinCollectionKeepsPhotoAfterLaterRevision(t *testing.T) {
 	// Expiry takes the same path as a requested purge.
 	other := f.photo()
 	expired := f.trash("object", []string{other}, []string{other})
-	f.commitRevision()
+	f.commitLegacyRevision()
 	f.exec("UPDATE bin_entries SET recover_until=clock_timestamp() WHERE deletion_id=$1", expired)
 	f.worker()
 	f.assert("SELECT state='purged' FROM bin_entries WHERE deletion_id=$1", expired)

@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"slices"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/sicza95/cali-restore-pro/server/internal/httpjson"
@@ -40,6 +41,8 @@ type revisionWrite struct {
 	Epoch    string `json:"epoch"`
 	// SourceRevision is the head the submitted graph was based on before any conflict review.
 	SourceRevision *int `json:"sourceRevision,omitempty"`
+	// Nil (including JSON null) is a legacy head with unknown asset references.
+	ReferencedAssets []string `json:"referencedAssets"`
 }
 
 func (a fileAccess) projectRevision(ctx context.Context, project string, next *revisionWrite) (revisionState, error) {
@@ -59,8 +62,9 @@ func (a fileAccess) revisionHead(ctx context.Context, project string, next *revi
 		return state, err
 	}
 	var head revisionHead
-	err := a.tx.QueryRow(ctx, `SELECT revision,epoch::text,salt,ciphertext FROM project_revision_heads WHERE project_id=$1`, project).
-		Scan(&head.Revision, &head.Epoch, &head.Salt, &head.Ciphertext)
+	var storedAssets []string
+	err := a.tx.QueryRow(ctx, `SELECT revision,epoch::text,salt,ciphertext,referenced_assets FROM project_revision_heads WHERE project_id=$1`, project).
+		Scan(&head.Revision, &head.Epoch, &head.Salt, &head.Ciphertext, &storedAssets)
 	if err == nil {
 		state.Head = &head
 	} else if !errors.Is(err, pgx.ErrNoRows) {
@@ -68,6 +72,10 @@ func (a fileAccess) revisionHead(ctx context.Context, project string, next *revi
 	}
 	if next == nil {
 		return state, nil
+	}
+	refs, err := revisionAssets(next.ReferencedAssets)
+	if err != nil {
+		return state, err
 	}
 	if host == nil {
 		return state, identity.ErrForbidden
@@ -103,10 +111,14 @@ func (a fileAccess) revisionHead(ctx context.Context, project string, next *revi
 		// A lost response can replay the identical sealed request. Only the
 		// current head can acknowledge a replay, and only in its current epoch.
 		if !binChange && head.Revision == expected+1 && head.Epoch == next.Epoch &&
-			bytes.Equal(head.Salt, next.Salt) && bytes.Equal(head.Ciphertext, next.Ciphertext) {
+			bytes.Equal(head.Salt, next.Salt) && bytes.Equal(head.Ciphertext, next.Ciphertext) &&
+			(storedAssets == nil) == (refs == nil) && slices.Equal(storedAssets, refs) {
 			return state, nil
 		}
 		return state, errRevisionConflict
+	}
+	if err := a.validateRevisionAssets(ctx, project, refs); err != nil {
+		return state, err
 	}
 	hostAccess := a
 	hostAccess.account = *host
@@ -117,10 +129,11 @@ func (a fileAccess) revisionHead(ctx context.Context, project string, next *revi
 	if used-int64(len(head.Salt)+len(head.Ciphertext))+int64(len(next.Salt)+len(next.Ciphertext)) > quota {
 		return state, errFileQuota
 	}
-	_, err = a.tx.Exec(ctx, `INSERT INTO project_revision_heads (project_id,revision,epoch,salt,ciphertext)
- VALUES ($1,$2,$3,$4,$5) ON CONFLICT (project_id) DO UPDATE
- SET revision=excluded.revision,epoch=excluded.epoch,salt=excluded.salt,ciphertext=excluded.ciphertext`,
-		project, expected+1, next.Epoch, next.Salt, next.Ciphertext)
+	_, err = a.tx.Exec(ctx, `INSERT INTO project_revision_heads (project_id,revision,epoch,salt,ciphertext,referenced_assets)
+ VALUES ($1,$2,$3,$4,$5,$6) ON CONFLICT (project_id) DO UPDATE
+ SET revision=excluded.revision,epoch=excluded.epoch,salt=excluded.salt,ciphertext=excluded.ciphertext,
+ referenced_assets=excluded.referenced_assets`,
+		project, expected+1, next.Epoch, next.Salt, next.Ciphertext, refs)
 	state.Head = &revisionHead{revisionCiphertext: next.revisionCiphertext, Revision: expected + 1, Epoch: next.Epoch}
 	if err == nil && binChange {
 		state.BinRevisionFloor = state.Head.Revision
@@ -140,7 +153,7 @@ func (h *HTTP) revisionRoutes(route func(string, bool, http.HandlerFunc)) {
 		var next *revisionWrite
 		if r.Method == http.MethodPut {
 			next = new(revisionWrite)
-			if !httpjson.DecodeBounded(w, r, next, 90*1024) {
+			if !httpjson.DecodeBounded(w, r, next, 512*1024) {
 				return
 			}
 			if next.Expected == nil || *next.Expected < 0 || *next.Expected >= 2147483647 ||

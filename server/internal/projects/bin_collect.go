@@ -33,13 +33,9 @@ func (a fileAccess) invalidateBinCollections(ctx context.Context, deletion strin
 
 // collectBinAssets processes one due job under the lifecycle write lock.
 //
-// An exclusive claim was computed by the client against the head its trash
-// committed. The server cannot read later heads, and any later revision may
-// reference the photo again: a device publishing its own copy after a sync
-// conflict, a cover or logo pointing at an existing attachment, a rebased
-// offline change. So a job is honoured only while the project head is still
-// that revision. Otherwise the job is dropped and the photo stays committed;
-// an unreferenced photo kept this way costs storage, never data.
+// The claiming trash identifies candidates; the current head's declared asset
+// set decides whether they remain live after subsequent edits. An absent head
+// or declaration is uncertainty and always keeps the photo.
 func collectBinAssets(ctx context.Context, tx pgx.Tx) error {
 	var asset, project string
 	var committed int
@@ -51,26 +47,27 @@ func collectBinAssets(ctx context.Context, tx pgx.Tx) error {
 	if err != nil {
 		return err
 	}
-	var current, eligible, leased bool
+	var unreferenced, eligible, leased bool
 	// Revision writes hold the shared lifecycle lock, so the head cannot move
 	// between this check and the tombstone.
 	err = tx.QueryRow(ctx, `SELECT
- EXISTS (SELECT 1 FROM project_revision_heads WHERE project_id=$2 AND revision=$3),
+ EXISTS (SELECT 1 FROM project_revision_heads WHERE project_id=$2
+  AND referenced_assets IS NOT NULL AND NOT ($1=ANY(referenced_assets))),
  EXISTS (SELECT 1 FROM encrypted_files WHERE id=$1 AND project_id=$2 AND state='committed')
  AND NOT EXISTS (SELECT 1 FROM bin_pins p JOIN bin_entries e ON e.deletion_id=p.deletion_id
   WHERE p.asset_id=$1 AND e.state='retained')
  AND NOT EXISTS (SELECT 1 FROM invitation_originals WHERE file_id=$1)
  AND NOT EXISTS (SELECT 1 FROM retired_originals WHERE file_id=$1),
  EXISTS (SELECT 1 FROM bin_chunks WHERE project_id=$2 AND NOT committed)
- OR EXISTS (SELECT 1 FROM project_deletions WHERE id=$2 AND purged_at IS NULL)`, asset, project, committed).Scan(&current, &eligible, &leased)
+ OR EXISTS (SELECT 1 FROM project_deletions WHERE id=$2 AND purged_at IS NULL)`, asset, project).Scan(&unreferenced, &eligible, &leased)
 	if err != nil {
 		return err
 	}
-	if !current {
-		slog.Info("bin collection kept a photo: project head moved past its trash",
-			"event", "bin_collection_superseded", "project", project, "asset", asset, "trash_revision", committed)
+	if !unreferenced {
+		slog.Info("bin collection kept a photo: current references are live or unknown",
+			"event", "bin_collection_referenced_or_unknown", "project", project, "asset", asset, "trash_revision", committed)
 	}
-	if current && eligible {
+	if unreferenced && eligible {
 		if leased {
 			_, err := tx.Exec(ctx, `UPDATE bin_collections SET not_before=clock_timestamp()+$2::interval,attempts=attempts+1
  WHERE asset_id=$1`, asset, binCollectionGrace)

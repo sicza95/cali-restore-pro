@@ -2,6 +2,7 @@ import { IDBFactory } from 'fake-indexeddb';
 import 'fake-indexeddb/auto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { RevisionError, openRevision, revisionBlockFor } from '../projects/revisions';
+import { newProject } from '../projects/projects';
 import type { RevisionKey, RevisionState, RevisionWrite } from '../projects/revisions';
 import { importCode, newCode } from './crypto';
 import { revisionQueue } from './revision-queue';
@@ -224,7 +225,9 @@ describe('revisionQueue', () => {
 it('retains queued edits and cloud checkpoints while paused, including after reopening', async () => {
   const q = queue();
   await q.enableEditor(projectA, epoch);
-  await q.stageEditor((await q.checkpoints())[0]!, 1, key, 'queued local work');
+  const project = { ...newProject('Queued local work', 'Object', 'Surface', 'EUR'), id: projectA };
+  project.objects[0]!.surfaces[0]!.images = [{ id: projectB, role: 'mapping' }];
+  await q.stageEditor((await q.checkpoints())[0]!, 1, key, JSON.stringify(project));
   await q.setPaused(projectA, true);
   const reopened = queue();
   await reopened.retry('csrf');
@@ -234,6 +237,7 @@ it('retains queued edits and cloud checkpoints while paused, including after reo
   await reopened.setPaused(projectA, false);
   await reopened.retry('csrf');
   expect(writes).toHaveLength(1);
+  expect(writes[0]?.body.referencedAssets).toEqual([projectB]);
   expect(await reopened.drafts()).toEqual([]);
 });
 

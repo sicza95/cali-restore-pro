@@ -56,6 +56,7 @@ it('claims only the deleted surface photo absent from the new head and saved doc
     expect.arrayContaining([ids.photoA, ids.photoB, historical]),
   );
   expect(command.trash?.exclusiveAssets).toEqual([ids.photoB]);
+  expect(command.head?.referencedAssets).toEqual([ids.photoA]);
   const { digest, ...body } = command;
   const { commandDigest } = await import('./hosted-remote');
   expect(await commandDigest(body)).toBe(digest);
@@ -108,6 +109,7 @@ it('syncs an ordinary draft before a one-time Bin command without resuming autom
   await bin().syncOnce(project.id);
 
   expect(fake.revisions).toHaveLength(2);
+  expect(fake.revisions[1]?.referencedAssets).toEqual([]);
   expect(fake.commands).toHaveLength(1);
   expect(fake.commands[0]?.head).toMatchObject({ expected: 2 });
   expect(await checkpoint()).toMatchObject({

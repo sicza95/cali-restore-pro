@@ -4,7 +4,7 @@ import type { SyncCheckpoint } from '../../vault/revision-queue';
 import type { LocalVault } from '../../vault/vault';
 import { projectAssetIds } from '../browser/assets';
 import { upgradeProject } from '../projects';
-import { sealRevision } from '../revisions';
+import { sealProjectRevision } from '../revision-assets';
 import type { SavedProject } from '../types';
 import { binWriterProtocol } from './constants';
 import { BinError } from './errors';
@@ -59,7 +59,7 @@ export async function sealTrash(vault: LocalVault, row: BinOutboxRow, checkpoint
     intent: 'trash',
     deletionIds: [id],
     expectedVersions: {},
-    head: await sealRevision(row.projectId, headBase(checkpoint), key, current.text),
+    head: await sealProjectRevision(row.projectId, headBase(checkpoint), key, current.text),
     trash: {
       deletionId: id,
       entityKind: ref.kind,

@@ -107,8 +107,8 @@ func TestPostgresBinPhysicalCleanupSwitch(t *testing.T) {
 	f.service = New(f.service.pool, f.service.accounts)
 	f.worker()
 	f.assert("SELECT state='purged' AND purge_reason='expired' FROM bin_entries WHERE deletion_id=$1", expired)
-	// The later trash moved the head past the one that claimed requestedPhoto, so it stays.
-	f.assert("SELECT state='committed' FROM encrypted_files WHERE id=$1", requestedPhoto)
+	// The later trash declares no live assets, so the earlier claim is collectable.
+	f.assert("SELECT state='cancelled' FROM encrypted_files WHERE id=$1", requestedPhoto)
 	f.assert("SELECT NOT EXISTS(SELECT 1 FROM bin_collections WHERE asset_id=$1)", requestedPhoto)
 	f.assert("SELECT deletion_id=$2 AND not_before>clock_timestamp() FROM bin_collections WHERE asset_id=$1", expiredPhoto, expired)
 	f.due(expiredPhoto)

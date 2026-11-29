@@ -78,7 +78,7 @@ it('replans an unchanged surface deletion against the newer remote head', async 
   expect(fake.commands[1]).toMatchObject({
     intent: 'trash',
     deletionIds: [entry.deletionId],
-    head: { expected: 2 },
+    head: { expected: 2, referencedAssets: [] },
   });
   expect(fake.committed.has(entry.deletionId)).toBe(true);
   const current = await local();

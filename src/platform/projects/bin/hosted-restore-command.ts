@@ -1,7 +1,7 @@
 import type { BinOutboxRow } from '../../vault/bin-outbox';
 import type { SyncCheckpoint } from '../../vault/revision-queue';
 import type { LocalVault } from '../../vault/vault';
-import { sealRevision } from '../revisions';
+import { sealProjectRevision } from '../revision-assets';
 import { binWriterProtocol } from './constants';
 import { BinError } from './errors';
 import { sealHostedRecovery } from './hosted-recovery-seal';
@@ -56,7 +56,7 @@ export async function buildRestoreRow(
     expectedVersions: Object.fromEntries(
       entries.map(({ deletionId, version }) => [deletionId, version]),
     ),
-    head: await sealRevision(projectId, headBase(checkpoint), key, prep.text),
+    head: await sealProjectRevision(projectId, headBase(checkpoint), key, prep.text),
     trash: null,
     ...(splits.length && { splits }),
   };

@@ -11,6 +11,7 @@ export type RevisionWrite = Ciphertext & {
   expected: number;
   epoch: string;
   sourceRevision?: number;
+  referencedAssets?: string[];
 };
 
 export async function sealRevision(
@@ -18,6 +19,7 @@ export async function sealRevision(
   state: RevisionBase,
   key: RevisionKey,
   text: string,
+  referencedAssets?: Iterable<string>,
 ): Promise<RevisionWrite> {
   assertID(project);
   assertID(state.epoch);
@@ -32,7 +34,13 @@ export async function sealRevision(
     text,
   );
   if (atob(ciphertext).length > 65552) throw new Error('Encrypted revision exceeds the sync limit');
-  return { expected, epoch: key.epoch, salt, ciphertext };
+  return {
+    expected,
+    epoch: key.epoch,
+    salt,
+    ciphertext,
+    ...(referencedAssets && { referencedAssets: [...new Set(referencedAssets)].sort() }),
+  };
 }
 
 export function openRevision(project: string, head: RevisionHead, key: RevisionKey) {

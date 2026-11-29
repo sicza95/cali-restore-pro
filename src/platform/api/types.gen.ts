@@ -314,6 +314,10 @@ export type ProjectRevisionWrite = {
    * Head the graph was based on before conflict review. Required for ordinary writes after a Bin graph change and at most expected.
    */
   sourceRevision?: number;
+  /**
+   * Complete set of asset IDs referenced by this sealed head, including attachments, dedicated assets, covers and branding. Each ID must name a committed or unexpired staged file in this project. An empty array declares no references; omitted or null means unknown and prevents Bin photo collection. The declaration commits atomically with the head and must match on replay.
+   */
+  referencedAssets?: Array<string> | null;
   epoch: string;
   salt: string;
   ciphertext: string;

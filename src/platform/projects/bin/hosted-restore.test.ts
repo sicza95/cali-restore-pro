@@ -28,7 +28,7 @@ it('restores an accepted entry on the server first, then on this device', async 
     intent: 'restore',
     deletionIds: [entry.deletionId],
     expectedVersions: { [entry.deletionId]: 1 },
-    head: { expected: 2 },
+    head: { expected: 2, referencedAssets: [] },
   });
   const restored = await local();
   expect(restored.objects[0]!.surfaces.map(({ id }) => id)).toContain(surface.id);

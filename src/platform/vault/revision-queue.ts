@@ -3,6 +3,7 @@ import type { Envelope } from './crypto';
 import { checkOrdinarySync } from './bin-outbox-state';
 import { accountRange, projectTable } from './store';
 import { revisionBlockFor, revisionRemote, sealRevision } from '../projects/revisions';
+import { sealProjectRevision } from '../projects/revision-assets';
 import type {
   RevisionBase,
   RevisionBlock,
@@ -137,7 +138,7 @@ export function revisionQueue(
     sourceRevision?: number,
   ) {
     const id = crypto.randomUUID();
-    const write = await sealRevision(project, state, key, text);
+    const write = await (editor ? sealProjectRevision : sealRevision)(project, state, key, text);
     write.sourceRevision =
       sourceRevision ??
       (editor && !reviewedLocal?.next ? editor.checkpoint.revision : write.expected);

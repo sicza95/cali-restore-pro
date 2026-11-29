@@ -22,7 +22,7 @@ This rehearses the switches against the real binary, migrations and worker. It i
 
 In an earlier attempt on the same stack, the worker was still running with cleanup on while data was being seeded. It purged the expired entry before the switches were turned off, so the stack was seeded again under `off`. This shows why the guide turns the switches off before an incident is investigated.
 
-This rehearsal predates the head-revision check on collection (migration 0038 gained `committed_revision`, so the schema digest above belongs to `86c644f`). Entries seeded the same way have no `committed_revision`, so the current binary would not queue photo A at all. Collection now requires the project head to still be the revision the claiming trash committed, which `TestPostgresBinCollectionKeepsPhotoAfterLaterRevision` covers. It was therefore repeated on the release build (below).
+This rehearsal predates the head-revision check on collection (migration 0038 gained `committed_revision`, so the schema digest above belongs to `86c644f`). Entries seeded the same way have no `committed_revision`, so the current binary would not queue photo A at all. At that release, collection required the project head to still be the revision the claiming trash committed. It was therefore repeated on the release build (below). Issue #147 supersedes that check with the current head's asset declaration; see the follow-up below.
 
 ## Release build rehearsal
 
@@ -52,3 +52,23 @@ The rollback data was synthetic. The account, organisation, projects, photo rows
 After the rehearsal, the local `calirestore-ux` stack was recreated empty from the same image in rollout order. It started with both switches `off`, then `BIN_WRITES=on`, then both on by default, with `check-config`, `up --wait`, readiness and migration 0038 checked at each step. An operational backup was taken and verified. This is a local development deployment, not a canary or a production qualification.
 
 Restore and requested purge while writes are off are covered by `TestPostgresBinWritesSwitch`. Preservation of payloads while cleanup is off, and collection once it is on again, are covered by `TestPostgresBinPhysicalCleanupSwitch`. Both tests run on disposable PostgreSQL.
+
+## Current-head reference follow-up (#147)
+
+Migration `0039_revision_asset_references.sql` adds nullable `referenced_assets` to the ciphertext head. New client ordinary sync and Bin graph commits declare their asset IDs. The server validates project ownership and staged/committed file state, stores the declaration atomically with the head, and includes it in ordinary replay comparisons. Collection checks the current head directly under the lifecycle write lock. An explicit set excluding the candidate permits collection after unrelated edits; a live reference, missing declaration or missing head keeps the photo. Older rows stay NULL, and an old-client write resets the declaration to NULL.
+
+`TestPostgresBinCollectionAfterUnrelatedEdits` covers purge and expiry, byte cleanup and repeated worker passes. `TestPostgresBinCollectionKeepsCurrentHeadPhoto`, `TestPostgresBinCollectionKeepsPhotoWithoutDeclaration` and `TestPostgresBinCollectionUnknownHeadKeepsPhoto` cover renewed references and compatibility. `TestPostgresBinCollectionRetryRechecksHead` rolls back an attempted tombstone, changes the head, and retries both with and without a renewed reference. Revision declaration validation and replay tests also run on disposable PostgreSQL. Client tests cover declared IDs for sync, trash, replan and restore, plus reused covers, dedicated assets, branding and empty declarations.
+
+These regression tests extend the evidence; the release-build rollback rehearsal above was not repeated for migration 0039. Runtime rollout, canary and physical-device qualification remain open.
+
+Verified locally on 2026-11-29 in `wt-batch-c`, with existing dependencies:
+
+- `npm run api:generate`: passed; updated `src/platform/api/types.gen.ts`.
+- Container `gofmt` on changed Go files: passed.
+- `docker compose -p calirestore-qa-batch-c -f compose.yaml -f deploy/compose.test.yaml run --build --rm test`: passed, including formatting, `go vet` and the complete Go race suite on migrated disposable PostgreSQL. The first run exposed a switch test's old collection expectation; that expectation was updated and the suite passed.
+- `docker compose -p calirestore-qa-batch-c -f compose.yaml -f deploy/compose.test.yaml down -v`: passed after each of the two runs. Other Compose projects were not operated on.
+- `npm run check`: passed after correcting missing currency arguments in new test fixtures.
+- `npx vitest run`: initially failed on those fixtures, incorrect synthetic asset expectations and three 5-second timeouts in unchanged raster/scope-grant-size cases. After correcting fixtures, `npx vitest run --maxWorkers=2` passed 678 of 679, with only the unchanged Hungarian scope-grant-size case timing out. `npx vitest run --maxWorkers=2 --testTimeout=30000` passed all 679 tests in 80 files. The repository timeout configuration was not changed.
+- `git diff --check` and physical line counts of changed authored source: passed; every authored file is at most 400 lines.
+
+Storybook, browser suites, a new deployment and physical-device checks were not run for this protocol and worker change. No npm dependencies, commits or remote state were changed.

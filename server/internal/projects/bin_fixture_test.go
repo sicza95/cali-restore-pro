@@ -119,14 +119,15 @@ func (f *binFixture) head() *revisionWrite {
 	var revision int
 	f.scan(`SELECT p.sync_epoch::text,coalesce(r.revision,0) FROM hosted_projects p
  LEFT JOIN project_revision_heads r ON r.project_id=p.id WHERE p.id=$1`, []any{f.project}, &epoch, &revision)
-	return &revisionWrite{Epoch: epoch, Expected: &revision, revisionCiphertext: fixtureSealed()}
+	return &revisionWrite{Epoch: epoch, Expected: &revision, ReferencedAssets: []string{}, revisionCiphertext: fixtureSealed()}
 }
 
 // commitRevision publishes an ordinary sync revision on top of the current head.
-func (f *binFixture) commitRevision() {
+func (f *binFixture) commitRevision(refs ...string) {
 	f.t.Helper()
 	next := f.head()
 	next.SourceRevision = next.Expected
+	next.ReferencedAssets = append([]string{}, refs...)
 	f.ok(f.access(func(a fileAccess) error {
 		_, err := a.projectRevision(f.ctx, f.project, next)
 		return err
