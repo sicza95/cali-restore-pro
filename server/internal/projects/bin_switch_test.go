@@ -84,7 +84,7 @@ func TestPostgresBinPhysicalCleanupSwitch(t *testing.T) {
 	legacy := f.newProject()
 	queuedOnly := f.newProject()
 	f.exec(`INSERT INTO project_deletions(id,recover_until) VALUES($1,clock_timestamp()),($2,clock_timestamp())`, legacy, queuedOnly)
-	f.exec(`INSERT INTO bin_collections(asset_id,project_id,deletion_id,not_before) VALUES($1,$2,$3,clock_timestamp())`, f.id(), queuedOnly, f.id())
+	f.exec(`INSERT INTO bin_collections(asset_id,project_id,deletion_id,committed_revision,not_before) VALUES($1,$2,$3,1,clock_timestamp())`, f.id(), queuedOnly, f.id())
 
 	f.project = liveProject
 	f.worker()
@@ -107,7 +107,9 @@ func TestPostgresBinPhysicalCleanupSwitch(t *testing.T) {
 	f.service = New(f.service.pool, f.service.accounts)
 	f.worker()
 	f.assert("SELECT state='purged' AND purge_reason='expired' FROM bin_entries WHERE deletion_id=$1", expired)
-	f.assert("SELECT state='cancelled' FROM encrypted_files WHERE id=$1", requestedPhoto)
+	// The later trash moved the head past the one that claimed requestedPhoto, so it stays.
+	f.assert("SELECT state='committed' FROM encrypted_files WHERE id=$1", requestedPhoto)
+	f.assert("SELECT NOT EXISTS(SELECT 1 FROM bin_collections WHERE asset_id=$1)", requestedPhoto)
 	f.assert("SELECT deletion_id=$2 AND not_before>clock_timestamp() FROM bin_collections WHERE asset_id=$1", expiredPhoto, expired)
 	f.due(expiredPhoto)
 	f.worker()

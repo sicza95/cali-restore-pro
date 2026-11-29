@@ -152,6 +152,7 @@ func (a fileAccess) binTrash(ctx context.Context, project string, cmd binCommand
 		return errBinIncomplete
 	}
 	recoverUntil := now.Add(binRecovery)
+	var committed *int
 	if t.EntityKind == "project" {
 		// The existing whole-project gate; forced account deletion keeps its shorter deadline.
 		err := a.tx.QueryRow(ctx, `INSERT INTO project_deletions(id,deleted_at,recover_until) VALUES($1,$2,$3)
@@ -174,12 +175,13 @@ func (a fileAccess) binTrash(ctx context.Context, project string, cmd binCommand
 			return err
 		}
 		outcome.Head = state.Head
+		committed = &state.Head.Revision
 	}
 	_, err := a.tx.Exec(ctx, `INSERT INTO bin_entries(deletion_id,project_id,entity_kind,entity_id,object_id,deleted_at,deleted_by,recover_until,
- manifest_schema,manifest_sha256,coverage_missing,source_revision,operation_id,logical_bytes,chunk_count,display_salt,display_ciphertext,manifest_salt,manifest_ciphertext)
- VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19)`,
+ manifest_schema,manifest_sha256,coverage_missing,source_revision,operation_id,logical_bytes,chunk_count,display_salt,display_ciphertext,manifest_salt,manifest_ciphertext,committed_revision)
+ VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20)`,
 		t.DeletionID, project, t.EntityKind, t.EntityID, t.ObjectID, now, a.account, recoverUntil, t.ManifestSchema, t.ManifestSHA256,
-		[]string{}, t.SourceRevision, cmd.OperationID, t.LogicalBytes, t.ChunkCount, t.Display.Salt, t.Display.Ciphertext, t.Manifest.Salt, t.Manifest.Ciphertext)
+		[]string{}, t.SourceRevision, cmd.OperationID, t.LogicalBytes, t.ChunkCount, t.Display.Salt, t.Display.Ciphertext, t.Manifest.Salt, t.Manifest.Ciphertext, committed)
 	if err != nil {
 		return err
 	}

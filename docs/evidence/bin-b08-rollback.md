@@ -22,4 +22,6 @@ This rehearses the switches against the real binary, migrations and worker. It i
 
 In an earlier attempt on the same stack, the worker was still running with cleanup on while data was being seeded. It purged the expired entry before the switches were turned off, so the stack was seeded again under `off`. This shows why the guide turns the switches off before an incident is investigated.
 
+This rehearsal predates the head-revision check on collection (migration 0038 gained `committed_revision`, so the schema digest above belongs to `86c644f`). Entries seeded the same way have no `committed_revision`, so the current binary would not queue photo A at all. Collection now requires the project head to still be the revision the claiming trash committed, which `TestPostgresBinCollectionKeepsPhotoAfterLaterRevision` covers. The rehearsal must be repeated on the release build.
+
 Restore and requested purge while writes are off are covered by `TestPostgresBinWritesSwitch`. Preservation of payloads while cleanup is off, and collection once it is on again, are covered by `TestPostgresBinPhysicalCleanupSwitch`. Both tests run on disposable PostgreSQL.

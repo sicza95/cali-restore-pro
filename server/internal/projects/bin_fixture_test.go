@@ -122,6 +122,17 @@ func (f *binFixture) head() *revisionWrite {
 	return &revisionWrite{Epoch: epoch, Expected: &revision, revisionCiphertext: fixtureSealed()}
 }
 
+// commitRevision publishes an ordinary sync revision on top of the current head.
+func (f *binFixture) commitRevision() {
+	f.t.Helper()
+	next := f.head()
+	next.SourceRevision = next.Expected
+	f.ok(f.access(func(a fileAccess) error {
+		_, err := a.projectRevision(f.ctx, f.project, next)
+		return err
+	}))
+}
+
 func fixtureSealed() revisionCiphertext {
 	return revisionCiphertext{Salt: bytes.Repeat([]byte{1}, 32), Ciphertext: bytes.Repeat([]byte{2}, 48)}
 }
