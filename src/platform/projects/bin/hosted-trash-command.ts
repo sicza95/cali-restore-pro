@@ -8,6 +8,7 @@ import { sealRevision } from '../revisions';
 import type { SavedProject } from '../types';
 import { binWriterProtocol } from './constants';
 import { BinError } from './errors';
+import { exclusiveTrashAssets } from './exclusive-trash-assets';
 import { sealChunks } from './hosted-chunks';
 import { commandDigest, type HostedCommand } from './hosted-remote';
 import { findEntity } from './subtree';
@@ -39,6 +40,13 @@ export async function sealTrash(vault: LocalVault, row: BinOutboxRow, checkpoint
   if (ref.kind === 'project' || !entry.manifest) throw new BinError('incomplete_recovery');
   const key = await vault.revisions().projectKey(row.projectId, checkpoint.epoch);
   const { manifest, chunks } = await store.payload(row.deletionId);
+  const liveAssets = projectAssetIds(upgradeProject(current.saved));
+  const exclusiveAssets = await exclusiveTrashAssets(
+    vault,
+    row.projectId,
+    manifest.assets,
+    liveAssets,
+  );
   const id = row.deletionId;
   const sealedText = (purpose: `bin:${string}`, text: string) =>
     seal(key.key, row.projectId, purpose, text).then(({ salt, ciphertext }) => ({
@@ -64,6 +72,7 @@ export async function sealTrash(vault: LocalVault, row: BinOutboxRow, checkpoint
       logicalBytes: manifest.logicalBytes,
       chunkCount: chunks.length,
       assets: manifest.assets,
+      exclusiveAssets,
       display: await sealedText(`bin:${id}:display`, JSON.stringify(display)),
       manifest: await sealedText(`bin:${id}:manifest`, JSON.stringify(manifest)),
     },
@@ -76,7 +85,7 @@ export async function sealTrash(vault: LocalVault, row: BinOutboxRow, checkpoint
     conflictEpoch: undefined,
     command: { ...command, digest: await commandDigest(command) },
     chunks: await sealChunks(key, row.projectId, id, chunks),
-    assets: [...new Set([...manifest.assets, ...projectAssetIds(upgradeProject(current.saved))])],
+    assets: [...new Set([...manifest.assets, ...liveAssets])],
     checkpoint,
     localRevision: current.saved.revision,
   } satisfies BinOutboxRow;

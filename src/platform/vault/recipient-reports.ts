@@ -73,9 +73,10 @@ export function recipientReportDocuments(
       });
       return row ? read(row) : undefined;
     },
-    async list() {
+    async list(project?: string) {
       const rows = await transact<Row[]>('readonly', (store, finish) => {
-        const request = store.getAll(IDBKeyRange.bound([account], [account, []]));
+        const prefix = project ? [account, project] : [account];
+        const request = store.getAll(IDBKeyRange.bound(prefix, [...prefix, []]));
         request.onsuccess = () => finish(request.result as Row[]);
       });
       return Promise.all(rows.map(read));

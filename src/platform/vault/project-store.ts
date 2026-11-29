@@ -1,5 +1,4 @@
-import { open, seal } from './crypto';
-import type { Envelope } from './crypto';
+import { open, seal, type Envelope } from './crypto';
 import { assertID } from './file-format';
 import {
   accountRange,
@@ -14,11 +13,19 @@ import {
   patternTable,
   thumbnailTable,
   binFenceTable,
+  type VaultRow,
 } from './store';
-import type { VaultRow } from './store';
 import { abortOnSignal, abortTransaction } from './transaction-abort';
 import type { LocalFile } from './file-store';
 import type { BackupDocuments } from './backup-documents';
+import {
+  journalKey,
+  journalPurpose,
+  putJournal,
+  type JournalRef,
+  type JournalRow,
+  type JournalWrite,
+} from './project-journal';
 import {
   backupBinTables,
   captureBin,
@@ -27,9 +34,7 @@ import {
   type RestoredBin,
 } from './backup-bin-store';
 
-export type JournalRef = { project: string; surface: string; source: string };
-export type JournalWrite = { ref: JournalRef; expected: number; text: string };
-type JournalRow = { revision: number; envelope: Envelope };
+export type { JournalRef, JournalWrite } from './project-journal';
 
 export type ProjectRow = { id: string; revision: number; envelope: Envelope };
 export type PendingAttachment = { id: string; signal: AbortSignal };
@@ -51,12 +56,6 @@ export function projectDocuments(
     table === projectTable
       ? (`project:${id}:${revision}` as const)
       : (`${table}:${id}:${revision}` as const);
-  function journalKey({ project, surface, source }: JournalRef) {
-    [project, surface, source].forEach(assertID);
-    return [account, project, surface, source];
-  }
-  const journalPurpose = ({ project, surface, source }: JournalRef, revision: number) =>
-    `surface-journal:${project}:${surface}:${source}:${revision}` as const;
 
   async function transact<T>(
     mode: IDBTransactionMode,
@@ -105,32 +104,36 @@ export function projectDocuments(
   }
 
   async function prepareJournal(write: JournalWrite) {
-    const key = journalKey(write.ref);
+    const key = journalKey(account, write.ref);
     const revision = write.expected + 1;
     const envelope = await seal(root, account, journalPurpose(write.ref, revision), write.text);
     return { key, expected: write.expected, row: { revision, envelope } };
   }
-  function putJournal(
-    projectStore: IDBObjectStore,
-    prepared: Awaited<ReturnType<typeof prepareJournal>>[],
-    finish: () => void,
-    abort: () => void,
-  ) {
-    const [next, ...rest] = prepared;
-    if (!next) return finish();
-    const store = projectStore.transaction.objectStore(journalTable);
-    const request = store.get(next.key);
-    request.onsuccess = () => {
-      if (((request.result as JournalRow | undefined)?.revision ?? 0) !== next.expected)
-        return abort();
-      store.put(next.row, next.key);
-      putJournal(projectStore, rest, finish, abort);
-    };
-  }
 
   return {
+    journalRefs(project: string) {
+      assertID(project);
+      return transact<JournalRef[]>(
+        'readonly',
+        (projects, finish) => {
+          const range = IDBKeyRange.bound([account, project], [account, project, []]);
+          const request = projects.transaction.objectStore(journalTable).getAllKeys(range);
+          request.onsuccess = () =>
+            finish(
+              (request.result as string[][]).map(([, , surface, source]) => ({
+                project,
+                surface: surface!,
+                source: source!,
+              })),
+            );
+        },
+        false,
+        signal,
+        true,
+      );
+    },
     async readJournal(ref: JournalRef) {
-      const key = journalKey(ref);
+      const key = journalKey(account, ref);
       const row = await transact<JournalRow | undefined>(
         'readonly',
         (projects, finish) => {

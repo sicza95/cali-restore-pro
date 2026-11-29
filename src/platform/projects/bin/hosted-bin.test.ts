@@ -1,6 +1,8 @@
 import { expect, it, vi } from 'vitest';
 import { aead } from '../../vault/aead';
 import { localProjects } from '../projects';
+import { journalText, emptyJournal } from '../surface-journal';
+import { ids } from './bin-fixtures';
 import { readHostedCatalog } from './hosted-catalog';
 import {
   account,
@@ -18,6 +20,79 @@ import {
 } from './hosted-bin-fixture';
 
 useHostedFixture();
+
+it('claims only the deleted surface photo absent from the new head and saved documents', async () => {
+  const project = await hosted();
+  const [north, south] = project.objects[0]!.surfaces;
+  const historical = crypto.randomUUID();
+  north!.images = [ids.photoA, ids.photoB, historical].map((id) => ({ id, role: 'mapping' }));
+  south!.images = [{ id: ids.photoA, role: 'mapping' }];
+  const saved = await localProjects(fake.vault).save(project);
+  const binStore = fake.vault.bin();
+  vi.spyOn(fake.vault, 'bin').mockReturnValue({ ...binStore, assetBytes: async () => 100 });
+  fake.vault.files = () =>
+    ({ upload: async () => {} }) as unknown as ReturnType<typeof fake.vault.files>;
+  await fake.vault.projects().saveJournal(
+    {
+      ref: { project: saved.id, surface: crypto.randomUUID(), source: historical },
+      expected: 0,
+      text: journalText({ ...emptyJournal(), head: 'saved-assessment' }),
+    },
+    saved.revision,
+  );
+  await fake.vault.recipientReports().save(
+    { project: saved.id, invitation: crypto.randomUUID() },
+    0,
+    JSON.stringify({
+      schema: 1,
+      settings: { surfaces: { [north!.id]: { references: [historical] } } },
+    }),
+  );
+  await trashNorth(saved);
+
+  expect(await bin().dispatch('csrf')).toBe(false);
+  const command = fake.commands[0]!;
+  expect(command.trash?.assets).toEqual(
+    expect.arrayContaining([ids.photoA, ids.photoB, historical]),
+  );
+  expect(command.trash?.exclusiveAssets).toEqual([ids.photoB]);
+  const { digest, ...body } = command;
+  const { commandDigest } = await import('./hosted-remote');
+  expect(await commandDigest(body)).toBe(digest);
+  expect(await commandDigest({ ...body, trash: { ...body.trash!, exclusiveAssets: [] } })).not.toBe(
+    digest,
+  );
+});
+
+it('keeps hosted and device heads live when the organisation catalog disables Bin writes', async () => {
+  const project = await hosted(undefined, account);
+  fake.writes = false;
+
+  await expect(trashNorth(project)).rejects.toMatchObject({ code: 'bin_writes_disabled' });
+  await expect(bin().trashHostedProject(project)).rejects.toMatchObject({
+    code: 'bin_writes_disabled',
+  });
+  expect(await local()).toEqual(project);
+  expect(await entries()).toEqual([]);
+  expect(fake.head).toBe(1);
+  expect(fake.staged).toEqual([]);
+  expect(fake.commands).toEqual([]);
+});
+
+it('holds the local deletion with its refusal when server writes stop before dispatch', async () => {
+  const project = await hosted(undefined, account);
+  const { entry } = await trashNorth(project);
+  fake.writes = false;
+
+  expect(await bin().dispatch('csrf')).toBe(false);
+  expect((await entries())[0]).toMatchObject({
+    deletionId: entry.deletionId,
+    pending: { stage: 'conflict', failure: 'bin_writes_disabled' },
+  });
+  expect(fake.head).toBe(1);
+  expect(fake.commands).toEqual([]);
+  expect(await sync().stagePending()).toEqual([]);
+});
 
 it('syncs an ordinary draft before a one-time Bin command without resuming automatic sync', async () => {
   const project = await hosted();

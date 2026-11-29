@@ -1,4 +1,15 @@
-import { createMemo, createUniqueId, For, Show } from 'solid-js';
+import {
+  batch,
+  createEffect,
+  createMemo,
+  createSignal,
+  createUniqueId,
+  For,
+  on,
+  onCleanup,
+  onMount,
+  Show,
+} from 'solid-js';
 import type { Language } from '../../platform/i18n/language';
 import { Popup } from '../projects/browser/browser-toolbar/Popup';
 import { ItemPreview } from '../projects/browser/item-preview/ItemPreview';
@@ -15,6 +26,7 @@ import './bin-bulk.css';
 export type BinListProps = {
   language: Language;
   rows: readonly BinRow[];
+  queryKey?: string;
   view: BrowserView;
   selected: ReadonlyMap<string, BinRow>;
   onKeyboardSelectAll: (event: KeyboardEvent) => void;
@@ -28,11 +40,55 @@ export type BinListProps = {
 };
 
 const emptyPaused: ReadonlySet<string> = new Set();
+const rowBatch = 120;
+const windowSize = 2 * rowBatch;
 
 export function BinList(props: BinListProps) {
   const copy = () => binCopy[props.language];
   const byId = createMemo(() => new Map(props.rows.map((row) => [row.entry.deletionId, row])));
-  const ids = () => props.rows.map(({ entry }) => entry.deletionId);
+  const [offset, setOffset] = createSignal(0);
+  const [limit, setLimit] = createSignal(rowBatch);
+  const end = () => offset() + limit();
+  const hasMore = () => end() < props.rows.length;
+  const canGrow = () => limit() < windowSize && hasMore();
+  const ids = () => props.rows.slice(offset(), end()).map(({ entry }) => entry.deletionId);
+  const dateFormat = createMemo(
+    () => new Intl.DateTimeFormat(props.language, { dateStyle: 'medium', timeStyle: 'short' }),
+  );
+  let list!: HTMLUListElement;
+  let sentinel!: HTMLDivElement;
+  function move(start: number, size: number, focus?: number) {
+    batch(() => {
+      setOffset(start);
+      setLimit(size);
+    });
+    if (focus !== undefined)
+      queueMicrotask(() =>
+        list.children[focus]?.querySelector<HTMLButtonElement>('.bin-select')?.focus(),
+      );
+  }
+  createEffect(
+    on(
+      () => props.queryKey,
+      () => move(0, rowBatch),
+      { defer: true },
+    ),
+  );
+  createEffect(() => {
+    if (offset() > 0 && offset() >= props.rows.length)
+      move(Math.max(0, Math.floor((props.rows.length - 1) / windowSize) * windowSize), rowBatch);
+  });
+  onMount(() => {
+    if (typeof IntersectionObserver === 'undefined') return;
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        if (entry?.isIntersecting && canGrow()) setLimit(windowSize);
+      },
+      { rootMargin: '160px' },
+    );
+    observer.observe(sentinel);
+    onCleanup(() => observer.disconnect());
+  });
   const labels = () => [
     copy().name,
     copy().type,
@@ -48,6 +104,7 @@ export function BinList(props: BinListProps) {
         <For each={labels()}>{(label) => <span>{label}</span>}</For>
       </div>
       <ul
+        ref={(element) => (list = element)}
         class="bin-list"
         aria-label={copy().title}
         onKeyDown={(event) => props.onKeyboardSelectAll(event)}
@@ -55,15 +112,48 @@ export function BinList(props: BinListProps) {
         <For each={ids()}>
           {(id) => {
             const initial = byId().get(id)!;
-            return <BinItem {...props} row={() => byId().get(id) ?? initial} />;
+            return (
+              <BinItem
+                {...props}
+                row={() => byId().get(id) ?? initial}
+                date={(value) => dateFormat().format(value)}
+              />
+            );
           }}
         </For>
       </ul>
+      <div
+        ref={(element) => (sentinel = element)}
+        class="bin-list-navigation"
+        hidden={!hasMore() && !offset()}
+      >
+        <Show when={offset() > 0}>
+          <button
+            type="button"
+            class="cr-button"
+            onClick={() => move(offset() - windowSize, windowSize, 0)}
+          >
+            {copy().showPrevious}
+          </button>
+        </Show>
+        <Show when={hasMore()}>
+          <button
+            type="button"
+            class="cr-button"
+            onClick={() => {
+              if (canGrow()) move(offset(), windowSize, limit());
+              else move(end(), rowBatch, 0);
+            }}
+          >
+            {copy().showMore}
+          </button>
+        </Show>
+      </div>
     </div>
   );
 }
 
-function BinItem(props: BinListProps & { row: () => BinRow }) {
+function BinItem(props: BinListProps & { row: () => BinRow; date: (value: number) => string }) {
   let tile!: HTMLLIElement;
   let select!: HTMLButtonElement;
   const detailsId = createUniqueId();
@@ -71,10 +161,7 @@ function BinItem(props: BinListProps & { row: () => BinRow }) {
   const entry = () => row().entry;
   const kind = () => entry().entity.kind;
   const copy = () => binCopy[props.language];
-  const date = (value: number) =>
-    new Intl.DateTimeFormat(props.language, { dateStyle: 'medium', timeStyle: 'short' }).format(
-      value,
-    );
+  const date = (value: number) => props.date(value);
   const preview = useBinPreview(
     row,
     () => props.loadPreview,

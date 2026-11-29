@@ -12,6 +12,7 @@ import { operationDigest } from './digest';
 import { BinError } from './errors';
 import { applyGraphEdits, type BinGraphEdit } from './graph';
 import { hostedBin } from './hosted-bin';
+import { hostedRemote } from './hosted-remote';
 import { prepareHostedRestore } from './hosted-restore';
 import { planExpiry, planPurge, terminalFence } from './plan-purge';
 import { planTrash, type BinCommandContext } from './plan-trash';
@@ -85,6 +86,14 @@ export function localBin(
   const live = async (id: string) =>
     (await localProjects(vault).list()).find((project) => project.id === id) ?? null;
   const decoded = (deletionId: string) => decodedEntry(store(), deletionId);
+  async function checkHostedWrites(project: SavedProject) {
+    if (!project.organisation || !navigator.onLine) return;
+    const remote = hostedRemote(vault.revisions().signal);
+    // A catalog availability problem must not prevent using the existing outbox.
+    const page = await remote.catalogPage(project.organisation).catch(() => undefined);
+    if (page?.writes === false) throw new BinError('bin_writes_disabled');
+  }
+
   async function sealGraph(
     project: SavedProjectV2,
     edits: readonly BinGraphEdit[],
@@ -108,6 +117,7 @@ export function localBin(
       (await vault.binOutbox().list()).some(({ projectId }) => projectId === project.id)
     )
       throw new BinError('pending_sync');
+    if (synced) await checkHostedWrites(project);
     const plan = planTrash(
       project,
       target,
@@ -304,6 +314,7 @@ export function localBin(
      * `pending_sync` or `incomplete_recovery` when this device cannot vouch for the hosted copy.
      */
     async trashHostedProject(project: SavedProject) {
+      await checkHostedWrites(project);
       const target = { kind: 'project' } as const;
       const plan = planTrash(
         project,

@@ -18,6 +18,7 @@ useHostedFixture();
 it('moves a synchronised hosted project to the server Bin with a sealed bundle and name', async () => {
   const project = await hosted();
   expect(await bin().trashHostedProject(project)).toBe(deadline);
+  expect(fake.commands[0]?.trash).not.toHaveProperty('exclusiveAssets');
 
   expect(fake.commands).toHaveLength(1);
   const [command] = fake.commands;

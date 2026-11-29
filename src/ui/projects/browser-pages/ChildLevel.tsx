@@ -1,6 +1,7 @@
 import { useItemOperations } from './useItemOperations';
 import { createMemo, Show, untrack } from 'solid-js';
 import type { BrowserItemDescriptor } from '../../../platform/projects/browser-contracts';
+import { isBinError } from '../../../platform/projects/bin/errors';
 import { objectItems, surfaceItems } from '../../../platform/projects/browser/browser-model';
 import { deletionJournals } from '../../../platform/projects/browser/deletion';
 import { browserMutations, deletionCounts } from '../../../platform/projects/browser/mutations';
@@ -8,9 +9,10 @@ import type { BrowserTarget } from '../../../platform/projects/browser/mutations
 import { preserveLegacyProjectSettings } from '../../../platform/projects/settings';
 import type { SavedProject } from '../../../platform/projects/types';
 import { useApp } from '../../app-context/AppContext';
+import { binCopy } from '../../bin/bin-copy';
 import { objectHref, projectHref } from '../../router/routes';
 import { browserCopy } from '../browser/browser-copy';
-import { BrowserPage } from './BrowserPage';
+import { BrowserPage, ShownError } from './BrowserPage';
 import { pageCopy } from './copy';
 import { deckOf, ItemInspector } from './ItemInspector';
 import { entityOf } from './types';
@@ -95,11 +97,17 @@ export function ChildLevel(props: { ws: Workspace; project: SavedProject; object
   }
   async function remove(item: BrowserItemDescriptor) {
     const target = targetOf(item);
-    saved(
-      target.kind === 'object'
-        ? await mutations.deleteObject(latest(), target.objectId)
-        : await mutations.deleteSurface(latest(), target.objectId, target.surfaceId),
-    );
+    try {
+      saved(
+        target.kind === 'object'
+          ? await mutations.deleteObject(latest(), target.objectId)
+          : await mutations.deleteSurface(latest(), target.objectId, target.surfaceId),
+      );
+    } catch (error) {
+      if (isBinError(error) && error.code === 'bin_writes_disabled')
+        throw new ShownError(binCopy[ws.language].failures.bin_writes_disabled);
+      throw error;
+    }
     return undefined;
   }
   return (

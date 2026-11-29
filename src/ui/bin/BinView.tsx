@@ -236,6 +236,7 @@ export function BinView(props: {
           <BinList
             language={props.language}
             rows={shown()}
+            queryKey={JSON.stringify([props.scope, find(), order()])}
             view={view()}
             selected={selection.items()}
             onKeyboardSelectAll={selectAllShortcut}

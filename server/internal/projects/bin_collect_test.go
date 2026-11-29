@@ -66,6 +66,60 @@ func TestPostgresBinCollectionGraceAndFileCleanup(t *testing.T) {
 	f.ok(f.service.CleanExpiredFiles(f.ctx, f.objects.Root))
 }
 
+func TestPostgresBinCollectionSurvivesObjectArchiveReplay(t *testing.T) {
+	f := newBinFixture(t)
+	photo := f.photo()
+	trash := f.trashCommand("object", []string{photo}, []string{photo})
+	deletion := trash.Trash.DeletionID
+	f.ok(f.stage(deletion))
+	f.ok(f.run(trash))
+
+	// Archive the actual object files before the collection worker can touch them.
+	dir := filepath.Join(f.objects.Root, photo)
+	files, err := os.ReadDir(dir)
+	f.ok(err)
+	if len(files) == 0 {
+		t.Fatal("empty object directory")
+	}
+	archive := make(map[string][]byte, len(files))
+	for _, file := range files {
+		body, err := os.ReadFile(filepath.Join(dir, file.Name()))
+		f.ok(err)
+		archive[file.Name()] = body
+	}
+
+	purge := f.finish("purge", nil, deletion)
+	f.ok(f.run(purge))
+	f.due(photo)
+	f.worker()
+	f.assert("SELECT state='cancelled' FROM encrypted_files WHERE id=$1", photo)
+	f.ok(f.service.CleanExpiredFiles(f.ctx, f.objects.Root))
+	_, err = os.Stat(dir)
+	f.want(err, os.ErrNotExist)
+
+	// The restored archive can bring back bytes, but current PostgreSQL remains authoritative.
+	f.ok(os.Mkdir(dir, 0700))
+	for name, body := range archive {
+		f.ok(os.WriteFile(filepath.Join(dir, name), body, 0600))
+	}
+	f.ok(f.service.VerifyRestoredObjects(f.ctx, f.objects.Root))
+	_, err = os.Stat(dir)
+	f.want(err, os.ErrNotExist)
+	f.assert("SELECT NOT EXISTS(SELECT 1 FROM encrypted_files WHERE id=$1)", photo)
+	f.assert("SELECT NOT EXISTS(SELECT 1 FROM encrypted_parts WHERE file_id=$1)", photo)
+	f.assert("SELECT state='purged' AND digest=$2 FROM bin_fences WHERE deletion_id=$1", deletion, purge.Digest)
+
+	f.want(f.run(f.finish("restore", f.head(), deletion)), errBinNotRetained)
+	// A fresh operation and deletion identity for the same entity must hit the fence,
+	// independently of receipts, missing assets and the original entry's terminal state.
+	replay := f.trashCommand("object", nil, nil)
+	replay.Trash.EntityID = trash.Trash.EntityID
+	f.ok(f.stage(replay.Trash.DeletionID))
+	f.want(f.run(replay), errBinNotRetained)
+	f.assert("SELECT NOT EXISTS(SELECT 1 FROM bin_entries WHERE deletion_id=$1)", replay.Trash.DeletionID)
+	f.assert("SELECT revision=1 FROM project_revision_heads WHERE project_id=$1", f.project)
+}
+
 func TestPostgresBinCollectionRollbackAndNewPin(t *testing.T) {
 	f := newBinFixture(t)
 	photo := f.photo()

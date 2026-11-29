@@ -69,3 +69,49 @@ it('cancels only waiting groups, retains success, and retries the same operation
   expect(started).toEqual([groups[0]!.operationId, groups[1]!.operationId, groups[1]!.operationId]);
   expect(results.map(({ status }) => status)).toEqual(['succeeded', 'succeeded', 'skipped']);
 });
+
+it('cancels a 10,000-target batch after its first two committed groups', async () => {
+  const start = performance.now();
+  const items = Array.from({ length: 10_000 }, (_, index) =>
+    item(index < 5_000 ? 'first' : 'second', String(index)),
+  );
+  const groups = groupBatch('purge', items, items);
+  expect(groups).toHaveLength(100);
+  expect(groups.every(({ targets }) => targets.length === 100)).toBe(true);
+  const started: string[] = [];
+  const committed: string[] = [];
+  const ready = deferred();
+  const gate = deferred();
+  const batch = createBinBatch(groups, async ({ operationId }) => {
+    started.push(operationId);
+    if (started.length === 2) ready.resolve();
+    await gate.promise;
+    committed.push(operationId);
+  });
+  let cancelled = false;
+  const running = batch.run((results) => {
+    if (
+      !cancelled &&
+      committed.length === 2 &&
+      results.some(({ status }) => status === 'succeeded')
+    ) {
+      cancelled = true;
+      batch.cancel();
+    }
+  });
+  await ready.promise;
+  expect(batch.results().filter(({ status }) => status === 'running')).toHaveLength(2);
+  gate.resolve();
+  await running;
+  expect(started).toEqual([groups[0]!.operationId, groups[50]!.operationId]);
+  expect(new Set(started).size).toBe(2);
+  for (const { group, status } of batch.results())
+    expect(status).toBe(committed.includes(group.operationId) ? 'succeeded' : 'skipped');
+  console.log('Synthetic Bin batch cancellation', {
+    targets: items.length,
+    elapsedMs: Number((performance.now() - start).toFixed(2)),
+    executedRequests: started.length,
+    succeededTargets: committed.length * 100,
+    skippedTargets: items.length - committed.length * 100,
+  });
+});

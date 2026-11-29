@@ -7,6 +7,7 @@ import { binOutbox } from '../../vault/bin-outbox';
 import { binDocuments } from '../../vault/bin-store';
 import { importCode } from '../../vault/crypto';
 import { projectDocuments } from '../../vault/project-store';
+import { recipientReportDocuments } from '../../vault/recipient-reports';
 import { revisionQueue } from '../../vault/revision-queue';
 import { connect, estimateTable, reportTable, vaultTable } from '../../vault/store';
 import type { LocalVault } from '../../vault/vault';
@@ -34,6 +35,7 @@ const capabilities: BinDetail['capabilities'] = {
 
 export const fake = {
   head: 0,
+  writes: true,
   fails: [] as Fail[],
   commands: [] as HostedCommand[],
   receiptLookups: [] as string[],
@@ -85,6 +87,7 @@ async function server(input: string | URL | Request, init?: RequestInit) {
     return Response.json({ epoch, head: fake.savedHead });
   }
   if (path.includes('/bin/staging/')) {
+    if (!fake.writes) return Response.json({ error: 'bin_writes_disabled' }, { status: 409 });
     const deletion = path.split('/').at(-2)!;
     fake.staged.push(path);
     if (fake.committed.has(deletion))
@@ -102,7 +105,12 @@ async function server(input: string | URL | Request, init?: RequestInit) {
       legacy: false,
       capabilities: fake.capabilities,
     }));
-    return Response.json({ entries, next: null, asOf: new Date().toISOString() });
+    return Response.json({
+      entries,
+      next: null,
+      asOf: new Date().toISOString(),
+      writes: fake.writes,
+    });
   }
   if (path.startsWith('/api/v1/bin/')) {
     const [, , , , deletion, , index] = path.split('/');
@@ -168,6 +176,7 @@ export async function openDevice() {
     projects: () => projectDocuments(root, account, 'stamp', signal),
     estimates: () => projectDocuments(root, account, 'stamp', signal, estimateTable),
     reports: () => projectDocuments(root, account, 'stamp', signal, reportTable),
+    recipientReports: () => recipientReportDocuments(root, account, 'stamp', signal),
     bin: () => binDocuments(root, account, 'stamp', signal),
     binOutbox: () => binOutbox(account, 'stamp', signal),
     revisions: () => revisionQueue(root, account, () => 'stamp', signal),
@@ -181,6 +190,7 @@ export function useHostedFixture() {
     vi.stubGlobal('navigator', { onLine: true });
     Object.assign(fake, {
       head: 0,
+      writes: true,
       fails: [],
       commands: [],
       receiptLookups: [],
@@ -214,8 +224,10 @@ export async function writeRemote(project: SavedProjectV2) {
 
 export async function hosted(
   prepare?: (project: SavedProjectV2) => Promise<void>,
+  organisation?: string,
 ): Promise<SavedProjectV2> {
   const value = newProject('Chapel', null, null, 'EUR', undefined, account);
+  if (organisation) value.organisation = organisation;
   value.objects.push({
     ...newObject('Altar', undefined, account),
     surfaces: [newSurface('North', account), newSurface('South', account)],

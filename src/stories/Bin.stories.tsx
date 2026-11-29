@@ -2,6 +2,7 @@ import { createSignal } from 'solid-js';
 import type { Meta, StoryObj } from 'storybook-solidjs-vite';
 import type { BinEntry } from '../platform/projects/bin/types';
 import { groupBatch } from '../platform/projects/bin/batch';
+import { day } from '../platform/projects/bin/bin-fixtures';
 import { BinError } from '../platform/projects/bin/errors';
 import { batchItem, preflightBinBatch } from '../ui/bin/bin-batch';
 import { BinBulkDialog } from '../ui/bin/BinBulkDialog';
@@ -14,7 +15,6 @@ export default meta;
 type Story = StoryObj<typeof meta>;
 
 const now = Date.UTC(2026, 10, 27, 12);
-const day = 24 * 60 * 60 * 1000;
 /** Synthetic in-memory entries; no project data. */
 function row(
   index: number,
@@ -24,7 +24,7 @@ function row(
   age: number,
   overrides: Partial<BinEntry> = {},
 ): BinRow {
-  const deletionId = `00000000-0000-4000-8000-00000000000${index}`;
+  const deletionId = `00000000-0000-4000-8000-${String(index).padStart(12, '0')}`;
   const projectId = '10000000-0000-4000-8000-000000000001';
   const entity =
     kind === 'project'
@@ -108,18 +108,22 @@ const denied: BinRow = {
 };
 
 function composition(
-  rows: readonly BinRow[],
+  rows: readonly BinRow[] | (() => readonly BinRow[]),
   catalog: Parameters<typeof BinView>[0]['catalog'] = 'ready',
   language: 'en' | 'hu' = 'en',
   initialView: 'list' | 'grid' = 'list',
   paused?: ReadonlySet<string>,
+  trackPreviews = false,
 ): Story {
   return {
     render: () => {
-      const [current, setCurrent] = createSignal(rows);
+      const [current, setCurrent] = createSignal(typeof rows === 'function' ? rows() : rows);
       const [status, setStatus] = createSignal(catalog);
-      const preview = async (item: BinRow) =>
-        item.entry.entity.kind === 'surface' ? { cover: '/photos/painted-plaster.png' } : {};
+      const [previewCalls, setPreviewCalls] = createSignal(0);
+      const preview = async (item: BinRow) => {
+        if (trackPreviews) setPreviewCalls((count) => count + 1);
+        return item.entry.entity.kind === 'surface' ? { cover: '/photos/painted-plaster.png' } : {};
+      };
       const change = async (action: 'restore' | 'purge', item: BinRow) => {
         setCurrent((all) => all.filter((row) => row !== item));
         return action === 'restore'
@@ -136,7 +140,7 @@ function composition(
         );
       };
       return (
-        <main class="cr-story-page">
+        <main class="cr-story-page" data-preview-calls={trackPreviews ? previewCalls() : undefined}>
           <header class="cr-story-title">
             <h1>{binCopy[language].title}</h1>
           </header>
@@ -202,6 +206,24 @@ export const DeniedActions = composition([denied]);
 export const PartialCatalog = composition(entries.slice(0, 2), 'unavailable');
 
 export const Selection = composition(entries);
+
+export const Scale = composition(
+  () =>
+    Array.from({ length: 10_000 }, (_, index) =>
+      row(
+        index + 1,
+        'surface',
+        `${index % 100 === 99 ? 'Ochre' : 'Plaster'} ${String(index + 1).padStart(5, '0')}`,
+        ['Chapel restoration', 'Altar'],
+        1,
+      ),
+    ),
+  'ready',
+  'en',
+  'list',
+  undefined,
+  true,
+);
 
 const sampleItems = entries.slice(0, 3).map((item, i) => ({
   ...batchItem(item),

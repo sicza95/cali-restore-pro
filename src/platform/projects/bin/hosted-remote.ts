@@ -21,6 +21,7 @@ export type HostedTrash = {
   logicalBytes: number;
   chunkCount: number;
   assets: string[];
+  exclusiveAssets?: string[];
   display: Ciphertext;
   manifest: Ciphertext;
 };
@@ -104,7 +105,15 @@ export async function sendHostedBinRequest(
 export function hostedRemote(signal: AbortSignal) {
   const send = (path: string, write?: { method: string; csrf: string; body: unknown }) =>
     sendHostedBinRequest(path, signal, write);
+  async function catalogPage(organisation: string, before: string | null = null) {
+    assertID(organisation);
+    const query = before ? `?before=${encodeURIComponent(before)}` : '';
+    const response = await send(`/api/v1/organisations/${organisation}/bin${query}`);
+    return (await response.json()) as BinCatalog;
+  }
+
   return {
+    catalogPage,
     async lookup(project: string, command: Pick<HostedCommand, 'operationId' | 'digest'>) {
       assertID(project);
       assertID(command.operationId);
@@ -128,14 +137,11 @@ export function hostedRemote(signal: AbortSignal) {
       return (await send(`/api/v1/bin/${deletion}/chunks/${index}`)).text();
     },
     async catalog(organisation: string) {
-      assertID(organisation);
       const entries: BinCatalog['entries'] = [];
       const cursors = new Set<string>();
       let before: string | null = null;
       do {
-        const query = before ? `?before=${encodeURIComponent(before)}` : '';
-        const response = await send(`/api/v1/organisations/${organisation}/bin${query}`);
-        const page = (await response.json()) as BinCatalog;
+        const page = await catalogPage(organisation, before);
         entries.push(...page.entries);
         before = page.next;
         if (before && cursors.has(before)) throw new Error('Repeated Bin catalog cursor');

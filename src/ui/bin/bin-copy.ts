@@ -13,6 +13,8 @@ const en = {
   incomplete: 'Results may be incomplete while some Bin information is unavailable.',
   grid: 'Grid view',
   list: 'List view',
+  showMore: 'Show more',
+  showPrevious: 'Show previous',
   view: 'Bin view',
   syncStatus: 'Sync status',
   onDevice: 'On this device',
@@ -173,6 +175,8 @@ export const binCopy = defineCopy({
       conflict: (reason: string) =>
         `Még nincs a szerveren. ${reason} Visszaállítással visszavonhatod a törlést.`,
     },
+    showMore: 'Továbbiak megjelenítése',
+    showPrevious: 'Előző elemek megjelenítése',
     syncFailures: {
       stale_revision: 'A projekt egy másik eszközön megváltozott.',
       quota_exceeded: 'Nincs elég tárhely a szerveren a helyreállítási másolatához.',
