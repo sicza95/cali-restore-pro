@@ -11,6 +11,8 @@ export type BinGraphEdit =
   | { op: 'remove-surface'; objectId: string; surfaceId: string }
   /** An ancestor cover pointed at a photo that leaves the live graph with the subtree. */
   | { op: 'clear-cover'; entityId: string }
+  /** After all restored children are in place, keep the cover if its asset is still eligible. */
+  | { op: 'clear-orphaned-cover'; entityId: string }
   | { op: 'restore-project'; projectId: string; deletionId: string }
   | { op: 'insert-object'; objectId: string; deletionId: string }
   | { op: 'insert-surface'; objectId: string; surfaceId: string; deletionId: string }
@@ -47,9 +49,13 @@ export function applyGraphEdits(
       const object = objectIn(next, edit.objectId);
       object.surfaces = object.surfaces.filter(({ id }) => id !== edit.surfaceId) as SurfaceV2[];
       object.updatedAt = now;
-    } else if (edit.op === 'clear-cover') {
+    } else if (edit.op === 'clear-cover' || edit.op === 'clear-orphaned-cover') {
       const node = next.id === edit.entityId ? next : objectIn(next, edit.entityId);
-      delete node.cover;
+      if (
+        edit.op === 'clear-cover' ||
+        (node.cover && !coverAssetIds(next, node).has(node.cover.assetId))
+      )
+        delete node.cover;
     } else if (edit.op === 'insert-object') {
       next.objects.push(payload<RestorationObjectV2>(edit.deletionId));
     } else if (edit.op === 'insert-surface') {

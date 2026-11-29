@@ -7,7 +7,7 @@ import type { HostedBin } from './hosted-bin';
 import { finishHostedEntries, hostedRemote } from './hosted-remote';
 import { prepareHostedRestore } from './hosted-restore';
 import type { BinCommandContext } from './plan-trash';
-import { prepareRestore } from './restore-prep';
+import { prepareRestore, requireUnsplitRestore } from './restore-prep';
 import type { BinEntry } from './types';
 
 export function binBatchCommands(deps: {
@@ -94,6 +94,7 @@ export function binBatchCommands(deps: {
       );
       if (!row || row.stage === 'dispatched' || row.intent !== 'trash')
         throw new BinError('pending_sync');
+      requireUnsplitRestore(prep.plan);
       await vault.bin().finish({ ...prep.change, cancel: row });
     } else {
       if (prep.plan.group.some((entry) => entry.scope !== 'local' || entry.pending))

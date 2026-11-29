@@ -9,13 +9,14 @@ import type { BinTarget } from './selection';
 import { operationDigest } from './digest';
 import { applyGraphEdits } from './graph';
 import { terminalFence } from './plan-purge';
-import { planRestore, type BinRestorePlan } from './plan-restore';
+import { planRestoreGroup, type BinRestoreInput, type BinRestorePlan } from './plan-restore';
 import type { BinCommandContext } from './plan-trash';
 import type { BinEntity } from './subtree';
 import type { BinEntry } from './types';
 import type { LocalVault } from '../../vault/vault';
 import type { BinRecoveryBody } from './capture';
 import { restoreDocuments } from './restore-documents';
+import { sealRestoreSplits } from './seal-restore-splits';
 
 export const stripRevision = (project: SavedProjectV2) => {
   const value: Partial<SavedProjectV2> = { ...project };
@@ -42,34 +43,23 @@ export function planRestores(
   catalog: readonly BinEntry[],
   payloads: ReadonlyMap<string, BinEntity>,
   context: BinCommandContext,
-  options: RestoreOptions = {},
+  options: RestoreOptions & Pick<BinRestoreInput, 'bodies' | 'paths'> = {},
 ): BinRestorePlan {
-  let graph = project ? { ...upgradeProject(project), revision: project.revision } : null;
-  let combined: BinRestorePlan | undefined;
-  for (const entry of targets) {
-    if (combined?.group.some((row) => row.deletionId === entry.deletionId)) continue;
-    const plan = planRestore({ project: graph, entry, catalog, payloads, ...options }, context);
-    const whole = plan.edits.find((edit) => edit.op === 'restore-project');
-    if (whole)
-      graph = { ...(payloads.get(whole.deletionId) as ProjectV2), revision: entry.sourceRevision };
-    if (graph) graph = applyGraphEdits(graph, plan.edits, payloads, context.now);
-    if (!combined) combined = plan;
-    else {
-      combined.group.push(...plan.group);
-      combined.edits.push(...plan.edits);
-      combined.transitions.push(...plan.transitions);
-      combined.pins = [...new Set([...combined.pins, ...plan.pins])].sort();
-      combined.operation.deletionIds.push(...plan.operation.deletionIds);
-      Object.assign(combined.operation.expectedVersions, plan.operation.expectedVersions);
-    }
-  }
-  if (!combined) throw new BinError('not_retained');
-  return combined;
+  return planRestoreGroup({ project, catalog, payloads, ...options }, targets, context);
 }
+
+export function requireUnsplitRestore(plan: BinRestorePlan) {
+  if (plan.splits.length)
+    throw new BinError('protocol_outdated', {
+      reason: 'Hosted ancestor restore requires split support',
+    });
+}
+
 export type PreparedRestore = Awaited<ReturnType<typeof prepareRestore>>;
 
 /** Cancels an unaccepted trash and restores its subtree in the same local commit. */
 export function finishLocalCancel(store: BinDocuments, prep: PreparedRestore, row: BinOutboxRow) {
+  requireUnsplitRestore(prep.plan);
   if (prep.change.transitions.length !== 1) throw new BinError('pending_sync');
   return store.finish({ ...prep.change, cancel: row });
 }
@@ -87,7 +77,8 @@ export async function prepareRestore(
   now: number,
   vault: LocalVault,
 ) {
-  const catalog = (await store.list()).map(({ entry }) => entry);
+  const listed = await store.list();
+  const catalog = listed.map(({ entry }) => entry);
   const found = catalog.find((row) => row.deletionId === deletionId);
   if (!found) throw new BinError('not_retained');
   // The caller decides what the entry's own pending command means (cancel, wait or replay).
@@ -113,6 +104,7 @@ export async function prepareRestore(
     : siblings;
   const payloads = new Map<string, BinEntity>();
   const manifests = new Map<string, readonly string[]>();
+  const epochs = new Map<string, number | null>();
   const bodies = new Map<string, BinRecoveryBody>();
   for (const row of candidates)
     if (selected.has(row.deletionId) || row.entity.kind !== 'surface') {
@@ -120,21 +112,24 @@ export async function prepareRestore(
       payloads.set(row.deletionId, body.captured);
       bodies.set(row.deletionId, body);
       manifests.set(row.deletionId, manifest.assets);
+      epochs.set(row.deletionId, manifest.sourceEpoch);
     }
-  const plan = batch
-    ? planRestores(
-        current,
-        targets,
-        candidates,
-        payloads,
-        { ...context(entry), now, operationId: batch.operationId },
-        options,
-      )
-    : planRestore(
-        { project: current, entry, catalog: siblings, payloads, ...options },
-        { ...context(entry), now },
-      );
+  const plan = planRestores(
+    current,
+    targets,
+    candidates,
+    payloads,
+    { ...context(entry), now, ...(batch ? { operationId: batch.operationId } : {}) },
+    {
+      ...options,
+      bodies,
+      paths: new Map(listed.map(({ entry, display }) => [entry.deletionId, display.path])),
+    },
+  );
   if (batch) checkBatchVersions(batch.effects, plan.group, true);
+  if (found.scope === 'hosted' || plan.group.some((row) => row.scope === 'hosted'))
+    requireUnsplitRestore(plan);
+  const splits = await sealRestoreSplits(store, plan.splits, epochs);
   const digest = await operationDigest(plan.operation);
   const projectEntry = plan.edits.find((edit) => edit.op === 'restore-project');
   const childEdits = plan.edits.filter((edit) => edit.op !== 'restore-project');
@@ -146,18 +141,19 @@ export async function prepareRestore(
   else {
     const base = projectEntry
       ? {
-          ...(payloads.get(projectEntry.deletionId) as ProjectV2),
+          ...(plan.payloads.get(projectEntry.deletionId) as ProjectV2),
           revision: siblings.find((row) => row.deletionId === projectEntry.deletionId)!
             .sourceRevision,
         }
       : { ...upgradeProject(current!), revision: current!.revision };
-    const next = applyGraphEdits(base, childEdits, payloads, now);
+    const next = applyGraphEdits(base, childEdits, plan.payloads, now);
     const expected = projectEntry ? null : current!.revision;
     const revision = base.revision + 1;
     const restored = await restoreDocuments(
       vault,
       { ...next, revision },
       plan.group.map(({ deletionId }) => bodies.get(deletionId)!),
+      plan.splits,
     );
     documents = await store.sealRestoredDocuments(projectId, restored);
     text = JSON.stringify(stripRevision(next));
@@ -170,6 +166,7 @@ export async function prepareRestore(
     text,
     change: {
       transitions: plan.transitions,
+      splits,
       manifests,
       fences: plan.transitions.map((row) => terminalFence(row, digest)),
       project,

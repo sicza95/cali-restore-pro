@@ -5,6 +5,7 @@ import { getThen } from './bin-transaction';
 
 export type BinRestoredDocuments = {
   journals: readonly JournalWrite[];
+  removedJournals?: readonly Pick<JournalWrite, 'ref' | 'expected'>[];
   drafts: readonly { kind: 'estimate' | 'report'; expected: number; text: string }[];
 };
 
@@ -30,6 +31,12 @@ export async function sealRestoredDocuments(
     };
   }
   return Promise.all([
+    ...(documents.removedJournals ?? []).map(({ ref: { surface, source }, expected }) => ({
+      table: journalTable,
+      key: [account, project, surface, source],
+      expected,
+      row: null,
+    })),
     ...documents.journals.map(({ ref: { surface, source }, expected, text }) =>
       write(
         journalTable,
@@ -68,7 +75,8 @@ export function putRestoredDocuments(
         next.expected
       )
         return abort();
-      store.put(next.row, next.key);
+      if (next.row) store.put(next.row, next.key);
+      else store.delete(next.key);
       put(index + 1);
     });
   }

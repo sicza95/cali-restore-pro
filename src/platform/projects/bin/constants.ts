@@ -25,3 +25,6 @@ export const binLockOrder = [
   'asset-pins', // ascending asset id
   'receipts',
 ] as const;
+
+/** Local chunks are sealed as base64 text, which must fit one local document envelope. */
+export const localBinChunkBytes = 384 * 1024;

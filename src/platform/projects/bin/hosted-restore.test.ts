@@ -121,8 +121,16 @@ it('rejects a corrupt hosted bundle before opening a project on a new device', a
   expect(fake.commands).toHaveLength(1);
 });
 
-async function trashSurfaceThenObject() {
-  const { entry, surface, project } = await trashNorth(await hosted());
+async function trashSurfaceThenObject(singleSurface = false) {
+  const saved = await hosted(
+    singleSurface
+      ? (value) => {
+          value.objects[0]!.surfaces.pop();
+          return Promise.resolve();
+        }
+      : undefined,
+  );
+  const { entry, surface, project } = await trashNorth(saved);
   await bin().dispatch('csrf');
   const object = project!.objects[0]!;
   const parent = await bin().trash(project!, { kind: 'object', objectId: object.id });
@@ -132,7 +140,7 @@ async function trashSurfaceThenObject() {
 }
 
 it('restores a surface together with its deleted object on another device', async () => {
-  const { entry, surface, object, parent, project } = await trashSurfaceThenObject();
+  const { entry, surface, object, parent, project } = await trashSurfaceThenObject(true);
   fake.controller.abort();
   await openDevice();
   const plan = await bin().restoreRemote(account, project.id, {
@@ -155,6 +163,19 @@ it('restores a surface together with its deleted object on another device', asyn
   );
   expect(fake.retained.size).toBe(0);
   expect(await entries()).toEqual([]);
+});
+
+it('rejects a hosted restore that would split the deleted object before sending a command', async () => {
+  const { entry, object, project } = await trashSurfaceThenObject();
+  fake.controller.abort();
+  await openDevice();
+  const sent = fake.commands.length;
+  await expect(
+    bin().restoreRemote(account, project.id, { deletionId: entry.deletionId, version: 1 }),
+  ).rejects.toMatchObject({ code: 'protocol_outdated' });
+  expect(fake.commands).toHaveLength(sent);
+  expect(fake.retained.size).toBe(2);
+  expect((await local()).objects.some(({ id }) => id === object.id)).toBe(false);
 });
 
 it('refuses a surface restore when its object is no longer in the Bin', async () => {

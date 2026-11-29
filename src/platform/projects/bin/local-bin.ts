@@ -8,6 +8,7 @@ import { checkBatchVersions } from './batch';
 import { binBatchCommands } from './batch-commands';
 import { encodeBundle } from './bundle';
 import { captureRecovery, type BinCaptureReaders } from './capture';
+import { localBinChunkBytes } from './constants';
 import { operationDigest } from './digest';
 import { BinError } from './errors';
 import { applyGraphEdits, type BinGraphEdit } from './graph';
@@ -26,9 +27,6 @@ import {
 } from './restore-prep';
 import { entityRef, findEntity, surfacesOf } from './subtree';
 import type { BinActor, BinEntry, BinScope } from './types';
-
-/** Local chunks are sealed as base64 text, which must fit one local document envelope. */
-const localChunkBytes = 384 * 1024;
 
 /**
  * Bin for projects in this vault. Each command is one atomic vault commit: graph, Bin entry,
@@ -132,7 +130,7 @@ export function localBin(
             vault.projects().readJournal(ref),
           );
     const capture = await captureRecovery(plan, readers);
-    const bundle = await encodeBundle(plan, capture, null, localChunkBytes);
+    const bundle = await encodeBundle(plan, capture, null, localBinChunkBytes);
     const sealed = await store().seal(bundle, plan.entry, display(upgradeProject(project), target));
     if (target.kind === 'project') {
       await store().trash(
@@ -323,7 +321,7 @@ export function localBin(
         context(project.organisation ?? null, 'hosted'),
       );
       const capture = await captureRecovery(plan, readers);
-      const bundle = await encodeBundle(plan, capture, null, localChunkBytes);
+      const bundle = await encodeBundle(plan, capture, null, localBinChunkBytes);
       const shown = display(upgradeProject(project), target);
       const outcome = await hosted().trashProject(bundle, plan.entry, shown, token());
       return outcome.recoverUntil[plan.entry.deletionId];

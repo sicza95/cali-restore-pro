@@ -122,7 +122,7 @@ export async function captureRecovery(
 export const captureCoverage = (plan: BinTrashPlan, capture: BinCapture) =>
   coverageOf(plan.entry.entity.kind, capture.captured);
 
-function parse<T>(text: string): T {
+export function parseDocument<T>(text: string): T {
   try {
     return JSON.parse(text) as T;
   } catch {
@@ -142,23 +142,37 @@ function owned(entity: BinEntity) {
   return { surfaces, objects };
 }
 
-export function estimateRows(text: string, entity: BinEntity): BinEstimateRows {
-  const { draft } = parse<EstimateDocument>(text);
+export function estimateRows(
+  text: string,
+  entity: BinEntity,
+  wholeObjectRows = true,
+): BinEstimateRows {
+  return ownedEstimateRows(parseDocument<EstimateDocument>(text).draft, entity, wholeObjectRows);
+}
+
+export function ownedEstimateRows(
+  draft: BinEstimateRows,
+  entity: BinEntity,
+  wholeObjectRows = false,
+): BinEstimateRows {
   const { surfaces, objects } = owned(entity);
   return {
     phases: draft.phases.filter(({ surface }) => surfaces.has(surface)),
     extras: draft.extras.filter(({ object }) => objects.has(object)),
-    // Whole rows for owned objects; a surface keeps only its own entry in its parent's row.
+    // A split owns only the captured surfaces. Regular trash keeps the original object row.
     objects: draft.objects.flatMap((row) => {
-      if (objects.has(row.id)) return [row];
+      if (wholeObjectRows && objects.has(row.id)) return [row];
       const kept = row.surfaces.filter((id) => surfaces.has(id));
-      return kept.length ? [{ ...row, surfaces: kept }] : [];
+      return objects.has(row.id) || kept.length ? [{ ...row, surfaces: kept }] : [];
     }),
   };
 }
 
 export function reportRows(text: string, entity: BinEntity): BinReportRows {
-  const { settings } = parse<ReportDraft>(text);
+  return ownedReportRows(parseDocument<ReportDraft>(text).settings, entity);
+}
+
+export function ownedReportRows(settings: BinReportRows, entity: BinEntity): BinReportRows {
   const { surfaces, objects } = owned(entity);
   return {
     surfaces: Object.fromEntries(

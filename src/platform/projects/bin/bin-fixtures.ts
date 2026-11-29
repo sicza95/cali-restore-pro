@@ -1,3 +1,5 @@
+import { defaultSelection, type ReportDraft } from '../../reports/types';
+import type { EstimateDocument } from '../../estimates/types';
 import { newObject, newProject, newSurface } from '../projects';
 import type { SavedProjectV2 } from '../types';
 import type { BinCommandContext } from './plan-trash';
@@ -56,4 +58,75 @@ export function project(): SavedProjectV2 {
   value.cover = { assetId: ids.photoA };
   value.revision = 7;
   return value;
+}
+
+export function documents(value: SavedProjectV2) {
+  const objects = value.objects.map(({ id, name, surfaces }) => ({
+    id,
+    name,
+    surfaces: surfaces.map(({ id }) => id),
+  }));
+  const surfaceIds = objects.flatMap(({ surfaces }) => surfaces);
+  const estimate: EstimateDocument = {
+    schema: 1,
+    snapshots: [],
+    draft: {
+      schema: 1,
+      project: value.id,
+      revision: value.revision,
+      currency: 'EUR',
+      priceCurrency: 'EUR',
+      objects,
+      selected: objects.map(({ id }) => id),
+      adjustments: [],
+      assumptions: 'Estimate notes',
+      tax: { enabled: false, rate: '' },
+      phases: surfaceIds.map((surface) => ({
+        id: surface,
+        surface,
+        name: 'Cleaning',
+        archived: false,
+        scope: 'surface',
+        measurement: 'missing',
+        mode: 'time',
+        time: '1',
+        productivity: {},
+        multiplier: '1',
+        price: 'hourly',
+        rate: {},
+        material: '',
+        units: 'm²',
+      })),
+      extras: objects.map(({ id }) => ({
+        id,
+        name: 'Extra',
+        object: id,
+        method: 'fixed',
+        hours: '',
+        rate: {},
+        included: true,
+      })),
+    },
+  };
+  const report: ReportDraft = {
+    schema: 1,
+    project: value.id,
+    projectRevision: value.revision,
+    savedAt: new Date(t0).toISOString(),
+    settings: {
+      language: 'en',
+      unit: 'inherited',
+      excluded: [objects[1]!.id, ...surfaceIds],
+      surfaces: Object.fromEntries(surfaceIds.map((id) => [id, defaultSelection])),
+      content: { map: true, legend: true, table: true, detail: false },
+      notes: 'Report notes',
+      finances: 'none',
+      estimate: '',
+      brandingSource: 'omit',
+      format: 'PDF',
+      resolution: '300',
+      workbook: 'snapshot',
+    },
+  };
+  return { estimate, report };
 }

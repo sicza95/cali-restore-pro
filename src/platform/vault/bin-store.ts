@@ -49,13 +49,14 @@ export function binDocuments(root: CryptoKey, account: string, stamp: string, si
   const transact = binTransaction(account, stamp, signal);
   const { removeProjectRows, removeFiles, forgetCleanHostedProject } = binRemoval(account, key);
 
-  function putRecovery(tx: IDBTransaction, sealed: SealedBin) {
+  function putRecovery(tx: IDBTransaction, sealed: SealedBin, insertOnly = false) {
+    const method = insertOnly ? 'add' : 'put';
     const id = sealed.row.entry.deletionId;
-    tx.objectStore(binEntryTable).put(sealed.row, key(id));
+    tx.objectStore(binEntryTable)[method](sealed.row, key(id));
     sealed.chunks.forEach((chunk, index) =>
-      tx.objectStore(binPayloadTable).put(chunk, key(id, index)),
+      tx.objectStore(binPayloadTable)[method](chunk, key(id, index)),
     );
-    for (const asset of sealed.pins) tx.objectStore(binPinTable).put(id, key(asset, id));
+    for (const asset of sealed.pins) tx.objectStore(binPinTable)[method](id, key(asset, id));
   }
   function dropRecovery(tx: IDBTransaction, row: BinEntryRow, manifestAssets: readonly string[]) {
     const id = row.entry.deletionId;
@@ -226,6 +227,7 @@ export function binDocuments(root: CryptoKey, account: string, stamp: string, si
      */
     finish(change: {
       transitions: readonly BinEntry[];
+      splits?: readonly SealedBin[];
       manifests: ReadonlyMap<string, readonly string[]>;
       fences: readonly BinTerminalFence[];
       project?: ProjectWrite | { id: string; restoreRowFrom: string };
@@ -309,6 +311,7 @@ export function binDocuments(root: CryptoKey, account: string, stamp: string, si
           });
         };
         const commit = () => {
+          for (const split of change.splits ?? []) putRecovery(tx, split, true);
           for (const [id, row] of rows) dropRecovery(tx, row, change.manifests.get(id) ?? []);
           for (const fence of change.fences) {
             const { entity } = fence;
