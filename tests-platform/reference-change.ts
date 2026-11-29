@@ -104,6 +104,7 @@ async function verifyTwoReasons(page: Page, info: TestInfo, png: Buffer) {
   await control(page, 'surface.view.photo').selectOption({ index: 2 });
   await drawingControl(page, 'mode.drawing').click();
   await openDetails(page);
+  await drawingControl(page, 'layer.kind').selectOption('damage');
   await drawingControl(page, 'layer.add').click();
   await expect(damage(page)).toHaveAttribute('aria-pressed', 'true');
   await drawingControl(page, 'history.mode').selectOption('manual');
@@ -190,6 +191,7 @@ export async function verifyReferenceChange(page: Page, info: TestInfo) {
   await expectFree(page, 'no drafts yet');
 
   await surfacePage(page, false);
+  await drawingControl(page, 'layer.kind').selectOption('damage');
   await drawingControl(page, 'layer.add').click();
   await expect(damage(page)).toHaveAttribute('aria-pressed', 'true');
   await drawingControl(page, 'history.mode').selectOption('manual');

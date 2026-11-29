@@ -2,6 +2,7 @@ import type { AreaUnit } from '../estimates/types';
 import type { ReportEstimate } from './estimate';
 import type { WorkbookEstimate } from './workbook-estimate';
 import type { AssessmentMap } from './assessment-map';
+import type { LayerPurpose } from '../projects/layer-purpose';
 
 export const contentKeys = ['map', 'legend', 'table', 'detail'] as const;
 export const formats = ['PDF', 'SVG', 'PNG', 'CSV', 'XLSX'] as const;
@@ -83,7 +84,7 @@ export type ReportAssessment = {
   coverage?: number | null;
   categories: { name: string; area: number | null }[];
   layers: { name: string; area: number | null }[];
-  legend: string[];
+  legend: { id: string; name: string; purpose: LayerPurpose }[];
   map?: AssessmentMap;
 };
 

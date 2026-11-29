@@ -3,6 +3,7 @@ import { coveredAreas } from './planar-mask';
 import { assertPlanarState, categoryMembership } from './planar-state';
 import { assertTransform, extent, preparationMatrix, project, rect } from './planar-transform';
 import type { LengthUnit, Mask, PlanarSurface } from './planar-types';
+import { layerPurpose } from './layer-purpose';
 
 export type QuantityStatus = 'valid' | 'unavailable' | 'pending' | 'stale' | 'invalid' | 'failed';
 const policy = 'planar-winding-v1';
@@ -18,9 +19,15 @@ export function measurePlanar(state: PlanarSurface, projectRevision: number) {
       return ring.map((point) => project(matrix, point));
     });
   const membership = categoryMembership(state);
-  const damage = state.layers.map((layer) => layer.kind === 'damage');
-  const groups = state.categories.map((group) =>
-    state.layers.map((layer, i) => damage[i] && membership.get(layer.id)!.has(group.id)),
+  const purposes = state.layers.map(layerPurpose);
+  const groups = state.categories.map(({ id }) =>
+    state.layers.reduce<{ condition: number[]; treatment: number[] }>(
+      (members, layer, i) => {
+        if (membership.get(layer.id)!.has(id)) members[purposes[i]!].push(i);
+        return members;
+      },
+      { condition: [], treatment: [] },
+    ),
   );
   const masks = [
     [rect(state.frame.input.crop)],
@@ -31,9 +38,12 @@ export function measurePlanar(state: PlanarSurface, projectRevision: number) {
     const assessed = !!crop && !!master;
     return [
       assessed,
-      assessed && layers.some((filled, i) => filled && damage[i]),
+      assessed && layers.some((filled, i) => filled && purposes[i] === 'condition'),
       ...layers.map((filled) => assessed && filled),
-      ...groups.map((group) => assessed && layers.some((filled, i) => filled && group[i])),
+      ...groups.flatMap(({ condition, treatment }) => [
+        assessed && condition.some((i) => layers[i]),
+        assessed && treatment.some((i) => layers[i]),
+      ]),
     ];
   });
   const calibration = state.calibration;
@@ -54,6 +64,11 @@ export function measurePlanar(state: PlanarSurface, projectRevision: number) {
         : { status: 'unavailable', value: null },
     };
   };
+  const folders = state.categories.map(({ id }, i) => ({
+    id,
+    condition: coverage(areas[state.layers.length + i * 2]!),
+    treatment: coverage(areas[state.layers.length + i * 2 + 1]!),
+  }));
   return {
     policy,
     projectRevision,
@@ -65,12 +80,12 @@ export function measurePlanar(state: PlanarSurface, projectRevision: number) {
     assessed: coverage(denominator!),
     damage: coverage(unique!),
     layers: state.layers.map((layer, i) => ({ id: layer.id, ...coverage(areas[i]!) })),
-    categories: state.categories.map((group, i) => ({
-      id: group.id,
-      ...coverage(areas[state.layers.length + i]!),
-    })),
+    categories: folders.map(({ id, condition }) => ({ id, ...condition })),
+    folders,
   };
 }
+
+export const folderSubtotals = (state: PlanarSurface) => measurePlanar(state, 0).folders;
 
 export type PlanarResult = ReturnType<typeof measurePlanar>;
 export function resultStatus(

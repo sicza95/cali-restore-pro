@@ -30,6 +30,13 @@ Out of scope here: making the estimate, reports and outputs easier to find in a 
 - Rename updates the default label and recolor updates the presentation. Delete retires the estimate line but keeps its pricing for undo. Issued estimate snapshots never change.
 - Migration: `damage` becomes condition and `phase` becomes treatment. Ids, ancestry, styles and checkpoint references are kept. Existing estimate scope links attach to the exact layer. Manual and historical scopes become legacy lines, and missing or ambiguous links are flagged for review. Running it twice changes nothing.
 
+### Model storage (#156)
+
+- Saved masks and drawing rows keep `kind` for the existing editor. Legacy rows derive their purpose from that field. Migrated rows store `purpose` explicitly, and treatment rows also store a `workPhase` id. The default creation option maps to treatment. Master and folder rows are structural.
+- `Project.workPhases` stores the id, name and optional versioned preset reference in the encrypted project document. Legacy treatment layers get deterministic phase ids from the surface, source and stable layer key. Explicit ids let layers share a record. Records survive layer removal for undo and checkpoints. Project reads migrate in memory and the next project save persists the migration.
+- Journal opening recognizes the original assessment hash and migrates undo and redo layer data. When a project save changes an assessment only by adding layer metadata, its accompanying journal head is updated in the same save.
+- Draft quantity lines are a read-time projection of committed surfaces and the separate saved estimate draft. A source-qualified scope resolves to the exact layer. A source-less scope resolves only when one layer matches within the surface. Manual and checkpoint scopes keep their original pricing in legacy lines. Existing estimate inputs and issued snapshots retain their saved format.
+
 ## Cross-cutting rules
 
 - **Rendering** (gated by the 6× CPU throttle profile until #49): DPR ≤ 2, ≤ 32 MiB of combined canvas backing store, DPR 1 fallback. The UI canvas redraws for transient marks; the render canvas redraws only when its inputs change. The menu scrim is a plain dimmer plus one bounded backdrop blur. Chrome transitions use transform and opacity only, with a reduced-motion variant. Panels turn opaque when blur is unsupported, over budget, or the opaque preference is set.

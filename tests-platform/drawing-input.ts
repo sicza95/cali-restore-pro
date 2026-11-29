@@ -9,8 +9,9 @@ export async function verifyDrawingInput(page: Page, info: TestInfo) {
   const selected = page.locator(
     '[data-control-id="surface.draw.layer.select"][aria-pressed="true"]',
   );
+  await expect(c('layer.kind')).toHaveValue('phase');
   await c('layer.add').click();
-  await expect(selected).toContainText('Damage layer');
+  await expect(selected).toContainText('Phase layer');
   await c('tool.brush').click();
   await openDetails(page);
   await c('history.mode').selectOption('manual');

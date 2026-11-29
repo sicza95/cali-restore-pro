@@ -1,4 +1,5 @@
 import type { DrawingLayer } from './planar-drawing';
+import type { LayerPurposeFields } from './layer-purpose';
 
 export type Point = readonly [number, number];
 export type Bounds = readonly [left: number, top: number, width: number, height: number];
@@ -17,7 +18,12 @@ export type Ring = readonly Point[];
 // Closed paths use nonzero winding. Oppositely oriented paths cut holes.
 export type Mask = readonly Ring[];
 export type PathSegment = { to: Point } | { to: Point; controls: readonly [Point, Point] };
-export type MaskLayer = { id: string; kind: 'damage' | 'phase'; parent?: string; mask: Mask };
+export type MaskLayer = LayerPurposeFields & {
+  id: string;
+  kind: 'damage' | 'phase';
+  parent?: string;
+  mask: Mask;
+};
 export type Category = { id: string; parent?: string };
 export type SourceFrame = {
   id: string;

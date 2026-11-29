@@ -57,6 +57,7 @@ export async function verifyDrawingReview(page: Page, info: TestInfo) {
   await c('view.original').uncheck();
 
   await c('history.mode').selectOption('manual');
+  await c('layer.kind').selectOption('damage');
   await c('layer.add').click();
   await expect(selected()).toContainText('Damage layer');
   await c('brush.dot').click();

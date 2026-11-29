@@ -50,7 +50,7 @@ export function DrawingLayers(props: {
 }) {
   const m = untrack(() => props.model);
   const c = () => props.copy;
-  const [kind, setKind] = createSignal<LayerKind>('damage');
+  const [kind, setKind] = createSignal<LayerKind>('phase');
   const layer = m.layer;
   const cannotDelete = () =>
     layer().id === masterId || m.layers().some((item) => item.parent === layer().id);

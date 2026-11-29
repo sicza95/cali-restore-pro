@@ -4,6 +4,8 @@ import { assertDrawing } from './drawing-state';
 import type { JournalWrite, PendingAttachment } from '../vault/project-store';
 import type { LocalVault } from '../vault/vault';
 import type { EntityMetadata } from './browser-contracts';
+import { assertWorkPhases, migrateProjectWorkPhases } from './work-phases';
+import { reheadLayerJournal } from './surface-journal';
 import type {
   Project,
   ProjectV2,
@@ -162,6 +164,7 @@ export function validateProject(value: unknown, id: string): Project {
   )
     throw new Error('Unsupported project document');
   const project = input as Project;
+  assertWorkPhases(project.workPhases);
   if (!Array.isArray(project.objects)) throw new Error('Invalid project hierarchy');
   if (
     project.version === 1 &&
@@ -259,6 +262,10 @@ export function validateProject(value: unknown, id: string): Project {
   return project;
 }
 
+export function readProject(value: unknown, id: string) {
+  return migrateProjectWorkPhases(validateProject(value, id));
+}
+
 function assertNode(value: Record<string, unknown>, ids?: Set<string>) {
   if (
     (value.archived !== undefined && typeof value.archived !== 'boolean') ||
@@ -304,7 +311,7 @@ export function localProjects(vault: LocalVault) {
   return {
     async list() {
       return (await vault.projects().list()).map(({ id, revision, text }) => ({
-        ...validateProject(JSON.parse(text) as Project, id),
+        ...readProject(JSON.parse(text), id),
         revision,
       }));
     },
@@ -313,7 +320,8 @@ export function localProjects(vault: LocalVault) {
       attachment?: PendingAttachment,
       journal?: JournalWrite | JournalWrite[],
     ) {
-      const next = upgradeProject({ ...value, updatedAt: Date.now() });
+      const before = upgradeProject({ ...value, updatedAt: Date.now() });
+      const next = migrateProjectWorkPhases(before);
       if (
         attachment &&
         !next.objects.some((object) =>
@@ -328,7 +336,13 @@ export function localProjects(vault: LocalVault) {
         ...next,
         revision: await vault
           .projects()
-          .save(next.id, revision, JSON.stringify(next), attachment, journal),
+          .save(
+            next.id,
+            revision,
+            JSON.stringify(next),
+            attachment,
+            await layerJournalWrites(before, next, journal),
+          ),
       };
     },
     /** Permanent: only for a project that was never hosted (hosted ones use the trash). */
@@ -336,4 +350,25 @@ export function localProjects(vault: LocalVault) {
       return vault.projects().remove(project.id, project.revision);
     },
   };
+}
+
+async function layerJournalWrites(
+  before: Project,
+  after: Project,
+  journal: JournalWrite | JournalWrite[] | undefined,
+) {
+  if (!journal || before === after) return journal;
+  const assessment = (project: Project, { surface, source }: JournalWrite['ref']) =>
+    project.objects
+      .flatMap((object) => object.surfaces)
+      .find(({ id }) => id === surface)
+      ?.assessments?.find((row) => row.source.id === source);
+  const rewrite = async (write: JournalWrite) => {
+    const old = assessment(before, write.ref);
+    const next = assessment(after, write.ref);
+    return old && next && old !== next
+      ? { ...write, text: await reheadLayerJournal(write.text, old, next) }
+      : write;
+  };
+  return Array.isArray(journal) ? Promise.all(journal.map(rewrite)) : rewrite(journal);
 }

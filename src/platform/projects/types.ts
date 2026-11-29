@@ -1,5 +1,6 @@
 import type { AssessmentCheckpoint } from './assessment-checkpoints';
 import type { PlanarSurface } from './planar-types';
+import type { ProjectWorkPhase } from './work-phases';
 import type {
   CoverReference,
   EntityMetadata,
@@ -44,6 +45,7 @@ export type Project = Partial<EntityMetadata> & {
   cover?: CoverReference;
   overrides?: ProjectOverrides;
   assets?: ProjectAsset[];
+  workPhases?: ProjectWorkPhase[];
 };
 export type SavedProject = Project & { revision: number };
 export type SurfaceV2 = Surface & EntityMetadata;

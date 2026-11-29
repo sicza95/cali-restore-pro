@@ -77,6 +77,7 @@ export async function verifyDraftSourceBlocked(page: Page, info: TestInfo) {
   await expectFree(page, 'no drafts yet');
 
   await drawingControl(page, 'mode.drawing').click();
+  await drawingControl(page, 'layer.kind').selectOption('damage');
   await drawingControl(page, 'layer.add').click();
   await expect(damage(page)).toHaveAttribute('aria-pressed', 'true');
   await openDetails(page);

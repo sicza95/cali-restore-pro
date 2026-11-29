@@ -54,7 +54,7 @@ export function assessmentBlock(
   }
   if (draft.content.legend) {
     const legend = version?.legend ?? [];
-    if (legend.length) legend.forEach((label) => rows.push([heading, c.legend, label]));
+    if (legend.length) legend.forEach(({ name }) => rows.push([heading, c.legend, name]));
     else rows.push([heading, c.legend, c.legendMissing]);
   }
   if (draft.content.table) {

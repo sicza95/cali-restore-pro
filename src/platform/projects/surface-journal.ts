@@ -1,6 +1,12 @@
 import { assertDrawing, commitDrawing } from './drawing-state';
 import type { DrawingLayer, DrawingMark } from './planar-drawing';
 import type { PlanarSurface } from './planar-types';
+import {
+  legacyAssessmentLayers,
+  mapChanged,
+  migrateAssessmentLayers,
+} from './assessment-layer-migration';
+import { migrateLayer } from './layer-purpose';
 
 export const historyLimit = 30;
 const historyBudget = 384 * 1024;
@@ -76,11 +82,59 @@ export const hasDrafts = (journal: SurfaceJournal) => journal.drafts.length > 0;
 /** `hasDrafts` for a stored journal, with or without a head that matches the assessment. */
 export const storedDrafts = (text: string | undefined) => !!text && hasDrafts(parseJournal(text));
 
-export async function openJournal(text: string | undefined, state?: PlanarSurface) {
+async function matchesHead(
+  head: string,
+  state?: PlanarSurface,
+  surface?: string,
+  current?: string,
+) {
+  if (head === (current ?? (await journalHead(state)))) return true;
+  if (!state || !surface) return false;
+  const legacy = legacyAssessmentLayers(state, surface);
+  return legacy !== state && head === (await journalHead(legacy));
+}
+
+function migrateHistory(entries: HistoryEntry[], surface: string, source: string) {
+  return mapChanged(entries, (entry) => {
+    if ('photo' in entry) return entry;
+    const migrate = <T>(sides: { before: T; after: T }, update: (side: T) => T) => {
+      const before = update(sides.before);
+      const after = update(sides.after);
+      return before === sides.before && after === sides.after ? sides : { before, after };
+    };
+    if ('checkpoint' in entry) {
+      const checkpoint = migrate(entry.checkpoint, (side) =>
+        migrateAssessmentLayers(side, surface),
+      );
+      return checkpoint === entry.checkpoint ? entry : { ...entry, checkpoint };
+    }
+    const drawing = migrate(entry.drawing, (side) => {
+      const rows = mapChanged(side.rows, (row) =>
+        migrateLayer(row, surface, source, row.key ?? String(row.id)),
+      );
+      return rows === side.rows ? side : { ...side, rows };
+    });
+    return drawing === entry.drawing ? entry : { ...entry, drawing };
+  });
+}
+
+export async function openJournal(
+  text: string | undefined,
+  state?: PlanarSurface,
+  surface?: string,
+) {
   if (!text) return emptyJournal();
   const journal = parseJournal(text);
   const head = await journalHead(state);
-  if (journal.head === head) return journal;
+  if (await matchesHead(journal.head, state, surface, head))
+    return state && surface
+      ? {
+          ...journal,
+          head,
+          past: migrateHistory(journal.past, surface, state.source.id),
+          future: migrateHistory(journal.future, surface, state.source.id),
+        }
+      : journal;
   return {
     ...emptyJournal(),
     head,
@@ -88,6 +142,18 @@ export async function openJournal(text: string | undefined, state?: PlanarSurfac
     drafts: journal.drafts,
     conflict: journal.drafts.length > 0,
   };
+}
+
+/** A project save can add layer metadata after the caller hashed the assessment it submitted. */
+export async function reheadLayerJournal(
+  text: string,
+  before: PlanarSurface,
+  after: PlanarSurface,
+) {
+  if (before === after) return text;
+  const journal = parseJournal(text);
+  if (journal.head !== (await journalHead(before))) return text;
+  return journalText({ ...journal, head: await journalHead(after) });
 }
 
 /**
@@ -154,9 +220,10 @@ export async function carryJournal(
   before: PlanarSurface,
   after: PlanarSurface,
   retained: ReadonlySet<string>,
+  surface?: string,
 ): Promise<SurfaceJournal | undefined> {
   const journal = parseJournal(text);
-  if (journal.head !== (await journalHead(before))) return;
+  if (!(await matchesHead(journal.head, before, surface))) return;
   const head = await journalHead(after);
   if (head === journal.head) return;
   return {
@@ -245,6 +312,16 @@ export function checkDrafts(drafts: StoredDraft[], layers: DrawingLayer[]) {
     const row = rows.get(draft.layer);
     if (!row || row.kind === 'folder') throw new Error('Missing draft layer');
     const marks = [...row.marks, ...draft.pending, ...draft.undone];
-    assertDrawing([{ ...row, id: 1, kind: 'master', parent: 0, marks }]);
+    assertDrawing([
+      {
+        ...row,
+        id: 1,
+        kind: 'master',
+        purpose: undefined,
+        workPhase: undefined,
+        parent: 0,
+        marks,
+      },
+    ]);
   }
 }

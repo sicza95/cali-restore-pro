@@ -25,7 +25,7 @@ export async function changeSurfaceImages(
     if (after === before) continue;
     const ref = { ...scope, source: after.source.id };
     const row = await readJournal(ref);
-    const journal = row && (await carryJournal(row.text, before, after, retained));
+    const journal = row && (await carryJournal(row.text, before, after, retained, surface.id));
     if (row && journal)
       journals.push({
         write: { ref, expected: row.revision, text: journalText(journal) },

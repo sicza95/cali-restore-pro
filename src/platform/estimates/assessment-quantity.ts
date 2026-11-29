@@ -3,6 +3,37 @@ import type { PlanarResult } from '../projects/planar-measurement';
 import type { PlanarSurface } from '../projects/planar-types';
 import type { Measurement, Phase } from './types';
 import { receiveMeasurement } from './units';
+import { layerPurpose } from '../projects/layer-purpose';
+
+export function assessmentLayerQuantity(
+  layerId: string,
+  state: PlanarSurface,
+  result: PlanarResult | null,
+  projectRevision: number,
+): Pick<Measurement, 'validity' | 'area' | 'unit' | 'revision' | 'calibration'> {
+  const status = resultStatus(
+    result ?? undefined,
+    state,
+    projectRevision,
+    result ? 'idle' : 'error',
+  );
+  const layer = state.layers.find((row) => row.id === layerId && layerPurpose(row) === 'treatment');
+  const value =
+    layer?.mask.length && result?.assessed.pixels2
+      ? result.layers.find(({ id }) => id === layerId)?.areaM2.value
+      : null;
+  // Fixed-point decimal uses the calculator's existing 18-place input contract.
+  const area =
+    status === 'valid' && value != null && value >= 0 && value < 1e21 ? value.toFixed(18) : null;
+  return {
+    revision: [projectRevision, state.source.id, state.revision, state.frame.revision].join('/'),
+    calibration: area === null ? null : String(state.calibration!.revision),
+    validity:
+      area !== null ? 'valid' : status === 'failed' || status === 'stale' ? status : 'missing',
+    area,
+    unit: 'm²',
+  };
+}
 
 export function measuredQuantity(
   project: string,
@@ -12,20 +43,6 @@ export function measuredQuantity(
   state: PlanarSurface,
   result: PlanarResult | null,
 ): Measurement {
-  const status = resultStatus(
-    result ?? undefined,
-    state,
-    projectRevision,
-    result ? 'idle' : 'error',
-  );
-  const layer = state.layers.find((layer) => layer.id === phase.scope && layer.kind === 'phase');
-  const value =
-    layer?.mask.length && result?.assessed.pixels2
-      ? result.layers.find(({ id }) => id === phase.scope)?.areaM2.value
-      : null;
-  // Fixed-point decimal uses the calculator's existing 18-place input contract.
-  const area =
-    status === 'valid' && value != null && value >= 0 && value < 1e21 ? value.toFixed(18) : null;
   return {
     version: 1,
     project,
@@ -34,19 +51,8 @@ export function measuredQuantity(
     phase: phase.id,
     scope: phase.scope,
     assessment: phase.assessment ?? 'current',
-    revision: [projectRevision, state.source.id, state.revision, state.frame.revision].join('/'),
-    calibration: area === null ? null : String(state.calibration!.revision),
     source: 'committed',
-    validity:
-      area !== null
-        ? 'valid'
-        : status === 'failed'
-          ? 'failed'
-          : status === 'stale'
-            ? 'stale'
-            : 'missing',
-    area,
-    unit: 'm²',
+    ...assessmentLayerQuantity(phase.scope, state, result, projectRevision),
   };
 }
 

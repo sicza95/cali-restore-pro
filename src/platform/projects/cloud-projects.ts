@@ -2,9 +2,8 @@ import type { CloudProject } from '../api';
 import { plaintextCode } from '../vault/aead';
 import { importCode } from '../vault/crypto';
 import type { LocalVault } from '../vault/vault';
-import { validateProject } from './projects';
+import { readProject } from './projects';
 import { openRevision } from './revisions';
-import type { Project } from './types';
 
 export type CloudBrowserEntry = {
   id: string;
@@ -29,7 +28,7 @@ export function cloudProjects(vault: LocalVault) {
     return {
       head: state.head,
       text,
-      document: validateProject(JSON.parse(text) as Project, project),
+      document: readProject(JSON.parse(text), project),
     };
   }
 

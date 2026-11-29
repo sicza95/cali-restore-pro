@@ -5,6 +5,7 @@ import { replaceMasks } from './planar-state';
 import { drawMask } from './planar-drawing';
 import type { DrawingLayer } from './planar-drawing';
 import type { PlanarSurface, Point } from './planar-types';
+import { validLayerPurpose } from './layer-purpose';
 
 export function commitDrawing(state: PlanarSurface, drawing: DrawingLayer[]): PlanarSurface {
   assertDrawing(drawing);
@@ -30,6 +31,8 @@ export function commitDrawing(state: PlanarSurface, drawing: DrawingLayer[]): Pl
                 id: key(item.id),
                 parent: parent(item.parent),
                 kind: item.kind,
+                ...(item.purpose === undefined ? {} : { purpose: item.purpose }),
+                ...(item.workPhase === undefined ? {} : { workPhase: item.workPhase }),
                 mask: masks.get(item.id)!,
               },
             ]
@@ -61,6 +64,7 @@ export function assertDrawing(layers: DrawingLayer[]) {
       !id(row.id) ||
       (row.kind === 'master') !== (row.id === 1) ||
       !['master', 'damage', 'phase', 'folder'].includes(row.kind) ||
+      !validLayerPurpose(row) ||
       (row.parent !== 0 &&
         !layers.some((parent) => parent.id === row.parent && parent.kind === 'folder')) ||
       typeof row.name !== 'string' ||

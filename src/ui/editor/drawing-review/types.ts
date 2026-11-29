@@ -1,10 +1,11 @@
 import type { PatternVersion } from '../../../platform/projects/patterns';
 import type { Mask, Ring } from '../../../platform/projects/planar-types';
+import type { LayerKind, LayerPurposeFields } from '../../../platform/projects/layer-purpose';
+export type { LayerKind } from '../../../platform/projects/layer-purpose';
 
 export type Point = { x: number; y: number; handle?: { x: number; y: number }; pressure?: number };
 export type Operation = 'add' | 'subtract' | 'replace';
 export type Shape = 'rectangle' | 'ellipse' | 'polygon';
-export type LayerKind = 'master' | 'damage' | 'phase' | 'folder';
 export type Tool = 'select' | 'hand' | 'brush' | 'eraser' | 'pen' | 'shape' | 'nodes' | 'master';
 export type MarkAction = 'stroke' | 'erase' | 'path' | 'shape' | 'points' | 'batch';
 
@@ -20,7 +21,7 @@ export type Mark = {
   tolerance?: number;
 };
 
-export type Layer = {
+export type Layer = LayerPurposeFields & {
   id: number;
   kind: LayerKind;
   name: string;

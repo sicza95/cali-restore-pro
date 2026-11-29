@@ -6,6 +6,7 @@ import {
   resolveCalibration,
 } from './planar-calibration';
 import { assertMask } from './planar-mask';
+import { validLayerPurpose } from './layer-purpose';
 import {
   assertBounds,
   assertTransform,
@@ -183,7 +184,7 @@ export function assertPlanarState(state: PlanarSurface) {
   categoryMembership(state);
   if (state.master) assertMask(state.master);
   for (const layer of state.layers) {
-    if (layer.kind !== 'damage' && layer.kind !== 'phase')
+    if ((layer.kind !== 'damage' && layer.kind !== 'phase') || !validLayerPurpose(layer))
       throw new Error('Invalid mask layer role');
     assertMask(layer.mask);
   }

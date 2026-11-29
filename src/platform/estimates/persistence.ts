@@ -2,9 +2,11 @@ import type { LocalVault } from '../vault/vault';
 import type { EstimateDocument, Preset, Phase } from './types';
 import { nonnegative } from './decimal';
 import { calculate } from './calculate';
+import { deriveDraftQuantityLines } from './draft-quantities';
+import type { SavedProject } from '../projects/types';
 
 export function estimateRepository(vault: LocalVault) {
-  return {
+  const repository = {
     async load(project: string) {
       const row = await vault.estimates().changed(project, 0);
       if (!row) return;
@@ -42,6 +44,13 @@ export function estimateRepository(vault: LocalVault) {
           throw new Error('Snapshot mismatch');
       }
       return vault.estimates().save(project, revision, JSON.stringify(document));
+    },
+  };
+  return {
+    ...repository,
+    async loadDraftQuantities(project: SavedProject) {
+      const saved = await repository.load(project.id);
+      return deriveDraftQuantityLines(project, saved?.document.draft);
     },
   };
 }

@@ -1,5 +1,6 @@
 import type { DrawingLayer, DrawingMark } from '../../../platform/projects/planar-drawing';
 import type {
+  Category,
   MaskLayer,
   PlanarSurface,
   SourceFrame,
@@ -54,18 +55,20 @@ export function restoreLayers(state: PlanarSurface | undefined): Layer[] {
       ...layer,
       marks: layer.marks.map((mark) => restoreMark(mark, state.source)),
     }));
-  const rows = [...state.categories, ...state.layers];
+  const rows: (Category | MaskLayer)[] = [...state.categories, ...state.layers];
   const ids = new Map(rows.map((row, index) => [row.id, masterId + index + 1]));
   return [
     { ...newLayer(masterId, 'master'), base: state.master },
     ...rows.map((row) => ({
       ...newLayer(
         ids.get(row.id)!,
-        'mask' in row ? (row as MaskLayer).kind : 'folder',
+        'mask' in row ? row.kind : 'folder',
         ids.get(row.parent ?? '') ?? 0,
       ),
       key: row.id,
-      base: 'mask' in row ? (row as MaskLayer).mask : undefined,
+      base: 'mask' in row ? row.mask : undefined,
+      ...('mask' in row && row.purpose !== undefined ? { purpose: row.purpose } : {}),
+      ...('mask' in row && row.workPhase !== undefined ? { workPhase: row.workPhase } : {}),
     })),
   ];
 }

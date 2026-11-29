@@ -27,7 +27,7 @@ export function createSurfaceJournal(options: {
       source,
       assessment,
       revision: document?.revision ?? 0,
-      journal: await openJournal(document?.text, assessment),
+      journal: await openJournal(document?.text, assessment, options.ref(source).surface),
     };
   });
   const failed = () => !!row.error;

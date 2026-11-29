@@ -5,6 +5,8 @@ import { assertMask, flattenCenterline, maxEdges } from './planar-mask';
 import { extent, rect } from './planar-transform';
 import type { PatternVersion } from './patterns';
 import type { Mask, PlanarSurface, Point, Ring, SourceFrame } from './planar-types';
+import { layerPurpose } from './layer-purpose';
+import type { LayerKind, LayerPurposeFields } from './layer-purpose';
 
 export type DrawingPoint = { at: Point; handle?: Point; pressure?: number };
 export type DrawingMark = {
@@ -18,10 +20,10 @@ export type DrawingMark = {
   /** Boundary tolerance in source pixels (#122). Absent on marks saved before it. */
   tolerance?: number;
 };
-export type DrawingLayer = {
+export type DrawingLayer = LayerPurposeFields & {
   id: number;
   key?: string;
-  kind: 'master' | 'damage' | 'phase' | 'folder';
+  kind: LayerKind;
   name: string;
   parent: number;
   visible: boolean;
@@ -155,7 +157,7 @@ export function checkpointCoverage(state: PlanarSurface) {
   const crop = polygon(rect(state.frame.input.crop));
   const master = state.master ? nonzeroPolygons(state.master) : crop;
   const damage = state.layers
-    .filter(({ kind }) => kind === 'damage')
+    .filter((layer) => layerPurpose(layer) === 'condition')
     .map(({ mask }) => nonzeroPolygons(mask));
   return damage.length
     ? bounded(clipping.intersection(crop, master, clipping.union(damage[0]!, ...damage.slice(1))))
