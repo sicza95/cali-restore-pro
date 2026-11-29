@@ -1,0 +1,41 @@
+.cr-surface-canvas {
+  position: relative;
+  inline-size: 100%;
+  block-size: 100%;
+  overflow: hidden;
+  background: var(--cr-canvas);
+}
+
+.cr-surface-canvas > canvas {
+  display: block;
+  position: absolute;
+  inset: 0;
+  inline-size: 100%;
+  block-size: 100%;
+}
+
+.cr-surface-render {
+  pointer-events: none;
+}
+
+.cr-surface-input {
+  touch-action: none;
+  -webkit-touch-callout: none;
+}
+
+.cr-surface-input:focus-visible {
+  outline: var(--cr-focus-width) solid var(--cr-accent);
+  outline-offset: calc(-1 * var(--cr-focus-width));
+}
+
+.cr-surface-input-brush {
+  cursor: crosshair;
+}
+
+.cr-surface-input-pan {
+  cursor: grab;
+}
+
+.cr-surface-input-pan:active {
+  cursor: grabbing;
+}

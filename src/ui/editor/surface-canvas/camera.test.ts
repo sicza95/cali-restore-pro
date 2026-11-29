@@ -1,0 +1,100 @@
+import { describe, expect, it } from 'vitest';
+import { polygonBounds, project } from '../../../platform/projects/planar-matrix';
+import { defaultPreparation } from '../../../platform/projects/planar-preparation';
+import type { PhotoPreparation, SourceFrame } from '../../../platform/projects/planar-types';
+import {
+  capDpr,
+  cssToDevice,
+  deviceToCss,
+  fitCamera,
+  panBy,
+  prepareFrame,
+  refitCamera,
+  zoomAt,
+} from './camera';
+
+const source: SourceFrame = { id: 'source', width: 1600, height: 1000, embeddedPreview: false };
+const frame: PhotoPreparation = { source, input: defaultPreparation(source), revision: 0 };
+const quad = prepareFrame({
+  ...frame,
+  input: {
+    ...defaultPreparation(source),
+    crop: {
+      kind: 'quad',
+      points: [
+        [120, 70],
+        [1420, 130],
+        [1490, 870],
+        [210, 935],
+      ],
+    },
+    quarterTurns: 1,
+    flip: true,
+  },
+});
+
+describe('surface camera', () => {
+  it('round-trips source, CSS and device coordinates through perspective preparation', () => {
+    const fit = fitCamera(quad, 834, 1194, { top: 60, right: 0, bottom: 180, left: 0 }, 1.8);
+    const camera = panBy(zoomAt(fit, fit.center, 2), [120, -150]);
+    const point = [663.5, 719.25] as const;
+    const device = cssToDevice(camera, project(camera.sourceToCss, point));
+    const [x, y] = project(camera.cssToSource, deviceToCss(camera, device));
+    expect(x).toBeCloseTo(point[0], 8);
+    expect(y).toBeCloseTo(point[1], 8);
+  });
+
+  it('keeps the source pixel anchored under a pointer when zooming', () => {
+    const fit = fitCamera(quad, 1194, 834);
+    const point = project(fit.sourceToCss, [400, 550]);
+    const pinned = project(fit.cssToSource, point);
+    const zoomed = zoomAt(fit, point, 1.7);
+    const [x, y] = project(zoomed.sourceToCss, pinned);
+    expect(Math.hypot(x - point[0], y - point[1])).toBeLessThan(1);
+  });
+
+  it('fits and centers the projected crop in the remaining CSS area', () => {
+    const camera = fitCamera(quad, 1194, 834, { top: 72, right: 260, bottom: 30, left: 40 }, 2);
+    const [x, y, width, height] = polygonBounds(
+      quad.crop.map((point) => project(camera.sourceToCss, point)),
+    );
+    expect(camera.visible).toEqual([40, 72, 894, 732]);
+    expect(x + width / 2).toBeCloseTo(487);
+    expect(y + height / 2).toBeCloseTo(438);
+    expect(Math.max(width / 894, height / 732)).toBeCloseTo(1);
+    expect(camera.pixelWidth).toBe(2388);
+    expect(camera.pixelHeight).toBe(1668);
+  });
+
+  it('limits zoom to fit through 800% and clamps pan to the additional image extent', () => {
+    const fit = fitCamera(prepareFrame(frame), 800, 600);
+    const zoomed = zoomAt(fit, fit.center, 100);
+    expect(zoomed.zoom).toBe(8);
+    const panned = panBy(zoomed, [1e5, -1e5]);
+    expect(panned.center).toEqual([3200, -1450]);
+    expect(zoomAt(panned, [550, 70], 0.01)).toEqual(fit);
+  });
+
+  it('preserves the centered source point across an inset change at the same relative zoom', () => {
+    const fit = fitCamera(quad, 1194, 834);
+    const before = panBy(zoomAt(fit, fit.center, 2), [30, -25]);
+    const after = refitCamera(
+      fitCamera(quad, 1194, 834, { top: 50, right: 300, bottom: 0, left: 0 }),
+      before,
+    );
+    const focus = project(before.cssToSource, fit.center);
+    const [x, y] = project(after.sourceToCss, focus);
+    expect(x).toBeCloseTo(447);
+    expect(y).toBeCloseTo(442);
+    expect(after.zoom).toBe(2);
+  });
+
+  it('caps DPR at 2, falls back to 1 and stays within the combined backing-store budget', () => {
+    expect(capDpr(3)).toBe(2);
+    expect(capDpr(1.5)).toBe(1.5);
+    expect(capDpr()).toBe(1);
+    expect(capDpr(Infinity)).toBe(1);
+    const fit = fitCamera(quad, 3840, 2160, undefined, 2);
+    expect(fit.pixelWidth * fit.pixelHeight * 8).toBeLessThanOrEqual(32 * 1024 ** 2);
+  });
+});

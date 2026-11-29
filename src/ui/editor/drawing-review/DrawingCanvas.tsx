@@ -7,7 +7,8 @@ import type {
   Ring,
   SourceFrame,
 } from '../../../platform/projects/planar-types';
-import { control, pointLimit } from './constants';
+import { appendBrushSample, brushPressure } from './brush-samples';
+import { control } from './constants';
 import type { DrawingReview } from './createDrawingReview';
 import type { DrawingTools } from './createDrawingTools';
 import { DrawingOverlay } from './DrawingOverlay';
@@ -141,11 +142,6 @@ export function DrawingCanvas(props: {
     viewport.focus({ preventScroll: true });
     viewport.setPointerCapture(event.pointerId);
   }
-  function pressure(event: PointerEvent) {
-    return t.brush().pressure && event.pointerType === 'pen'
-      ? 0.25 + 0.75 * clamp(event.pressure, 0, 1)
-      : undefined;
-  }
   function start(event: PointerEvent) {
     if (!props.size || event.button !== 0) return;
     const id = event.pointerId;
@@ -170,7 +166,7 @@ export function DrawingCanvas(props: {
       const next = point(event);
       if (!next || !props.model.contains(next)) return;
       if (t.brushing()) {
-        const points = [{ ...next, pressure: pressure(event) }];
+        const points = [{ ...next, pressure: brushPressure(t.brush(), event) }];
         gesture = { id, kind: 'ink', points, width: t.brush().width };
         setStroke(points);
       } else if (t.sketching()) {
@@ -230,23 +226,7 @@ export function DrawingCanvas(props: {
     if (gesture?.kind !== 'ink' || !props.canDraw) return;
     const next = point(event);
     if (!next || !props.model.contains(next)) return;
-    const points = gesture.points;
-    const last = points.at(-1)!;
-    const weight = penUp || !t.brush().stabilize ? 1 : 1 - t.brush().strength * 0.008;
-    const sample = {
-      x: last.x + (next.x - last.x) * weight,
-      y: last.y + (next.y - last.y) * weight,
-      pressure: penUp ? last.pressure : pressure(event),
-    };
-    const source = props.source!;
-    const separation = Math.hypot(
-      ((sample.x - last.x) * source.width) / 100,
-      ((sample.y - last.y) * source.height) / 100,
-    );
-    if (separation < Math.max(0.25, (gesture.width * source.width) / 2000)) return;
-    if (points.length >= pointLimit)
-      points.splice(1, points.length - 1, ...points.slice(1).filter((_, i) => i % 2));
-    points.push(sample);
+    appendBrushSample(gesture, next, props.source!, t.brush(), event, penUp);
   }
   function move(event: PointerEvent) {
     if (touches.has(event.pointerId)) {

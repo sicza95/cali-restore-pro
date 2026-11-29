@@ -18,6 +18,13 @@ export { CalibrationDialog } from './editor/calibration-dialog/CalibrationDialog
 export { EditorWorkspace } from './editor/editor-workspace/EditorWorkspace';
 export { LayerPanel } from './editor/layer-panel/LayerPanel';
 export { PhotoCanvas } from './editor/photo-canvas/PhotoCanvas';
+export { SurfaceCanvas } from './editor/surface-canvas/SurfaceCanvas';
+export type { SurfaceCanvasInsets } from './editor/surface-canvas/camera';
+export type {
+  SurfaceCanvasImage,
+  SurfaceCanvasProps,
+  SurfaceZoomRequest,
+} from './editor/surface-canvas/types';
 export { PhotoStrip } from './editor/photo-strip/PhotoStrip';
 export { referencePhoto } from './editor/constants';
 export type { EditorWorkspaceProps } from './editor/editor-workspace/types';

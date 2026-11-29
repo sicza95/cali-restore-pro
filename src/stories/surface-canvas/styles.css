@@ -1,0 +1,43 @@
+.surface-canvas-example {
+  position: relative;
+  block-size: 100dvh;
+}
+
+.surface-canvas-example-toolbar,
+.surface-canvas-example-zoom,
+.surface-canvas-example-panel {
+  position: absolute;
+  display: flex;
+  gap: var(--cr-space-2);
+  padding: var(--cr-space-2);
+  border-radius: var(--cr-panel-radius);
+}
+
+.surface-canvas-example-toolbar {
+  inset-block-start: var(--cr-space-2);
+  inset-inline-start: var(--cr-space-2);
+  flex-wrap: wrap;
+}
+
+.surface-canvas-example-zoom {
+  inset-block-end: var(--cr-space-2);
+  inset-inline-end: var(--cr-space-2);
+  align-items: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.surface-canvas-example-panel {
+  inset-block: 72px 72px;
+  inset-inline-end: var(--cr-space-2);
+  inline-size: 248px;
+  flex-direction: column;
+}
+
+.surface-canvas-example-panel h2 {
+  margin: var(--cr-space-1) var(--cr-space-2);
+  font-size: 1rem;
+}
+
+.surface-canvas-example .cr-button {
+  color: var(--cr-ink);
+}
