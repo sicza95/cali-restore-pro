@@ -225,6 +225,7 @@ export function DrawingWorkspace(props: {
             state={props.state}
             toCanonical={frame().toCanonical}
             fromCanonical={projection()}
+            clipProjection={frame().clipProjection}
             region={region()}
             active={props.active}
             canDraw={!blocked()}

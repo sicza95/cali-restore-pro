@@ -8,6 +8,7 @@ import type { AssessmentCheckpoint } from '../../platform/projects/assessment-ch
 import type { CheckpointComparison } from '../../platform/projects/checkpoint.worker';
 import { migrateCalibrationInput } from '../../platform/projects/planar-calibration';
 import { displayArea } from '../../platform/projects/planar-measurement';
+import { samePreparation } from '../../platform/projects/planar-preparation';
 import type { PlanarSurface } from '../../platform/projects/planar-types';
 import { sameSource } from '../../platform/projects/planar-state';
 import type { LocalVault } from '../../platform/vault/vault';
@@ -222,7 +223,9 @@ export function SurfaceCheckpoints(props: {
           <Show when={other() && !comparable()}>
             <p role="status">{c().incompatible}</p>
           </Show>
-          <Show when={changed((state) => state.frame.input)}>
+          <Show
+            when={comparable() && !samePreparation(primary()!.frame.input, other()!.frame.input)}
+          >
             <p>{c().cropChanged}</p>
           </Show>
           <Show

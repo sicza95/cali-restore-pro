@@ -1,7 +1,9 @@
 import { metres, migrateCalibrationInput, resolveCalibration } from './planar-calibration';
+import { clipRingToConvex, cropRing, isQuadCrop } from './planar-crop';
 import { coveredAreas } from './planar-mask';
+import { preparationMatrix } from './planar-preparation';
 import { assertPlanarState, categoryMembership } from './planar-state';
-import { assertTransform, extent, preparationMatrix, project, rect } from './planar-transform';
+import { assertTransform, extent, project, rect } from './planar-transform';
 import type { LengthUnit, Mask, PlanarSurface } from './planar-types';
 import { layerPurpose } from './layer-purpose';
 
@@ -13,6 +15,8 @@ type Coverage = { pixels2: number; areaM2: Quantity; percent: Quantity };
 export function measurePlanar(state: PlanarSurface, projectRevision: number) {
   assertPlanarState(state);
   const matrix = preparationMatrix(state.source, state.frame.input);
+  const { crop } = state.frame.input;
+  const boundary = cropRing(crop);
   const transform = (mask: Mask) =>
     mask.map((ring) => {
       assertTransform(matrix, ring);
@@ -30,22 +34,31 @@ export function measurePlanar(state: PlanarSurface, projectRevision: number) {
     ),
   );
   const masks = [
-    [rect(state.frame.input.crop)],
     state.master ?? [rect(extent(state.source))],
     ...state.layers.map((layer) => layer.mask),
-  ].map(transform);
-  const [denominator, unique, ...areas] = coveredAreas(masks, ([crop, master, ...layers]) => {
-    const assessed = !!crop && !!master;
-    return [
-      assessed,
-      assessed && layers.some((filled, i) => filled && purposes[i] === 'condition'),
-      ...layers.map((filled) => assessed && filled),
-      ...groups.flatMap(({ condition, treatment }) => [
-        assessed && condition.some((i) => layers[i]),
-        assessed && treatment.some((i) => layers[i]),
-      ]),
-    ];
-  });
+  ].map((mask) =>
+    // The rectifying homography can have a horizon outside the selected quad.
+    transform(
+      isQuadCrop(crop)
+        ? mask.map((ring) => clipRingToConvex(ring, boundary)).filter((ring) => ring.length)
+        : mask,
+    ),
+  );
+  const [denominator, unique, ...areas] = coveredAreas(
+    [transform([boundary]), ...masks],
+    ([crop, master, ...layers]) => {
+      const assessed = !!crop && !!master;
+      return [
+        assessed,
+        assessed && layers.some((filled, i) => filled && purposes[i] === 'condition'),
+        ...layers.map((filled) => assessed && filled),
+        ...groups.flatMap(({ condition, treatment }) => [
+          assessed && condition.some((i) => layers[i]),
+          assessed && treatment.some((i) => layers[i]),
+        ]),
+      ];
+    },
+  );
   const calibration = state.calibration;
   const axes = calibration && migrateCalibrationInput(calibration.input);
   const current = calibration?.frameRevision === state.frame.revision;

@@ -6,13 +6,14 @@ import {
   preparePhoto,
   sameSource,
 } from '../../platform/projects/planar-state';
+import { toLegacyPreparation } from '../../platform/projects/planar-preparation-legacy';
 import type {
   AlignmentInput,
   LegacyCalibrationInput,
   LengthUnit,
   PlanarSurface,
   Point as Pixel,
-  Preparation,
+  LegacyPreparation,
   SourceFrame,
 } from '../../platform/projects/planar-types';
 import { pairKeys } from './surface-review-controls';
@@ -34,7 +35,7 @@ const lengths = (draft: SurfaceDraft) => ({
   unit: draft.unit as LengthUnit,
 });
 
-export function preparation(source: SourceFrame, draft: SurfaceDraft): Preparation {
+export function preparation(source: SourceFrame, draft: SurfaceDraft): LegacyPreparation {
   const [x, y] = pixel(source, { x: draft.cropX, y: draft.cropY });
   const [w, h] = pixel(source, { x: draft.cropWidth, y: draft.cropHeight });
   return {
@@ -47,6 +48,14 @@ export function preparation(source: SourceFrame, draft: SurfaceDraft): Preparati
   };
 }
 
+export function storedPreparation(state: PlanarSurface | undefined, source: SourceFrame) {
+  const frame =
+    source.id === state?.source.id
+      ? state.frame
+      : state?.details.find((item) => item.source.id === source.id);
+  if (frame && sameSource(frame.source, source)) return frame.input;
+}
+
 export function commitAssessment(
   stored: PlanarSurface | undefined,
   reference: SourceFrame,
@@ -57,7 +66,12 @@ export function commitAssessment(
 ) {
   const state = stored ?? newPlanarSurface(reference);
   if (!sameSource(state.source, reference)) throw new Error('Mapping source changed');
-  if (key === 'prepare') return preparePhoto(state, source, preparation(source, draft));
+  if (key === 'prepare') {
+    const input = storedPreparation(state, source);
+    if (input && !toLegacyPreparation(input))
+      throw new Error('Preparation is unavailable in these controls');
+    return preparePhoto(state, source, preparation(source, draft));
+  }
   if (key === 'calibrate') {
     const input: LegacyCalibrationInput =
       draft.method === 'lines'
@@ -102,12 +116,9 @@ export function savedDraft(
   const draft = defaults(unit);
   if (!state || !source) return draft;
   if (key === 'prepare') {
-    const frame =
-      source.id === state.source.id
-        ? state.frame
-        : state.details.find((item) => item.source.id === source.id);
-    if (!frame || !sameSource(frame.source, source)) return draft;
-    const input = frame.input;
+    const saved = storedPreparation(state, source);
+    const input = saved && toLegacyPreparation(saved);
+    if (!input) return draft;
     const [x, y, w, h] = input.crop;
     const start = percent(source, [x, y]);
     const size = percent(source, [w, h]);

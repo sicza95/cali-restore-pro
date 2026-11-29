@@ -15,11 +15,11 @@ import {
   preparePhoto,
   replaceMasks,
 } from '../src/platform/projects/planar-state';
+import { preparationMatrix } from '../src/platform/projects/planar-preparation';
 import {
   assertTransform,
-  defaultPreparation,
+  extent,
   inverse,
-  preparationMatrix,
   project,
   rect,
 } from '../src/platform/projects/planar-transform';
@@ -248,7 +248,10 @@ test('FX-05 holdouts, main transform composition, partial acceptance and nested 
   );
   expect(() => assertTransform([1, 0, 0, 0, 1, 0, 1, 0, -0.5], rect(unit))).toThrow(/horizon/);
   const photo = preparationMatrix(source, {
-    ...defaultPreparation(source),
+    crop: extent(source),
+    rotation: 0,
+    skew: 0,
+    flip: false,
     perspective: 20,
     rectify: true,
   });

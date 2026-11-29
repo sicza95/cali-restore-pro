@@ -1,5 +1,6 @@
 import { assertID } from '../vault/file-format';
 import { assertDrawing } from './drawing-state';
+import { migratePhotoPreparations } from './planar-preparation';
 import { assertPlanarState, sameSource } from './planar-state';
 import type { PlanarSurface } from './planar-types';
 
@@ -20,14 +21,20 @@ export const checkpointSources = (state: PlanarSurface) => [
 export function captureCheckpoint(name: string, assessment: PlanarSurface): AssessmentCheckpoint {
   name = name.trim();
   if (!name || name.length > 80) throw new Error('Invalid checkpoint name');
-  return { version: 1, id: crypto.randomUUID(), name, createdAt: Date.now(), assessment };
+  return {
+    version: 1,
+    id: crypto.randomUUID(),
+    name,
+    createdAt: Date.now(),
+    assessment: migratePhotoPreparations(assessment),
+  };
 }
 
 export function restoreCheckpoint(current: PlanarSurface, checkpoint: AssessmentCheckpoint) {
   const { assessment } = checkpoint;
   if (!sameSource(current.source, assessment.source))
     throw new Error('Checkpoint reference changed');
-  return { ...assessment, revision: current.revision + 1 };
+  return { ...migratePhotoPreparations(assessment), revision: current.revision + 1 };
 }
 
 export function assertCheckpoints(checkpoints: AssessmentCheckpoint[], attachments: Set<string>) {

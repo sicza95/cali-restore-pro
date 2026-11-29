@@ -20,11 +20,17 @@ export async function verifyRawMaskExport(page: Page) {
     const { rect } = (await load(
       '/src/platform/projects/planar-transform.ts',
     )) as typeof import('../src/platform/projects/planar-transform');
+    const { defaultPreparation } = (await load(
+      '/src/platform/projects/planar-preparation.ts',
+    )) as typeof import('../src/platform/projects/planar-preparation');
     const { current, checkpoint } = measuredAssessments('private-photo');
     // Deliberately different crop, master and appearance: raw output ignores them all.
-    current.frame.input.crop = [100, 20, 50, 50];
-    current.frame.input.rotation = 90;
-    current.frame.input.flip = true;
+    current.frame.input = {
+      ...defaultPreparation(current.source),
+      crop: [100, 20, 50, 50],
+      quarterTurns: 3,
+      flip: true,
+    };
     current.master = [rect([120, 20, 20, 20])];
     current.layers[0]!.mask = [rect([10, 10, 80, 60]), [...rect([20, 20, 10, 10])].reverse()];
     current.drawing![1]!.visible = false;

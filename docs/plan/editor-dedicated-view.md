@@ -44,6 +44,12 @@ Out of scope here: making the estimate, reports and outputs easier to find in a 
 - **History:** each applied action (frame, scale line, brush batch, path) is one transaction, with labels as in the reference image. One chronological undo across modes, with draft undo first. Undoing a frame restores or invalidates calibration with it. Crop and brush drafts autosave separately from committed history. Commits are fenced by project and journal revision, and a conflicting draft is kept for review. Checkpoint thumbnails are generated lazily, and any cached copy is encrypted like the project.
 - **Accessibility:** 44 px targets. In portrait (834 px) the top bar holds about 11 controls (menu, 5 modes, layers, history, undo, redo, save state), which fits. Crop actions live in their own contextual bar. Modeless panels sit in tab order; the drawer traps focus, closes on Escape and returns focus. Canvas edits keep DOM or number equivalents, and `surface.draw.*` parity also checks keyboard reachability. Glass contrast is checked over light, dark and busy photos in both themes. EN and HU ship together.
 
+## Preparation geometry
+
+Preparation v2 stores rectangle bounds or a convex quad in source pixels. Quad points are ordered TL, TR, BR, BL in the original photo. The transform is centered on the source crop's bounding box. Flip is horizontal, quarter turns and fine rotation are counterclockwise, X skew precedes Y skew, and perspective follows both. A rectangle clips to its projected source boundary. Free quad crop rectifies the projected corners to an output rectangle at (0, 0), with width and height equal to the arithmetic mean of the corresponding opposite edge lengths in prepared pixels. The corner correspondence follows flip and quarter turns so they retain their orientation after rectification.
+
+Quad validation rejects crossed, concave, degenerate and near-singular geometry. Measurements clip masks to the quad in source pixels before projecting them. Checkpoint overlays and raw masks use source pixels. Migrated frames preserve the legacy camera projection and revision references. Stored assessments keep their original shape until an assessment edit, so existing journal hashes continue to match. Restoring checkpoints and replaying journal history migrate the applied frames.
+
 ## Slices
 
 Each slice is a GitHub issue in the milestone "Dedicated surface editor" (#154–#169; the estimate and navigation follow-up is #170), with stories, tests and screenshots of both orientations. The old Photo, Drawing and Checkpoint paths stay until slice 9.

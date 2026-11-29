@@ -31,7 +31,7 @@ export type SourceFrame = {
   height: number;
   embeddedPreview: boolean;
 };
-export type Preparation = {
+export type LegacyPreparation = {
   crop: Bounds;
   rotation: number;
   skew: number;
@@ -39,6 +39,22 @@ export type Preparation = {
   perspective: number;
   rectify: boolean;
 };
+export type Quad = readonly [Point, Point, Point, Point];
+export type QuadCrop = { kind: 'quad'; points: Quad };
+export type PreparationCrop = Bounds | QuadCrop;
+export type Preparation = {
+  crop: PreparationCrop;
+  rotation: number;
+  quarterTurns: 0 | 1 | 2 | 3;
+  flip: boolean;
+  skewX: number;
+  skewY: number;
+  perspectiveX: number;
+  perspectiveY: number;
+  /** Original camera parameters retained for the legacy projection order. */
+  legacy?: Pick<LegacyPreparation, 'rotation' | 'perspective' | 'rectify'>;
+};
+export type SavedPreparation = Preparation | LegacyPreparation;
 export type LengthUnit = 'mm' | 'cm' | 'm' | 'in' | 'ft';
 export type CalibrationAxis = 'x' | 'y';
 export type CalibrationAxisInput = { length: number } & (
@@ -79,7 +95,7 @@ export type Alignment = {
   source: SourceFrame;
   input: AlignmentInput;
 };
-export type PhotoPreparation = { source: SourceFrame; revision: number; input: Preparation };
+export type PhotoPreparation = { source: SourceFrame; revision: number; input: SavedPreparation };
 export type PlanarSurface = {
   version: 1;
   revision: number;

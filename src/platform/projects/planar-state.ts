@@ -1,5 +1,5 @@
 import { assertDimensions } from '../images/types';
-import { fitDetail } from './planar-alignment';
+import { alignmentDomain, fitDetail } from './planar-alignment';
 import {
   assertCalibrationInput,
   migrateCalibrationInput,
@@ -8,17 +8,18 @@ import {
 import { assertMask } from './planar-mask';
 import { validLayerPurpose } from './layer-purpose';
 import {
-  assertBounds,
-  assertTransform,
   defaultPreparation,
+  migratePhotoPreparations,
   preparationMatrix,
-  rect,
-} from './planar-transform';
+  samePreparation,
+} from './planar-preparation';
+import { migratePreparation } from './planar-preparation-legacy';
+import { assertBounds, assertTransform, inverse } from './planar-transform';
 import type {
   AlignmentInput,
   PhotoPreparation,
   PlanarSurface,
-  Preparation,
+  SavedPreparation,
   SourceFrame,
   StoredCalibrationInput,
 } from './planar-types';
@@ -54,7 +55,7 @@ export function newPlanarSurface(source: SourceFrame): PlanarSurface {
 export function preparePhoto(
   state: PlanarSurface,
   source: SourceFrame,
-  input: Preparation,
+  input: SavedPreparation,
 ): PlanarSurface {
   preparationMatrix(source, input);
   const main = source.id === state.source.id;
@@ -62,22 +63,25 @@ export function preparePhoto(
     ? state.frame
     : state.details.find((entry) => entry.source.id === source.id);
   if (previous && !sameSource(previous.source, source)) throw new Error('Photo frame changed');
-  if (previous && JSON.stringify(previous.input) === JSON.stringify(input)) return state;
-  const frame = { source, input, revision: state.revision + 1 };
-  return main
-    ? { ...state, revision: frame.revision, frame }
-    : {
-        ...state,
-        revision: frame.revision,
-        details: [...state.details.filter((entry) => entry.source.id !== source.id), frame],
-      };
+  const prepared = migratePreparation(input);
+  if (previous && samePreparation(previous.input, prepared)) return state;
+  const frame = { source, input: prepared, revision: state.revision + 1 };
+  return migratePhotoPreparations(
+    main
+      ? { ...state, revision: frame.revision, frame }
+      : {
+          ...state,
+          revision: frame.revision,
+          details: [...state.details.filter((entry) => entry.source.id !== source.id), frame],
+        },
+  );
 }
 
 export function calibrate(state: PlanarSurface, input: StoredCalibrationInput): PlanarSurface {
   const resolved = resolveCalibration(state.frame, input);
   const revision = state.revision + 1;
   return {
-    ...state,
+    ...migratePhotoPreparations(state),
     revision,
     calibration: resolved
       ? { input: migrateCalibrationInput(input), revision, frameRevision: state.frame.revision }
@@ -101,9 +105,9 @@ export function acceptDetail(
     preparationRevision: detail.revision,
   };
   if (alignment.canonical && input.method !== 'reference')
-    assertTransform(alignment.canonical, rect(input.usable));
+    assertTransform(alignment.canonical, alignmentDomain(detail, input.usable));
   return {
-    ...state,
+    ...migratePhotoPreparations(state),
     revision: state.revision + 1,
     alignments: [...state.alignments.filter((entry) => entry.source.id !== source.id), alignment],
   };
@@ -178,7 +182,13 @@ export function assertPlanarState(state: PlanarSurface) {
     if (alignment.input.method !== 'reference') {
       assertBounds(alignment.input.usable, alignment.source);
       if (!alignment.canonical) throw new Error('Missing canonical alignment');
-      assertTransform(alignment.canonical, rect(alignment.input.usable));
+      if (alignment.preparationRevision === detail.revision)
+        assertTransform(alignment.canonical, alignmentDomain(detail, alignment.input.usable));
+      else {
+        if (!Array.isArray(alignment.canonical) || alignment.canonical.length !== 9)
+          throw new Error('Invalid transform');
+        inverse(alignment.canonical);
+      }
     } else if (alignment.canonical) throw new Error('Reference-only mapping');
   }
   categoryMembership(state);
@@ -194,7 +204,7 @@ export function replaceMasks(
   state: PlanarSurface,
   masks: Pick<PlanarSurface, 'master' | 'layers' | 'categories'>,
 ) {
-  const next = { ...state, ...masks, revision: state.revision + 1 };
+  const next = { ...migratePhotoPreparations(state), ...masks, revision: state.revision + 1 };
   assertPlanarState(next);
   return next;
 }

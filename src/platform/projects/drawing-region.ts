@@ -1,4 +1,5 @@
 import clipping from 'polygon-clipping';
+import { cropIntersection, cropRing, isQuadCrop } from './planar-crop';
 import { photoFrame, sameSource } from './planar-state';
 import { assertTransform, extent, inverse, project, rect } from './planar-transform';
 import type { Matrix, PlanarSurface, Ring, SourceFrame } from './planar-types';
@@ -6,8 +7,8 @@ import type { Matrix, PlanarSurface, Ring, SourceFrame } from './planar-types';
 export function drawingFrame(
   state: PlanarSurface,
   source: SourceFrame,
-): { toCanonical?: Matrix; region?: Ring } {
-  if (sameSource(source, state.source)) return { region: rect(state.frame.input.crop) };
+): { toCanonical?: Matrix; region?: Ring; clipProjection?: true } {
+  if (sameSource(source, state.source)) return { region: cropRing(state.frame.input.crop) };
   const detail = state.details.find((row) => sameSource(source, row.source)) ?? photoFrame(source);
   const alignment = state.alignments.find((row) => sameSource(source, row.source));
   if (
@@ -17,29 +18,30 @@ export function drawingFrame(
   )
     return {};
   const matrix = alignment.canonical;
-  const [x, y, w, h] = detail.input.crop;
-  const [u, v, a, b] = alignment.input.usable;
-  const left = Math.max(x, u);
-  const top = Math.max(y, v);
-  const right = Math.min(x + w, u + a);
-  const bottom = Math.min(y + h, v + b);
-  if (right <= left || bottom <= top) return {};
-  const domain = rect([left, top, right - left, bottom - top]);
+  const domain = cropIntersection(detail.input.crop, alignment.input.usable);
+  if (!domain.length) return {};
   const clipRing = (ring: Ring): [number, number][] => ring.map(([x, y]) => [x, y]);
   assertTransform(matrix, domain);
   const [[ring] = []] = clipping.intersection(
     [clipRing(domain.map((point) => project(matrix, point)))],
-    [clipRing(rect(state.frame.input.crop))],
+    [clipRing(cropRing(state.frame.input.crop))],
   );
-  return { toCanonical: matrix, region: ring?.slice(0, -1) };
+  const clipProjection = isQuadCrop(detail.input.crop) || isQuadCrop(state.frame.input.crop);
+  return {
+    toCanonical: matrix,
+    region: ring?.slice(0, -1),
+    ...(clipProjection && { clipProjection: true }),
+  };
 }
 
 export function drawingProjection(frame: ReturnType<typeof drawingFrame>, source: SourceFrame) {
   if (!frame.toCanonical) return undefined;
-  const matrix = inverse(frame.toCanonical);
+  const domain = frame.clipProjection ? frame.region : rect(extent(source));
+  if (!domain?.length) return;
   try {
-    // The visible main raster must have a finite inverse in the detail view.
-    assertTransform(matrix, rect(extent(source)));
+    const matrix = inverse(frame.toCanonical);
+    // Quad overlays clip to the visible region before projecting the source masks.
+    assertTransform(matrix, domain);
     return matrix;
   } catch {
     return undefined;

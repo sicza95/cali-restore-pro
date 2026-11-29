@@ -1,5 +1,6 @@
 import { assertDrawing, commitDrawing } from './drawing-state';
 import type { DrawingLayer, DrawingMark } from './planar-drawing';
+import { migratePhotoPreparations } from './planar-preparation';
 import type { PlanarSurface } from './planar-types';
 import {
   legacyAssessmentLayers,
@@ -48,7 +49,7 @@ export const emptyJournal = (): SurfaceJournal => ({
   future: [],
 });
 
-/** The text a journal head hashes: the assessment's JSON, or nothing before its first revision. */
+/** Hash the stored shape, including legacy preparations, until the next assessment edit. */
 const headText = (state?: PlanarSurface) => (state?.revision ? JSON.stringify(state) : '');
 
 export async function journalHead(state?: PlanarSurface) {
@@ -288,9 +289,12 @@ export function stepAssessment(
 ) {
   const direction = redo ? 'after' : 'before';
   if ('checkpoint' in entry)
-    return { ...entry.checkpoint[direction], revision: state.revision + 1 };
+    return {
+      ...migratePhotoPreparations(entry.checkpoint[direction]),
+      revision: state.revision + 1,
+    };
   if ('photo' in entry) {
-    const context = entry.photo[direction];
+    const context = migratePhotoPreparations(entry.photo[direction]);
     return {
       ...state,
       ...context,

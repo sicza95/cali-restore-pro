@@ -3,16 +3,15 @@ import { calibrationScale } from './planar-calibration';
 import { coveredAreas, flattenCenterline, flattenPath } from './planar-mask';
 import { displayArea } from './planar-measurement';
 import {
-  defaultPreparation,
   identity,
   inverse,
   multiply,
   polygonBounds,
-  preparationMatrix,
   project,
   rect,
   shift,
 } from './planar-transform';
+import { defaultPreparation, preparationMatrix } from './planar-preparation';
 import type { Mask, PhotoPreparation, Point, Ring, SourceFrame } from './planar-types';
 
 const source: SourceFrame = { id: 'photo', width: 200, height: 100, embeddedPreview: false };
@@ -177,10 +176,10 @@ describe('planar transforms', () => {
 
   it('rotates 90° about the crop centre', () => {
     const square: SourceFrame = { ...source, width: 100, height: 100 };
-    const matrix = preparationMatrix(square, { ...defaultPreparation(square), rotation: 90 });
-    // Top centre (50, 0) is 50 above the centre (50, 50); a 90° turn puts it 50 to the right.
+    const matrix = preparationMatrix(square, { ...defaultPreparation(square), quarterTurns: 1 });
+    // A counter-clockwise turn moves top centre to the left.
     const [x, y] = project(matrix, [50, 0]);
-    expect(x).toBeCloseTo(100, 9);
+    expect(x).toBeCloseTo(0, 9);
     expect(y).toBeCloseTo(50, 9);
   });
 

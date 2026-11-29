@@ -8,10 +8,11 @@ import {
   untrack,
 } from 'solid-js';
 import { detailMapping } from '../../platform/projects/planar-alignment';
+import { isQuadCrop } from '../../platform/projects/planar-crop';
+import { preparationMatrix } from '../../platform/projects/planar-preparation';
 import { newPlanarSurface, photoFrame, sameSource } from '../../platform/projects/planar-state';
-import { preparationMatrix } from '../../platform/projects/planar-transform';
 import type { PlanarSurface, SourceFrame } from '../../platform/projects/planar-types';
-import { commitAssessment, preparation, savedDraft } from './surface-assessment';
+import { commitAssessment, preparation, savedDraft, storedPreparation } from './surface-assessment';
 import { surfaceMatcher } from './surface-match';
 import type { LocalVault } from '../../platform/vault/vault';
 import type { SurfaceCopy } from './surface-copy';
@@ -139,11 +140,36 @@ export function SurfaceReviewAdapter(props: {
   const valid = () => !!candidate();
   const preview = (key: ReviewTool) =>
     tool() === key && valid() ? draft() : savedDraft(props.state, size(), key, props.unit);
+  const saved = () => {
+    const source = size();
+    return source && storedPreparation(candidate() ?? props.state, source);
+  };
+  const photoStyle = () => {
+    const viewport = { ...pan(), zoom: zoom(), rotate: rotate() };
+    if (original()) return surfacePhotoStyle(viewport);
+    const source = size();
+    const crop = saved()?.crop;
+    if (!source || !crop) return surfacePhotoStyle(viewport, preview('prepare'));
+    if (isQuadCrop(crop)) {
+      const points = crop.points.map(
+        ([x, y]) => `${(x / source.width) * 100}% ${(y / source.height) * 100}%`,
+      );
+      return { ...surfacePhotoStyle(viewport), 'clip-path': `polygon(${points.join(', ')})` };
+    }
+    const [x, y, w, h] = crop;
+    return surfacePhotoStyle(viewport, {
+      ...preview('prepare'),
+      cropX: String((x / source.width) * 100),
+      cropY: String((y / source.height) * 100),
+      cropWidth: String((w / source.width) * 100),
+      cropHeight: String((h / source.height) * 100),
+    });
+  };
   const matrix = () => {
     const source = size();
     if (!source || original()) return;
     const state = candidate() ?? props.state;
-    const local = preparationMatrix(source, preparation(source, preview('prepare')));
+    const local = preparationMatrix(source, saved() ?? preparation(source, preview('prepare')));
     if (!state || compare()) return local;
     const alignment = state.alignments.find((item) => sameSource(item.source, source));
     const detail =
@@ -195,10 +221,7 @@ export function SurfaceReviewAdapter(props: {
                 project={props.project}
                 id={photo()}
                 copy={props.copy}
-                style={surfacePhotoStyle(
-                  { ...pan(), zoom: zoom(), rotate: rotate() },
-                  original() ? undefined : preview('prepare'),
-                )}
+                style={photoStyle()}
                 zoom={zoom()}
                 matrix={matrix()}
                 onManifest={(manifest) =>

@@ -32,6 +32,7 @@ export function DrawingCanvas(props: {
   state?: PlanarSurface;
   toCanonical?: Matrix;
   fromCanonical?: Matrix;
+  clipProjection?: boolean;
   region?: Ring;
   original: boolean;
   canDraw: boolean;
@@ -83,6 +84,7 @@ export function DrawingCanvas(props: {
     }
   }
   function screen(point: Point) {
+    if (props.clipProjection && !model.contains(point)) return { x: Infinity, y: Infinity };
     const { width, height, left, top } = box();
     const main = props.source!;
     const view = props.size!;
@@ -338,6 +340,7 @@ export function DrawingCanvas(props: {
             source={props.source!}
             state={props.state}
             fromCanonical={props.fromCanonical}
+            clipProjection={props.clipProjection}
             region={props.region!}
             stroke={stroke()}
             cursor={cursor()}

@@ -1,7 +1,9 @@
 import clipping from 'polygon-clipping';
 import { nonzeroPolygons } from '../projects/planar-drawing';
 import { calibrationScale } from '../projects/planar-calibration';
-import { polygonBounds, preparationMatrix, project, rect } from '../projects/planar-transform';
+import { cropRing } from '../projects/planar-crop';
+import { preparationMatrix } from '../projects/planar-preparation';
+import { polygonBounds, project } from '../projects/planar-transform';
 import type { Mask, PlanarSurface, Ring } from '../projects/planar-types';
 import type { Tile } from '../projects/patterns';
 import { layerPurpose } from '../projects/layer-purpose';
@@ -19,7 +21,7 @@ type PaintedLayer = {
 };
 
 export function paintedAssessment(state: PlanarSurface) {
-  const crop = rect(state.frame.input.crop);
+  const crop = cropRing(state.frame.input.crop);
   const frame = nonzeroPolygons([crop]);
   const assessed = state.master
     ? clipping.intersection(frame, nonzeroPolygons(state.master))

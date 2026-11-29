@@ -1,3 +1,5 @@
+import { cropIntersection, insideCrop, isQuadCrop } from './planar-crop';
+import { preparationMatrix } from './planar-preparation';
 import {
   assertBounds,
   assertTransform,
@@ -5,7 +7,6 @@ import {
   inside,
   inverse,
   multiply,
-  preparationMatrix,
   project,
   rect,
   shift,
@@ -13,11 +14,17 @@ import {
 import type {
   Alignment,
   AlignmentInput,
+  Bounds,
   Matrix,
   PhotoPreparation,
   PlanarSurface,
   Point,
 } from './planar-types';
+
+export function alignmentDomain(detail: PhotoPreparation, usable: Bounds) {
+  const { crop } = detail.input;
+  return isQuadCrop(crop) ? cropIntersection(crop, usable) : rect(usable);
+}
 
 export function fitSimilarity(a: Point, b: Point, c: Point, d: Point): Matrix {
   const x = b[0] - a[0];
@@ -43,7 +50,8 @@ export function fitDetail(state: PlanarSurface, input: AlignmentInput, detail: P
   const target = preparationMatrix(reference.source, reference.input);
   if (
     ![a!, b!].every(
-      (p) => inside(p.detail, detail.input.crop) && inside(p.reference, reference.input.crop),
+      (p) =>
+        insideCrop(p.detail, detail.input.crop) && insideCrop(p.reference, reference.input.crop),
     )
   )
     throw new Error('Alignment landmarks must lie inside their crops');
@@ -54,7 +62,7 @@ export function fitDetail(state: PlanarSurface, input: AlignmentInput, detail: P
     project(target, b!.reference),
   );
   const matrix = multiply(shift(...input.offset), multiply(correction, prepared));
-  assertTransform(matrix, rect(input.usable));
+  assertTransform(matrix, alignmentDomain(detail, input.usable));
   return multiply(inverse(target), matrix);
 }
 
@@ -80,11 +88,11 @@ export function currentDetailMapping(state: PlanarSurface, detail: PhotoPreparat
     !alignment.canonical ||
     alignment.preparationRevision !== detail.revision ||
     !inside(point, alignment.input.usable) ||
-    !inside(point, detail.input.crop)
+    !insideCrop(point, detail.input.crop)
   )
     return;
   // The accepted mapping is anchored in the immutable main source frame.
   const canonical = project(alignment.canonical, point);
-  if (inside(canonical, state.frame.input.crop) && inside(canonical, extent(state.source)))
+  if (insideCrop(canonical, state.frame.input.crop) && inside(canonical, extent(state.source)))
     return canonical;
 }

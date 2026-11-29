@@ -1,5 +1,6 @@
 import clipping from 'polygon-clipping';
 import type { MultiPolygon, Pair, Ring as ClipRing } from 'polygon-clipping';
+import { cropRing } from './planar-crop';
 import { budgetSides, capSides, minCapSides, sourceTolerance } from './planar-detail';
 import { assertMask, flattenCenterline, maxEdges } from './planar-mask';
 import { extent, rect } from './planar-transform';
@@ -154,7 +155,7 @@ function footprint(mark: DrawingMark): MultiPolygon {
 }
 
 export function checkpointCoverage(state: PlanarSurface) {
-  const crop = polygon(rect(state.frame.input.crop));
+  const crop = polygon(cropRing(state.frame.input.crop));
   const master = state.master ? nonzeroPolygons(state.master) : crop;
   const damage = state.layers
     .filter((layer) => layerPurpose(layer) === 'condition')

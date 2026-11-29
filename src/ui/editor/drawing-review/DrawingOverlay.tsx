@@ -1,6 +1,7 @@
 import { createMemo, createUniqueId, For, Show, untrack } from 'solid-js';
 import { sourceTolerance } from '../../../platform/projects/planar-detail';
 import { drawMask, markFootprint } from '../../../platform/projects/planar-drawing';
+import { clipRingToConvex } from '../../../platform/projects/planar-crop';
 import { project } from '../../../platform/projects/planar-transform';
 import type {
   Mask,
@@ -65,6 +66,7 @@ export function DrawingOverlay(props: {
   source: SourceFrame;
   state?: PlanarSurface;
   fromCanonical?: Matrix;
+  clipProjection?: boolean;
   region: Ring;
   stroke?: Point[];
   cursor?: Point;
@@ -78,8 +80,23 @@ export function DrawingOverlay(props: {
   const pixel = (point: Point) =>
     at([(point.x * props.source.width) / 100, (point.y * props.source.height) / 100]);
   const path = (mask?: Mask) =>
-    mask?.map((ring) => 'M' + ring.map((point) => at(point).join(' ')).join('L') + 'Z').join('') ??
-    '';
+    mask
+      ?.map((ring) => {
+        const visible = props.clipProjection ? clipRingToConvex(ring, props.region) : ring;
+        return visible.length
+          ? 'M' + visible.map((point) => at(point).join(' ')).join('L') + 'Z'
+          : '';
+      })
+      .join('') ?? '';
+  const sketchVisible = () => {
+    const points = t.sketch().points;
+    return (
+      points.length > 0 &&
+      !m.blocked() &&
+      (!props.clipProjection ||
+        points.every((point) => m.contains(point) && (!point.handle || m.contains(point.handle))))
+    );
+  };
   const ordered = (parent = 0): Layer[] =>
     m
       .layers()
@@ -178,7 +195,7 @@ export function DrawingOverlay(props: {
           <path class="drawing-live-stroke" d={live()} />
         </Show>
       </g>
-      <Show when={t.sketch().points.length && !m.blocked()}>
+      <Show when={sketchVisible()}>
         <path class="drawing-pending-mark" vector-effect="non-scaling-stroke" d={sketch()} />
         <For each={t.sketch().points}>
           {(point, index) => (

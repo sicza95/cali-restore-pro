@@ -110,7 +110,7 @@ describe('per-axis calibration', () => {
   });
 
   it('takes the line span along the selected axis after transforming its endpoints', () => {
-    const rotated = { ...frame, input: { ...frame.input, rotation: 90 } };
+    const rotated = { ...frame, input: { ...frame.input, quarterTurns: 1 as const } };
     expect(resolveCalibration(rotated, mixed)?.scale[0]).toBeCloseTo(0.1, 12);
   });
 

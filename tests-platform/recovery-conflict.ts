@@ -172,7 +172,9 @@ async function landOtherDeviceRevision(page: Page) {
             ...surface,
             assessments: surface.assessments!.map((state) => {
               if (state.source.id !== main.id) return state;
-              const [x, y, width, height] = state.frame.input.crop;
+              const savedCrop = state.frame.input.crop;
+              if ('kind' in savedCrop) throw new Error('Expected rectangular fixture crop');
+              const [x, y, width, height] = savedCrop;
               const crop = [x, y, width * 0.9, height] as const;
               return preparePhoto(state, state.source, { ...state.frame.input, crop });
             }),

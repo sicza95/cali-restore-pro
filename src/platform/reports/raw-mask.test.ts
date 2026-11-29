@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { newPlanarSurface, preparePhoto } from '../projects/planar-state';
+import { defaultPreparation } from '../projects/planar-preparation';
 import { rect } from '../projects/planar-transform';
 import { maxEdges } from '../projects/planar-mask';
 import { exportReport } from './export';
@@ -17,9 +18,9 @@ const state = {
 describe('raw mask export', () => {
   it('selects only the requested layer in original pixels despite photo preparation', () => {
     const prepared = preparePhoto(state, source, {
-      ...state.frame.input,
+      ...defaultPreparation(source),
       crop: [50, 10, 100, 80],
-      rotation: 90,
+      quarterTurns: 3,
       flip: true,
     });
     expect(rawMaskExport(prepared, 'one')).toEqual({

@@ -1,4 +1,6 @@
-import { inside, polygonBounds, preparationMatrix, project, rect } from './planar-transform';
+import { cropRing, insideCrop } from './planar-crop';
+import { preparationMatrix } from './planar-preparation';
+import { polygonBounds, project } from './planar-transform';
 import type {
   CalibrationAxis,
   CalibrationAxisInput,
@@ -98,14 +100,14 @@ export function resolveCalibration(
   if (!x && !y) return;
   const matrix = preparationMatrix(frame.source, frame.input);
   const crop = frame.input.crop;
-  const [, , width, height] = polygonBounds(rect(crop).map((p) => project(matrix, p)));
+  const [, , width, height] = polygonBounds(cropRing(crop).map((p) => project(matrix, p)));
   if (!positive(width) || !positive(height)) throw new Error('Calibration axis has no span');
 
   const axisScale = (axis: CalibrationAxisInput, index: 0 | 1, frameSpan: number) => {
     let span = frameSpan;
     if (axis.method === 'line') {
       const [start, end] = axis.endpoints;
-      if (!inside(start, crop) || !inside(end, crop))
+      if (!insideCrop(start, crop) || !insideCrop(end, crop))
         throw new Error('Calibration endpoints must lie inside the crop');
       // Snap in the prepared frame by taking the component along the selected axis.
       span = Math.abs(project(matrix, end)[index] - project(matrix, start)[index]);
