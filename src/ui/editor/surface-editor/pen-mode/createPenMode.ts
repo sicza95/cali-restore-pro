@@ -16,6 +16,7 @@ export function createPenMode(tools: DrawingTools) {
   const [editMode, setEditMode] = createSignal<SketchEditMode>('points');
   const [past, setPast] = createSignal<Step[]>([]);
   const [future, setFuture] = createSignal<Step[]>([]);
+  const [leaving, setLeaving] = createSignal<{ next: () => void }>();
   const snapshot = (sketch = tools.sketch()): Step => ({
     sketch,
     tool: tools.tool(),
@@ -48,8 +49,29 @@ export function createPenMode(tools: DrawingTools) {
     setEditMode('points');
   }
 
+  /** Runs `next`, or first asks Apply, Discard or Stay while a path is unapplied. */
+  function guard(next: () => void) {
+    if (!tools.sketch().points.length) next();
+    else setLeaving({ next });
+  }
+
+  async function settle(action: 'apply' | 'discard') {
+    const pending = leaving();
+    if (action === 'apply') {
+      await tools.apply();
+      if (tools.sketch().points.length) return;
+    }
+    setLeaving(undefined);
+    finished();
+    pending?.next();
+  }
+
   return {
     kind,
+    leaving,
+    guard,
+    stay: () => setLeaving(undefined),
+    settle,
     editMode,
     setEditMode,
     select(next: PenKind) {

@@ -7,7 +7,9 @@ import type { Mark, Point, Sketch } from '../drawing-review/types';
 import type { Camera } from './camera';
 import { nearestNode, nodeRadius, sketchOnScreen } from './paint-sketch';
 
-export type SketchEditMode = 'points' | 'move' | 'handles';
+/** Handles mirrors a point's two controls; Single moves one control on its own. */
+export type SketchEditMode = 'points' | 'move' | 'handles' | 'single';
+type Control = 'pull' | 'in' | 'out' | 'legacy';
 
 type Options = {
   camera: () => Camera | undefined;
@@ -25,6 +27,7 @@ type Options = {
 
 type Gesture = {
   kind: 'add' | 'create' | 'node' | 'handle' | 'move';
+  control?: Control;
   start: Pixel;
   last: Pixel;
   origin: Sketch;
@@ -38,8 +41,8 @@ const distance = (a: Pixel, b: Pixel) => Math.hypot(a[0] - b[0], a[1] - b[1]);
 
 /**
  * Pen/Shape on the UI canvas. A drag draws a rectangle, ellipse or line; a tap adds a pen point;
- * dragging a node moves it, and in Handles mode pulls out its curve handle; Move drags the whole
- * sketch. With no sketch, a tap on an applied path's node opens that path for editing.
+ * dragging a node moves it; in Handles mode a drag from a node pulls out mirrored in and out
+ * controls, and in Single mode each control moves on its own; Move drags the whole sketch. With no sketch, a tap on an applied path's node opens that path for editing.
  */
 export function createSketchCanvas(options: Options) {
   let gesture: Gesture | undefined;
@@ -72,22 +75,25 @@ export function createSketchCanvas(options: Options) {
     gesture = undefined;
     if (!view || !source || !tools.sketching()) return false;
     const sketch = tools.sketch();
-    const begin = (kind: Gesture['kind']) => {
-      gesture = { kind, start: at, last: at, origin: sketch };
+    const begin = (kind: Gesture['kind'], control?: Control) => {
+      gesture = { kind, control, start: at, last: at, origin: sketch };
       return true;
     };
-    if (options.editMode() === 'move' && sketch.points.length) return begin('move');
+    const mode = options.editMode();
+    if (mode === 'move' && sketch.points.length) return begin('move');
+    const handles = mode === 'handles' || mode === 'single';
     const selected = sketch.points[sketch.index];
-    if (
-      options.editMode() === 'handles' &&
-      selected?.handle &&
-      distance(sketchOnScreen(view, source, selected.handle), at) <= nodeRadius
-    )
-      return begin('handle');
+    const near = (control?: { x: number; y: number }) =>
+      !!control && distance(sketchOnScreen(view, source, control), at) <= nodeRadius;
+    if (handles && selected) {
+      if (near(selected.out)) return begin('handle', 'out');
+      if (near(selected.in)) return begin('handle', 'in');
+      if (near(selected.handle)) return begin('handle', 'legacy');
+    }
     const index = nearestNode(view, source, sketch.points, at);
     if (index !== undefined) {
       tools.setSketch({ ...sketch, index });
-      return begin(options.editMode() === 'handles' ? 'handle' : 'node');
+      return handles ? begin('handle', 'pull') : begin('node');
     }
     if (!sketch.points.length) {
       const mark = hitMark(view, source, at);
@@ -119,6 +125,8 @@ export function createSketchCanvas(options: Options) {
         x: p.x + dx,
         y: p.y + dy,
         ...(p.handle && { handle: { x: p.handle.x + dx, y: p.handle.y + dy } }),
+        ...(p.in && { in: { x: p.in.x + dx, y: p.in.y + dy } }),
+        ...(p.out && { out: { x: p.out.x + dx, y: p.out.y + dy } }),
       });
       tools.setSketch({ ...current.origin, points: current.origin.points.map(shift) });
       current.last = at;
@@ -130,8 +138,25 @@ export function createSketchCanvas(options: Options) {
     if (current.kind === 'create') {
       const sketch = tools.sketch();
       tools.setSketch({ ...sketch, points: [sketch.points[0]!, next], index: 1 });
-    } else if (current.kind === 'handle') tools.updatePoint({ handle: { x: next.x, y: next.y } });
+    } else if (current.kind === 'handle') moveControl(current.control!, next);
     else tools.updatePoint({ x: next.x, y: next.y });
+  }
+
+  /** Moves a control of the selected point; in Handles mode its partner mirrors it. */
+  function moveControl(control: Control, to: Point) {
+    const tools = options.tools();
+    const node = tools.node();
+    if (!node) return;
+    const at = { x: to.x, y: to.y };
+    if (control === 'legacy') {
+      tools.updatePoint({ handle: at });
+      return;
+    }
+    const mirror = { x: 2 * node.x - to.x, y: 2 * node.y - to.y };
+    const mirrored = options.editMode() === 'handles';
+    if (control === 'in')
+      tools.updatePoint({ in: at, ...(mirrored && { out: mirror }), handle: undefined });
+    else tools.updatePoint({ out: at, ...(mirrored && { in: mirror }), handle: undefined });
   }
 
   function finish() {

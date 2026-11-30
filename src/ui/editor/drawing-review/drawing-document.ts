@@ -24,6 +24,8 @@ export function storedMark(mark: Mark, source: SourceFrame): DrawingMark {
     points: mark.points.map((point) => ({
       at: asPixel(point, source),
       handle: point.handle && asPixel(point.handle, source),
+      ...(point.in && { in: asPixel(point.in, source) }),
+      ...(point.out && { out: asPixel(point.out, source) }),
       pressure: point.pressure,
     })),
   };
@@ -40,9 +42,11 @@ export function restoreMark(mark: DrawingMark, source: SourceFrame): Mark {
   return {
     ...mark,
     width: (mark.width / source.width) * 100,
-    points: mark.points.map(({ at, handle, pressure }) => ({
+    points: mark.points.map(({ at, handle, in: before, out: after, pressure }) => ({
       ...asPercent(at, source),
       handle: handle && asPercent(handle, source),
+      ...(before && { in: asPercent(before, source) }),
+      ...(after && { out: asPercent(after, source) }),
       pressure,
     })),
   };

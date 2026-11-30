@@ -23,7 +23,11 @@ export function pathData(mark: Pick<Mark, 'points' | 'closed'>, ratio: number) {
   if (!first) return '';
   const at = (point: Point) => `${point.x} ${point.y * ratio}`;
   const segment = (from: Point, to: Point) =>
-    from.handle ? `Q ${at(from.handle)} ${at(to)}` : `L ${at(to)}`;
+    from.out || to.in
+      ? `C ${at(from.out ?? from)} ${at(to.in ?? to)} ${at(to)}`
+      : from.handle
+        ? `Q ${at(from.handle)} ${at(to)}`
+        : `L ${at(to)}`;
   const segments = rest.map((point, index) => segment(mark.points[index]!, point));
   if (mark.closed) segments.push(segment(mark.points.at(-1)!, first), 'Z');
   if (!segments.length) segments.push(segment(first, { ...first, x: first.x + 0.001 }));

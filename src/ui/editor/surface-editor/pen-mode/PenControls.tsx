@@ -18,7 +18,12 @@ const railTools = [
   { id: 'ellipse', icon: 'circle' },
   { id: 'line', icon: 'line' },
 ] as const satisfies readonly { id: PenKind; icon: string; key?: string }[];
-const editModes = ['points', 'move', 'handles'] as const satisfies readonly SketchEditMode[];
+const editModes = [
+  'points',
+  'move',
+  'handles',
+  'single',
+] as const satisfies readonly SketchEditMode[];
 
 /** Pen, rectangle, ellipse and line on the left edge. */
 export function PenRail(props: { language: Language; pen: PenMode; disabled: boolean }) {

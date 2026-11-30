@@ -268,7 +268,7 @@ export function SurfaceCanvas(props: SurfaceCanvasProps) {
       if (sketch)
         paintSketch(context, view, photo, sketch, shaped || undefined, {
           erase: sketchErase,
-          handles: sketching.editMode === 'handles',
+          handles: sketching.editMode === 'handles' || sketching.editMode === 'single',
         });
     });
   });

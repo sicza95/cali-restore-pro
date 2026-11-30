@@ -47,7 +47,7 @@ for (const viewport of viewports) {
     await expect(apply).toBeHidden();
     await expect(undo).toHaveAccessibleName(/Undo · Path/);
 
-    // A drawn rectangle becomes an editable path; Handles bends a segment.
+    // A drawn rectangle becomes an editable path; Handles pulls out mirrored curve handles.
     await penControl(page, 'tool.rectangle').click();
     await drag(page, [x - 120, y - 70], [x - 30, y + 40]);
     await expect(apply).toBeEnabled();
@@ -56,6 +56,18 @@ for (const viewport of viewports) {
     await page.screenshot({ path: info.outputPath(`pen-rectangle-${viewport.name}.png`) });
     const results = await new AxeBuilder({ page }).include('.surface-editor').analyze();
     expect(results.violations).toEqual([]);
+    // Single handle moves one control without its mirrored partner.
+    await penControl(page, 'edit.single').click();
+    await drag(page, [x + 10, y - 100], [x + 40, y - 80]);
+    await page.screenshot({ path: info.outputPath(`pen-single-${viewport.name}.png`) });
+
+    // Leaving with an unapplied path asks first; Stay keeps it.
+    await editor(page, 'surface.editor.mode.brush').click();
+    await expect(penControl(page, 'leave.stay')).toBeVisible();
+    await page.screenshot({ path: info.outputPath(`pen-leave-${viewport.name}.png`) });
+    await penControl(page, 'leave.stay').click();
+    await expect(editor(page, 'surface.editor.mode.pen')).toHaveAttribute('aria-pressed', 'true');
+    await expect(apply).toBeEnabled();
     await page.keyboard.press('Escape');
     await expect(apply).toBeHidden();
 

@@ -9,7 +9,18 @@ import type { Mask, PlanarSurface, Point, Ring, SourceFrame } from './planar-typ
 import { layerPurpose } from './layer-purpose';
 import type { LayerKind, LayerPurposeFields } from './layer-purpose';
 
-export type DrawingPoint = { at: Point; handle?: Point; pressure?: number };
+/**
+ * A path point. `handle` is the legacy single control that bends the segment after the point
+ * (a quadratic curve). `in` and `out` are independent cubic controls for the segments before and
+ * after it; when either is set on a segment's ends, the segment is cubic and `handle` is ignored.
+ */
+export type DrawingPoint = {
+  at: Point;
+  handle?: Point;
+  in?: Point;
+  out?: Point;
+  pressure?: number;
+};
 export type DrawingMark = {
   id: number;
   action: 'stroke' | 'erase' | 'path' | 'shape';
@@ -119,7 +130,9 @@ function footprint(mark: DrawingMark): MultiPolygon {
   const points = mark.closed ? [...mark.points, first] : mark.points;
   const tolerance = mark.tolerance ?? sourceTolerance;
   const segments = points.slice(1).map((point, i) => {
-    const { at, handle } = points[i]!;
+    const { at, handle, out } = points[i]!;
+    if (out || point.in)
+      return { to: point.at, controls: [out ?? at, point.in ?? point.at] as const };
     const toward = (end: Point): Point => [
       end[0] + ((handle![0] - end[0]) * 2) / 3,
       end[1] + ((handle![1] - end[1]) * 2) / 3,

@@ -37,7 +37,9 @@ function markPath(camera: Camera, source: SourceFrame, mark: Pick<Mark, 'points'
   if (!first) return path;
   path.moveTo(...at(first));
   const segment = (from: Point, to: Point) => {
-    if (from.handle) path.quadraticCurveTo(...at(from.handle), ...at(to));
+    if (from.out || to.in)
+      path.bezierCurveTo(...at(from.out ?? from), ...at(to.in ?? to), ...at(to));
+    else if (from.handle) path.quadraticCurveTo(...at(from.handle), ...at(to));
     else path.lineTo(...at(to));
   };
   rest.forEach((point, index) => segment(mark.points[index]!, point));
@@ -91,22 +93,25 @@ export function paintSketch(
     context.setLineDash([]);
   }
   const selected = sketch.points[sketch.index];
-  if (options.handles && selected?.handle) {
+  if (options.handles && selected) {
     const node = sketchOnScreen(camera, source, selected);
-    const handle = sketchOnScreen(camera, source, selected.handle);
-    context.strokeStyle = labelInk;
-    context.lineWidth = 1;
-    context.beginPath();
-    context.moveTo(...node);
-    context.lineTo(...handle);
-    context.stroke();
-    context.beginPath();
-    context.arc(...handle, 6, 0, Math.PI * 2);
-    context.fillStyle = labelInk;
-    context.strokeStyle = label;
-    context.lineWidth = 2;
-    context.fill();
-    context.stroke();
+    for (const control of [selected.handle, selected.in, selected.out]) {
+      if (!control) continue;
+      const end = sketchOnScreen(camera, source, control);
+      context.strokeStyle = labelInk;
+      context.lineWidth = 1;
+      context.beginPath();
+      context.moveTo(...node);
+      context.lineTo(...end);
+      context.stroke();
+      context.beginPath();
+      context.arc(...end, 6, 0, Math.PI * 2);
+      context.fillStyle = labelInk;
+      context.strokeStyle = label;
+      context.lineWidth = 2;
+      context.fill();
+      context.stroke();
+    }
   }
   sketch.points.forEach((point, index) => {
     const [x, y] = sketchOnScreen(camera, source, point);

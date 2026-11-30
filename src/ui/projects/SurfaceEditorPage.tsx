@@ -22,6 +22,7 @@ import {
 } from '../editor/surface-editor/measure-mode/MeasureControls';
 import { penCopy } from '../editor/surface-editor/pen-mode/copy';
 import { createPenMode } from '../editor/surface-editor/pen-mode/createPenMode';
+import { penControl } from '../editor/surface-editor/pen-mode/PenControls';
 import { SurfaceEditor } from '../editor/surface-editor/SurfaceEditor';
 import type { Insets, SurfaceEditorMode, SurfaceEditorPanel } from '../editor/surface-editor/types';
 import { projectHref, surfaceEditorHref } from '../router/routes';
@@ -99,13 +100,21 @@ export function SurfaceEditorPage(props: SurfaceWorkspaceProps & { synced: boole
       await measure.setUnit(units.includes('cm') ? 'cm' : 'in');
   }
 
+  /** Leaving with an unapplied crop or path asks Apply, Discard or Stay first. */
+  function leave(next: () => void) {
+    if (mode() !== 'pen') crop.leave(next);
+    else {
+      setDrawerOpen(false);
+      pen.guard(next);
+    }
+  }
   function selectMode(next: SurfaceEditorMode) {
     if (mode() === next) return;
     if (mode() === 'crop' && next === 'measure') {
       void crop.finish('apply');
       return;
     }
-    crop.leave(() => {
+    leave(() => {
       if (next === 'image') setPanel(undefined);
       if (next === 'crop') crop.setAdjustments(true);
       measure.discard();
@@ -144,7 +153,7 @@ export function SurfaceEditorPage(props: SurfaceWorkspaceProps & { synced: boole
   };
   function leaveForRoute(href: string) {
     const navigate = untrack(() => props.onNavigate);
-    crop.leave(() => navigate(href));
+    leave(() => navigate(href));
   }
   const selectSurface = (id: string) => {
     setDrawerOpen(false);
@@ -156,7 +165,7 @@ export function SurfaceEditorPage(props: SurfaceWorkspaceProps & { synced: boole
 
   const shortcut = createEditorKeys({
     mode,
-    blocked: () => drawerOpen() || !!crop.leaving(),
+    blocked: () => drawerOpen() || !!crop.leaving() || !!pen.leaving(),
     crop,
     measure,
     model,
@@ -362,6 +371,17 @@ export function SurfaceEditorPage(props: SurfaceWorkspaceProps & { synced: boole
         apply={() => void crop.finish('apply', crop.leaving()?.next)}
         discard={() => void crop.finish('discard', crop.leaving()?.next)}
         stay={crop.stay}
+      />
+      <CropLeaveDialog
+        language={props.language}
+        open={!!pen.leaving()}
+        busy={model.busy()}
+        failed={false}
+        message={penCopy[props.language].leave}
+        control={penControl}
+        apply={() => void pen.settle('apply')}
+        discard={() => void pen.settle('discard')}
+        stay={pen.stay}
       />
     </div>
   );

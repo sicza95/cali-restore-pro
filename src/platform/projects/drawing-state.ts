@@ -109,6 +109,8 @@ export function assertDrawing(layers: DrawingLayer[]) {
           (p) =>
             !point(p.at) ||
             (p.handle && !point(p.handle)) ||
+            (p.in && !point(p.in)) ||
+            (p.out && !point(p.out)) ||
             (p.pressure !== undefined && !(p.pressure >= 0.25 && p.pressure <= 1)),
         )
       )

@@ -11,8 +11,13 @@ export function CropLeaveDialog(props: {
   apply: () => void;
   discard: () => void;
   stay: () => void;
+  /** Overrides for another draft that asks the same question, such as an unapplied path. */
+  message?: string;
+  control?: (key: string) => string;
 }) {
   const c = () => cropCopy[props.language];
+  const id = (key: string) => (props.control ?? cropControl)(key);
+  const message = () => props.message ?? c().leave;
   let dialog!: HTMLDialogElement;
   createEffect(() => {
     if (props.open && !dialog.open) dialog.showModal();
@@ -22,13 +27,13 @@ export function CropLeaveDialog(props: {
     <dialog
       ref={(element) => (dialog = element)}
       class="crop-leave"
-      aria-label={c().leave}
+      aria-label={message()}
       onCancel={(event) => {
         event.preventDefault();
         props.stay();
       }}
     >
-      <p>{c().leave}</p>
+      <p>{message()}</p>
       <Show when={props.failed}>
         <p role="alert">{c().saveFailed}</p>
       </Show>
@@ -36,14 +41,14 @@ export function CropLeaveDialog(props: {
         <button
           type="button"
           autofocus
-          data-control-id={cropControl('leave.stay')}
+          data-control-id={id('leave.stay')}
           onClick={() => props.stay()}
         >
           {c().stay}
         </button>
         <button
           type="button"
-          data-control-id={cropControl('leave.discard')}
+          data-control-id={id('leave.discard')}
           disabled={props.busy}
           onClick={() => props.discard()}
         >
@@ -52,7 +57,7 @@ export function CropLeaveDialog(props: {
         <button
           type="button"
           class="crop-primary"
-          data-control-id={cropControl('leave.apply')}
+          data-control-id={id('leave.apply')}
           disabled={props.busy}
           onClick={() => props.apply()}
         >

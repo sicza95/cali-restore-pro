@@ -3,7 +3,9 @@ import type { Mask, Ring } from '../../../platform/projects/planar-types';
 import type { LayerKind, LayerPurposeFields } from '../../../platform/projects/layer-purpose';
 export type { LayerKind } from '../../../platform/projects/layer-purpose';
 
-export type Point = { x: number; y: number; handle?: { x: number; y: number }; pressure?: number };
+type At = { x: number; y: number };
+/** `handle` bends the segment after the point (legacy, quadratic); `in` and `out` are cubic. */
+export type Point = At & { handle?: At; in?: At; out?: At; pressure?: number };
 export type Operation = 'add' | 'subtract' | 'replace';
 /** `line` is an open stroke with a width, drawn between two points. */
 export type Shape = 'rectangle' | 'ellipse' | 'polygon' | 'line';

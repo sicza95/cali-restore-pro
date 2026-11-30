@@ -131,7 +131,10 @@ export function createDrawingTools(review: DrawingReview, notify: (notice: 'chan
       ? points.every(
           (point) =>
             sketch().mark!.points.includes(point) ||
-            (review.contains(point) && (!point.handle || review.contains(point.handle))),
+            (review.contains(point) &&
+              [point.handle, point.in, point.out].every(
+                (control) => !control || review.contains(control),
+              )),
         )
       : review.containsMark(previewMark());
   };
