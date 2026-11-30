@@ -29,6 +29,7 @@ async function tap(page: Page, fingers: number) {
 }
 
 test.use({ hasTouch: true });
+test.skip(({ browserName }) => browserName !== 'chromium', 'Touch input goes through CDP');
 
 for (const viewport of viewports) {
   test(`Brush and Eraser keep their sizes and undo steps through the draft (${viewport.name})`, async ({
@@ -72,7 +73,11 @@ for (const viewport of viewports) {
     await editor(page, 'surface.draw.history.mode').selectOption('manual');
     await editor(page, 'surface.editor.panel.history').click();
     const undo = editor(page, 'surface.draw.history.undo');
+    const save = page.locator('.surface-editor-bar .cr-save');
+    // A stroke is dropped while the previous one is still being saved, so wait for the draft.
     await stroke(page, -30);
+    await expect(save).toHaveAttribute('data-state', 'draft');
+    await expect(undo).toHaveAccessibleName(/Undo · Brush stroke/);
     await page.keyboard.press('e');
     await stroke(page, 10);
     await expect(brushControl(page, 'apply')).toBeVisible();

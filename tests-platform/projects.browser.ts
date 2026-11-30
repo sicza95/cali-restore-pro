@@ -41,7 +41,8 @@ test.describe('project hierarchy and encrypted originals reopen from the local v
   });
 
   test('originals attach, drawing review and checkpoints', async () => {
-    test.setTimeout(60_000);
+    // About 25 s locally; the CI runner is two to three times slower under parallel suites.
+    test.setTimeout(120_000);
     await attachAndDraw(flow, test.info());
   });
 
