@@ -30,6 +30,7 @@ export default defineConfig({
     'project-backups.browser.ts',
     'projects.browser.ts',
     'surface-editor.browser.ts',
+    'surface-editor-history.browser.ts',
     'surface-editor-measure.browser.ts',
     'surface-editor-brush.browser.ts',
     'surface-editor-pen.browser.ts',

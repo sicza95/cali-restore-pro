@@ -210,7 +210,16 @@ export function SurfaceEditorPage(props: SurfaceWorkspaceProps & { synced: boole
             unit={measure.unit()}
           />
         }
-        historyPanel={<SurfaceHistoryPanel model={model} copy={draw()} ready={!!state()} />}
+        historyPanel={
+          <SurfaceHistoryPanel
+            workspace={props}
+            data={data}
+            model={model}
+            state={state()}
+            image={image()}
+            pending={blocked() || measure.pending() || pen.active()}
+          />
+        }
         imagePanel={() => (
           <SurfaceImageMode {...props} data={data} onCrop={() => setMode('crop')} />
         )}

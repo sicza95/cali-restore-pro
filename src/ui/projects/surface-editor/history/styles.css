@@ -1,0 +1,219 @@
+.surface-history {
+  display: grid;
+  gap: var(--cr-space-2);
+  padding: var(--cr-space-3);
+  color: var(--cr-ink);
+}
+
+.surface-history summary {
+  align-content: center;
+  min-block-size: var(--cr-touch);
+  padding-inline: var(--cr-space-2);
+  border-block-end: 1px solid var(--cr-border);
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.surface-history summary:focus-visible,
+.surface-history button:focus-visible,
+.surface-history select:focus-visible,
+.history-dialog :is(button, input, select):focus-visible {
+  outline: var(--cr-focus-width) solid var(--cr-accent);
+  outline-offset: -2px;
+}
+
+.history-section {
+  display: grid;
+  justify-items: start;
+  gap: var(--cr-space-2);
+  margin-block-start: var(--cr-space-2);
+}
+
+.history-section p,
+.history-dialog p {
+  margin: 0;
+  color: var(--cr-muted);
+}
+
+.surface-history button,
+.history-dialog button {
+  min-block-size: var(--cr-touch);
+  min-inline-size: var(--cr-touch);
+  border: 1px solid var(--cr-border);
+  border-radius: var(--cr-radius);
+  background: var(--cr-surface);
+  color: var(--cr-ink);
+  font: inherit;
+}
+
+.surface-history button:hover:enabled,
+.history-dialog button:hover:enabled {
+  background: var(--cr-hover);
+}
+
+.surface-history button:disabled,
+.history-dialog button:disabled {
+  opacity: 0.6;
+}
+
+.history-list {
+  display: grid;
+  gap: var(--cr-space-2);
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.history-checkpoint {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) var(--cr-touch);
+  align-items: stretch;
+  overflow: hidden;
+  border: 1px solid var(--cr-border);
+  border-radius: var(--cr-radius);
+  background: var(--cr-surface);
+}
+
+.surface-history .history-checkpoint-open {
+  display: grid;
+  grid-template-columns: 56px minmax(0, 1fr);
+  align-items: center;
+  gap: var(--cr-space-2);
+  padding: var(--cr-space-1);
+  border: 0;
+  text-align: start;
+}
+
+.history-checkpoint-open strong,
+.history-checkpoint-open small {
+  display: block;
+  overflow-wrap: anywhere;
+}
+
+.history-thumbnail {
+  display: block;
+  inline-size: 100%;
+  aspect-ratio: 3 / 2;
+  block-size: auto;
+  border-radius: var(--cr-radius);
+  background: var(--cr-canvas);
+}
+
+.surface-history .history-more {
+  padding: 0;
+  border: 0;
+}
+
+.history-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--cr-space-1);
+  justify-content: end;
+  margin-block-start: var(--cr-space-1);
+}
+
+.history-transaction {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--cr-space-2);
+  min-block-size: 36px;
+  padding: var(--cr-space-1) var(--cr-space-3);
+  border: 1px solid var(--cr-border);
+  border-radius: 999px;
+  background: var(--cr-ground);
+  font-weight: 650;
+}
+
+.history-transaction .cr-icon {
+  color: var(--cr-accent);
+}
+
+.history-list small {
+  color: var(--cr-muted);
+  font-weight: 400;
+}
+
+.history-save-mode,
+.history-dialog label:not(.review-check) {
+  display: grid;
+  gap: var(--cr-space-1);
+}
+
+.surface-history select,
+.history-dialog :is(input:not([type='checkbox'], [type='range']), select) {
+  min-block-size: var(--cr-touch);
+  min-inline-size: 0;
+  max-inline-size: 100%;
+  padding-inline: var(--cr-space-2);
+  border: 1px solid var(--cr-border);
+  border-radius: var(--cr-radius);
+  background: var(--cr-surface);
+  color: var(--cr-ink);
+  font: inherit;
+}
+
+.history-dialog {
+  box-sizing: border-box;
+  inline-size: min(28rem, calc(100% - var(--cr-space-8)));
+  max-block-size: calc(100dvh - var(--cr-space-8));
+  padding: var(--cr-space-4);
+  border: 1px solid var(--cr-border);
+  border-radius: var(--cr-panel-radius);
+  background: var(--cr-surface);
+  color: var(--cr-ink);
+  font: inherit;
+  overscroll-behavior: contain;
+}
+
+.history-dialog::backdrop {
+  background: var(--cr-dialog-backdrop);
+}
+
+.history-dialog-wide {
+  inline-size: min(56rem, calc(100% - var(--cr-space-8)));
+}
+
+.history-dialog h2 {
+  margin: 0 0 var(--cr-space-3);
+  font-size: 1.25rem;
+}
+
+.history-dialog form {
+  display: grid;
+  gap: var(--cr-space-2);
+}
+
+.history-preview-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: var(--cr-space-2);
+  margin-block-end: var(--cr-space-3);
+}
+
+.history-dialog .checkpoint-maps {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
+  gap: var(--cr-space-2);
+}
+
+.history-dialog .checkpoint-figure {
+  margin-block-end: var(--cr-space-2);
+}
+
+.history-preview-differences:not(:empty) {
+  margin-block-start: var(--cr-space-2);
+}
+
+.history-dialog label.review-check {
+  display: flex;
+  align-items: center;
+  gap: var(--cr-space-2);
+}
+
+.history-dialog .review-check,
+.history-dialog input[type='range'] {
+  min-block-size: var(--cr-touch);
+}

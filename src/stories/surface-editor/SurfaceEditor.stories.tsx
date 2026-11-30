@@ -1,6 +1,7 @@
 import type { Meta, StoryObj } from 'storybook-solidjs-vite';
 import { BrushEditorExample } from './BrushEditorExample';
 import { CropEditorExample } from './CropEditorExample';
+import { HistoryEditorExample } from './HistoryEditorExample';
 import { MeasureEditorExample } from './MeasureEditorExample';
 import { PenEditorExample } from './PenEditorExample';
 import { SurfaceEditorExample } from './SurfaceEditorExample';
@@ -22,7 +23,7 @@ export const LandscapeDrawer: Story = { args: { initialDrawer: true } };
 export const PortraitDrawer: Story = { ...LandscapeDrawer, globals: portrait };
 export const LandscapeLayers: Story = { args: { initialPanel: 'layers' } };
 export const PortraitLayers: Story = { ...LandscapeLayers, globals: portrait };
-export const LandscapeHistory: Story = { args: { initialPanel: 'history', saveState: 'synced' } };
+export const LandscapeHistory: Story = { render: () => <HistoryEditorExample /> };
 export const PortraitHistory: Story = { ...LandscapeHistory, globals: portrait };
 export const LandscapeOpaque: Story = {
   ...LandscapeLayers,

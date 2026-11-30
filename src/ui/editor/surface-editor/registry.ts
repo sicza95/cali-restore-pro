@@ -21,6 +21,23 @@ export const surfaceEditorControls = registerPlatformControls(
     ['drawer.close', 'closeMenu', 'Close the navigation drawer', 'Open drawer'],
     ['drawer.back', 'back', 'Return to the surface page', 'Open drawer'],
     ['drawer.surface', 'surfaces', 'Open a sibling surface in the editor', 'Open drawer'],
+    ...[
+      ['checkpoints', 'Toggle the checkpoints section'],
+      ['transactions', 'Toggle the transaction history section'],
+      ['create', 'Open the create checkpoint dialog'],
+      ['preview', 'Preview the selected checkpoint'],
+      ['more', 'Show actions for the selected checkpoint'],
+      ['rename', 'Open the rename checkpoint dialog'],
+      ['restore', 'Review restoration of the selected checkpoint'],
+      ['delete', 'Review removal of the selected checkpoint'],
+      ['name', 'Type a checkpoint name'],
+      ['confirm', 'Save the checkpoint change'],
+      ['cancel', 'Cancel the checkpoint change'],
+      ['compare', 'Choose a version to compare with the checkpoint'],
+      ['close', 'Close the checkpoint preview'],
+    ].map(
+      ([id, command]) => [`history.${id}`, `history.${id}`, command!, 'History panel'] as const,
+    ),
     ['image.file', 'mapping', 'Select an original image file', 'Image mode'],
     [
       'image.upload',
