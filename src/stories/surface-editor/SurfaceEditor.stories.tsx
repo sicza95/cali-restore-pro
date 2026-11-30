@@ -1,4 +1,5 @@
 import type { Meta, StoryObj } from 'storybook-solidjs-vite';
+import { userEvent, within } from 'storybook/test';
 import { BrushEditorExample } from './BrushEditorExample';
 import { CropEditorExample } from './CropEditorExample';
 import { HistoryEditorExample } from './HistoryEditorExample';
@@ -23,6 +24,15 @@ export const LandscapeDrawer: Story = { args: { initialDrawer: true } };
 export const PortraitDrawer: Story = { ...LandscapeDrawer, globals: portrait };
 export const LandscapeLayers: Story = { args: { initialPanel: 'layers' } };
 export const PortraitLayers: Story = { ...LandscapeLayers, globals: portrait };
+export const LayerStyle: Story = {
+  ...LandscapeLayers,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(canvas.getByRole('button', { name: 'Layer properties · Cleaning' }));
+    for (const name of ['Fill settings', 'Pattern settings', 'Outline settings'])
+      await userEvent.click(canvas.getByRole('button', { name }));
+  },
+};
 export const LandscapeHistory: Story = { render: () => <HistoryEditorExample /> };
 export const PortraitHistory: Story = { ...LandscapeHistory, globals: portrait };
 export const LandscapeOpaque: Story = {

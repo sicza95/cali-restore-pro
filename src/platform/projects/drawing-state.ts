@@ -6,6 +6,7 @@ import { drawMask } from './planar-drawing';
 import type { DrawingLayer } from './planar-drawing';
 import type { PlanarSurface, Point } from './planar-types';
 import { validLayerPurpose } from './layer-purpose';
+import { validLayerStyle } from './layer-style';
 
 export function commitDrawing(state: PlanarSurface, drawing: DrawingLayer[]): PlanarSurface {
   assertDrawing(drawing);
@@ -65,6 +66,7 @@ export function assertDrawing(layers: DrawingLayer[]) {
       (row.kind === 'master') !== (row.id === 1) ||
       !['master', 'damage', 'phase', 'folder'].includes(row.kind) ||
       !validLayerPurpose(row) ||
+      !validLayerStyle(row.style) ||
       (row.applies !== undefined && (row.kind !== 'master' || typeof row.applies !== 'boolean')) ||
       (row.parent !== 0 &&
         !layers.some((parent) => parent.id === row.parent && parent.kind === 'folder')) ||

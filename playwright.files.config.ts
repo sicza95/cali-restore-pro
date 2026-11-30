@@ -35,6 +35,7 @@ export default defineConfig({
     'surface-editor-brush.browser.ts',
     'surface-editor-pen.browser.ts',
     'surface-editor-layers.browser.ts',
+    'surface-editor-layers-style.browser.ts',
     'surface-editor-layers-move.browser.ts',
     'project-browser.browser.ts',
     'bin.browser.ts',

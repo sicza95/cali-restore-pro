@@ -1,6 +1,5 @@
-import type { PatternVersion } from '../../../platform/projects/patterns';
-import type { Mask, Ring } from '../../../platform/projects/planar-types';
-import type { LayerKind, LayerPurposeFields } from '../../../platform/projects/layer-purpose';
+import type { Ring } from '../../../platform/projects/planar-types';
+import type { DrawingLayer } from '../../../platform/projects/planar-drawing';
 export type { LayerKind } from '../../../platform/projects/layer-purpose';
 
 type At = { x: number; y: number };
@@ -24,23 +23,8 @@ export type Mark = {
   tolerance?: number;
 };
 
-export type Layer = LayerPurposeFields & {
-  id: number;
-  kind: LayerKind;
-  name: string;
-  parent: number;
-  visible: boolean;
-  applies?: boolean;
-  locked: boolean;
-  expanded: boolean;
-  opacity: number;
-  color: string;
-  fill: 'solid' | 'hatch' | 'none';
-  outline: boolean;
-  pattern?: PatternVersion;
+export type Layer = Omit<DrawingLayer, 'marks'> & {
   marks: Mark[];
-  base?: Mask;
-  key?: string;
 };
 
 export type LayerMove =

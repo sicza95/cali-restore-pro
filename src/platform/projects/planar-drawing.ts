@@ -8,6 +8,7 @@ import type { PatternVersion } from './patterns';
 import type { Mask, PlanarSurface, Point, Ring, SourceFrame } from './planar-types';
 import { layerPurpose } from './layer-purpose';
 import type { LayerKind, LayerPurposeFields } from './layer-purpose';
+import type { LayerStyle } from './layer-style';
 
 /**
  * A path point. `handle` is the legacy single control that bends the segment after the point
@@ -47,6 +48,7 @@ export type DrawingLayer = LayerPurposeFields & {
   fill: 'solid' | 'hatch' | 'none';
   outline: boolean;
   pattern?: PatternVersion;
+  style?: LayerStyle;
   base?: Mask;
   marks: DrawingMark[];
 };

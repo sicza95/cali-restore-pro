@@ -202,6 +202,7 @@ export function createDrawingReview(options: {
                 fill: from.fill,
                 pattern: from.pattern,
                 outline: from.outline,
+                ...(from.style && { style: from.style }),
                 color: from.color,
                 base: from.base,
                 marks: structuredClone(from.marks),

@@ -5,19 +5,15 @@ import { cropRing } from '../projects/planar-crop';
 import { preparationMatrix } from '../projects/planar-preparation';
 import { polygonBounds, project } from '../projects/planar-transform';
 import type { Mask, PlanarSurface, Ring } from '../projects/planar-types';
-import type { Tile } from '../projects/patterns';
+import { layerPaint } from '../projects/layer-style';
 import { layerPurpose } from '../projects/layer-purpose';
 import type { LayerPurpose } from '../projects/layer-purpose';
 
-type PaintedLayer = {
+type PaintedLayer = ReturnType<typeof layerPaint> & {
   id: string;
   purpose: LayerPurpose;
   mask: Mask;
-  color: string;
-  opacity: number;
-  fill: 'solid' | 'hatch' | 'none';
-  outline: boolean;
-  tile?: Tile;
+  legacySvgOpacity?: number;
 };
 
 export function paintedAssessment(state: PlanarSurface) {
@@ -32,21 +28,25 @@ export function paintedAssessment(state: PlanarSurface) {
   const paints: PaintedLayer[] = [];
   const append = (id: string, style?: NonNullable<PlanarSurface['drawing']>[number]) => {
     const layer = layers.get(id);
-    if (!layer?.mask.length || !assessed.length || (style && (!style.visible || !style.opacity)))
-      return;
-    if (style?.fill === 'none' && !style.outline) return;
+    if (!layer?.mask.length || !assessed.length || style?.visible === false) return;
+    const purpose = layerPurpose(layer)!;
+    const paint = layerPaint(
+      style ?? {
+        color: purpose === 'condition' ? '#9c4138' : '#316783',
+        opacity: 80,
+        fill: 'solid',
+        outline: false,
+      },
+    );
+    if (!paint.fill && !paint.pattern.opacity && !paint.outline.opacity) return;
     const clipped = clipping.intersection(assessed, nonzeroPolygons(layer.mask));
     if (!clipped.length) return;
-    const purpose = layerPurpose(layer)!;
     paints.push({
+      ...paint,
       id,
       purpose,
       mask: flatten(clipped),
-      color: style?.color ?? (purpose === 'condition' ? '#9c4138' : '#316783'),
-      opacity: (style?.opacity ?? 80) / 100,
-      fill: style?.fill ?? 'solid',
-      outline: style?.outline ?? false,
-      tile: style?.fill === 'hatch' ? style.pattern?.tile : undefined,
+      ...(style?.style === undefined && { legacySvgOpacity: (style?.opacity ?? 80) / 100 }),
     });
   };
   const ordered = (parent: number) => {

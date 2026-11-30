@@ -1,0 +1,34 @@
+.surface-layer-styles {
+  display: grid;
+  border: 1px solid var(--cr-border);
+  border-radius: var(--cr-radius);
+}
+
+.surface-layer-style-section + .surface-layer-style-section {
+  border-block-start: 1px solid var(--cr-border);
+}
+
+.surface-layer-style-heading {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  padding-inline-start: var(--cr-space-2);
+  background: var(--cr-surface);
+  color: var(--cr-ink);
+  font-size: 0.8125rem;
+  font-weight: 650;
+}
+
+.surface-layers .surface-layer-style-heading button {
+  border: 0;
+  background: transparent;
+}
+
+.surface-layer-style-fields {
+  padding: var(--cr-space-2);
+  background: var(--cr-raised);
+}
+
+.surface-layer-style-fields select {
+  appearance: auto;
+}

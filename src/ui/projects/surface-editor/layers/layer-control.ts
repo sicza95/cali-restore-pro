@@ -17,4 +17,6 @@ const editorOnly = new Set([
 ]);
 
 export const layerControl = (id: string) =>
-  editorOnly.has(id) ? surfaceEditorControl(`layers.${id}`) : control(`layer.${id}`);
+  editorOnly.has(id) || /^(fill|pattern|outline)\./.test(id)
+    ? surfaceEditorControl(`layers.${id}`)
+    : control(`layer.${id}`);

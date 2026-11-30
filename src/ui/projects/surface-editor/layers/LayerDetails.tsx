@@ -8,6 +8,7 @@ import type { Layer } from '../../../editor/drawing-review/types';
 import { Icon } from '../../../icon/Icon';
 import type { LayersCopy } from './copy';
 import { LayerButton } from './LayerButton';
+import { LayerStyleSections } from './LayerStyleSections';
 import type { LayersPanelProps } from './types';
 
 export function LayerDetails(props: {
@@ -177,6 +178,13 @@ export function LayerDetails(props: {
             </label>
           </Show>
         </div>
+      </Show>
+      <Show when={!master() && !folder()}>
+        <LayerStyleSections
+          layer={props.layer}
+          language={props.panel.language}
+          onStyle={(style) => update({ style })}
+        />
       </Show>
     </div>
   );

@@ -1,8 +1,9 @@
 import type { AssessmentMap } from './assessment-map';
 import type { Tile } from '../projects/patterns';
+import { paintLayerStyle } from '../projects/layer-style-canvas';
 import { tileShape } from './map-svg';
 
-function pattern(context: OffscreenCanvasRenderingContext2D, color: string, tile?: Tile) {
+function legacyPattern(context: OffscreenCanvasRenderingContext2D, color: string, tile?: Tile) {
   const spacing = tile?.spacing ?? 10;
   const canvas = new OffscreenCanvas(Math.ceil(spacing * 4), Math.ceil(spacing * 4));
   const ink = canvas.getContext('2d')!;
@@ -45,16 +46,10 @@ export function paintMap(
   context.fill(new Path2D(map.assessed));
   for (const paint of map.paints) {
     const path = new Path2D(paint.path);
-    context.globalAlpha = paint.opacity;
-    if (paint.fill !== 'none') {
-      context.fillStyle =
-        paint.fill === 'solid' ? paint.color : pattern(context, paint.color, paint.tile);
+    paintLayerStyle(context, path, paint, () => {
+      context.fillStyle = legacyPattern(context, paint.color, paint.pattern.tile);
       context.fill(path);
-    }
-    if (paint.outline) {
-      context.strokeStyle = paint.color;
-      context.stroke(path);
-    }
+    });
   }
   context.restore();
 }

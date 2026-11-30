@@ -1,4 +1,5 @@
 import type { Tile } from '../projects/patterns';
+import { layerPatternGeometry } from '../projects/layer-pattern-geometry';
 import type { AssessmentMap } from './assessment-map';
 import { xml } from './export-bytes';
 
@@ -38,6 +39,39 @@ function motif(tile: Tile) {
   return `<text x="${mid}" y="${mid}" text-anchor="middle" dominant-baseline="central" font-size="${text}" fill="${color}">${xml(tile.motif)}</text>`;
 }
 
+type Paint = AssessmentMap['paints'][number];
+
+function svgPattern(id: string, paint: Paint) {
+  if (paint.pattern.legacy) {
+    const tile = paint.pattern.tile;
+    return tile
+      ? `<pattern id="${id}" width="${tile.spacing}" height="${tile.spacing}" patternUnits="userSpaceOnUse" patternTransform="scale(.42) rotate(${tile.angle})">${motif(tile)}</pattern>`
+      : `<pattern id="${id}" width="10" height="10" patternUnits="userSpaceOnUse"><path d="M0 0L10 10" fill="none" stroke="${paint.color}" stroke-width="2.5"/></pattern>`;
+  }
+  const { spacing, stroke, type } = paint.pattern;
+  const { path, dot } = layerPatternGeometry(type, spacing, stroke);
+  const shape = path
+    ? `<path d="${path}" fill="none" stroke="${paint.color}" stroke-width="${stroke}"/>`
+    : `<circle cx="${spacing / 2}" cy="${spacing / 2}" r="${dot}" fill="${paint.color}"/>`;
+  return `<pattern id="${id}" width="${spacing}" height="${spacing}" patternUnits="userSpaceOnUse">${shape}</pattern>`;
+}
+
+function svgLayer(paint: Paint, patternFill: string) {
+  const { path, color, fill, pattern, outline, legacySvgOpacity } = paint;
+  // Older exports composite fill and stroke as one SVG shape before applying opacity.
+  if (legacySvgOpacity !== undefined) {
+    const area = fill ? color : patternFill;
+    return `<path d="${path}" fill="${area}" opacity="${legacySvgOpacity}" stroke="${outline.opacity ? color : 'none'}"/>`;
+  }
+  return [
+    fill ? `<path d="${path}" fill="${color}" opacity="${fill}"/>` : '',
+    pattern.opacity ? `<path d="${path}" fill="${patternFill}" opacity="${pattern.opacity}"/>` : '',
+    outline.opacity
+      ? `<path d="${path}" fill="none" stroke="${color}" stroke-width="${outline.stroke}" opacity="${outline.opacity}"/>`
+      : '',
+  ].join('');
+}
+
 export function mapSvg(
   map: AssessmentMap,
   prefix: string,
@@ -47,19 +81,10 @@ export function mapSvg(
   height: number,
 ) {
   const shapes = map.paints.map((paint, i) => {
-    let fill = paint.fill === 'solid' ? paint.color : 'none';
-    let pattern = '';
-    if (paint.fill === 'hatch') {
-      const id = prefix + '-' + i;
-      const tile = paint.tile;
-      pattern = tile
-        ? `<pattern id="${id}" width="${tile.spacing}" height="${tile.spacing}" patternUnits="userSpaceOnUse" patternTransform="scale(.42) rotate(${tile.angle})">${motif(tile)}</pattern>`
-        : `<pattern id="${id}" width="10" height="10" patternUnits="userSpaceOnUse"><path d="M0 0L10 10" fill="none" stroke="${paint.color}" stroke-width="2.5"/></pattern>`;
-      fill = `url(#${id})`;
-    }
+    const id = prefix + '-' + i;
     return {
-      pattern,
-      path: `<path d="${paint.path}" fill="${fill}" opacity="${paint.opacity}" stroke="${paint.outline ? paint.color : 'none'}"/>`,
+      pattern: paint.pattern.opacity ? svgPattern(id, paint) : '',
+      path: svgLayer(paint, paint.pattern.opacity ? `url(#${id})` : 'none'),
     };
   });
   return `<svg xmlns="http://www.w3.org/2000/svg" x="${x}" y="${y}" width="${width}" height="${height}" viewBox="0 0 ${map.width} ${map.height}" preserveAspectRatio="xMinYMid meet"><defs>${shapes.map(({ pattern }) => pattern).join('')}</defs><path d="${map.assessed}" fill="#dbd1bc"/>${shapes.map(({ path }) => path).join('')}</svg>`;

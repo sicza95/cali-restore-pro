@@ -48,3 +48,40 @@ export const layersCopy = defineCopy({
 });
 
 export type LayersCopy = (typeof layersCopy)['en'];
+
+export const layerStyleCopy = defineCopy({
+  en: {
+    fill: 'Fill',
+    pattern: 'Pattern',
+    outline: 'Outline',
+    visibility: 'Visibility',
+    settings: 'settings',
+    opacity: 'Opacity',
+    type: 'Type',
+    stroke: 'Stroke',
+    spacing: 'Spacing',
+    diagonal: 'Diagonal',
+    horizontal: 'Horizontal',
+    vertical: 'Vertical',
+    crosshatch: 'Crosshatch',
+    grid: 'Grid',
+    dots: 'Dots',
+  },
+  hu: {
+    fill: 'Kitöltés',
+    pattern: 'Minta',
+    outline: 'Körvonal',
+    visibility: 'Láthatóság',
+    settings: 'beállításai',
+    opacity: 'Átlátszatlanság',
+    type: 'Típus',
+    stroke: 'Vonalvastagság',
+    spacing: 'Távolság',
+    diagonal: 'Átlós',
+    horizontal: 'Vízszintes',
+    vertical: 'Függőleges',
+    crosshatch: 'Keresztsraffozás',
+    grid: 'Rács',
+    dots: 'Pontok',
+  },
+});
