@@ -20,7 +20,6 @@ export type SurfaceEditorCopy = {
   fit: string;
   uploadImage: string;
   uploadImageHelp: string;
-  modeUnavailable: string;
 };
 
 export const surfaceEditorCopy = defineCopy<SurfaceEditorCopy>({
@@ -49,7 +48,6 @@ export const surfaceEditorCopy = defineCopy<SurfaceEditorCopy>({
     fit: 'Fit to view',
     uploadImage: 'Upload a mapping image',
     uploadImageHelp: 'Add a mapping image to start editing this surface.',
-    modeUnavailable: 'This mode is coming to the surface editor.',
   },
   hu: {
     editor: 'Felületszerkesztő',
@@ -76,6 +74,5 @@ export const surfaceEditorCopy = defineCopy<SurfaceEditorCopy>({
     fit: 'Nézethez igazítás',
     uploadImage: 'Térképezési kép feltöltése',
     uploadImageHelp: 'A felület szerkesztéséhez adjon hozzá egy térképezési képet.',
-    modeUnavailable: 'Ez a mód később kerül a felületszerkesztőbe.',
   },
 });

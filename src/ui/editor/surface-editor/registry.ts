@@ -91,6 +91,22 @@ export const surfaceEditorControls = registerPlatformControls(
       ['apply', 'Apply the brush draft (Enter)'],
       ['discard', 'Discard the brush draft (Escape)'],
     ].map(([id, action]) => [`brush.${id}`, `brush.${id}`, action!, 'Brush mode'] as const),
+    ...[
+      ['tool.pen', 'Pick the pen (P)'],
+      ['tool.rectangle', 'Draw a rectangle'],
+      ['tool.ellipse', 'Draw an ellipse'],
+      ['tool.line', 'Draw a line with a width'],
+      ['operation.add', 'Add the path to the layer'],
+      ['operation.subtract', 'Remove the path from the layer'],
+      ['edit.points', 'Add and move path points'],
+      ['edit.move', 'Move the whole path'],
+      ['edit.handles', 'Bend segments with point handles'],
+      ['line.width', 'Type the line width'],
+      ['point.delete', 'Delete the selected point (Delete)'],
+      ['path.close', 'Close or open the path'],
+      ['apply', 'Apply the path (Enter)'],
+      ['discard', 'Discard the path (Escape)'],
+    ].map(([id, action]) => [`pen.${id}`, `pen.${id}`, action!, 'Pen mode'] as const),
     ...cropAdjustments.flatMap(({ key }) =>
       (['slider', 'number', 'reset'] as const).map(
         (kind) =>

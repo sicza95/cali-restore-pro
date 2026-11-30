@@ -150,9 +150,7 @@ export function SurfaceEditorExample(props: {
           />
         }
         onInsets={setInsets}
-      >
-        {mode() === 'crop' && <p role="status">{c().modeUnavailable}</p>}
-      </SurfaceEditor>
+      />
     </div>
   );
 }

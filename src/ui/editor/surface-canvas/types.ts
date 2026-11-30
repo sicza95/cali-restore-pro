@@ -7,7 +7,9 @@ import type {
 } from '../../../platform/projects/planar-types';
 import type { DrawingReview } from '../drawing-review/createDrawingReview';
 import type { DrawingTools } from '../drawing-review/createDrawingTools';
+import type { Mark, Sketch } from '../drawing-review/types';
 import type { SurfaceCanvasInsets } from './camera';
+import type { SketchEditMode } from './createSketchCanvas';
 import type { MeasureLine } from './measure-geometry';
 
 export type SurfaceCanvasImage = ImageBitmap | HTMLImageElement;
@@ -40,6 +42,15 @@ export type SurfaceCanvasProps = {
     onLine: (line: MeasureLine, created: boolean) => void;
     /** The inline length field of a line, placed beside it by the canvas. */
     field: (axis: CalibrationAxis) => JSX.Element;
+  };
+  /** Pen/Shape mode: the drawing tools' sketch is drawn and edited on the canvas. */
+  sketch?: {
+    editMode: SketchEditMode;
+    record: (sketch: Sketch) => void;
+    created: () => void;
+    editMark: (mark: Mark) => void;
+    /** Undo and redo inside the sketch; false when the sketch has nothing to step. */
+    step: (redo: boolean) => boolean;
   };
   language?: Language;
   describedBy?: string;

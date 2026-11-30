@@ -12,11 +12,13 @@ import { boundsCenter, fitCamera, prepareFrame, refitCamera } from './camera';
 import type { Camera } from './camera';
 import { alignCropCamera, animateCrop, createCropCanvas } from './createCropCanvas';
 import { createMeasureCanvas } from './createMeasureCanvas';
+import { createSketchCanvas } from './createSketchCanvas';
 import { MeasureFields } from './MeasureFields';
 import { cropPreview } from './crop-geometry';
 import { paintCrop } from './paint-crop';
 import { paintImage } from './paint-image';
 import { measureLines, paintMeasure } from './paint-measure';
+import { paintSketch } from './paint-sketch';
 import { committedMasks, paintMasks, visibleMaskLayers } from './paint-masks';
 import { beginFrame, cropPath } from './paint-path';
 import { paintTransient, pendingFootprints, projectDrafts } from './paint-transient';
@@ -89,6 +91,16 @@ export function SurfaceCanvas(props: SurfaceCanvasProps) {
     onSelect: (axis) => props.measure?.onSelect(axis),
     onLine: (line, created) => props.measure?.onLine(line, created),
   });
+  const sketchCanvas = createSketchCanvas({
+    camera,
+    source,
+    tools: () => props.tools,
+    model: () => props.model,
+    editMode: () => props.sketch?.editMode ?? 'points',
+    record: (sketch) => props.sketch?.record(sketch),
+    created: () => props.sketch?.created(),
+    editMark: (mark) => props.sketch?.editMark(mark),
+  });
   const ready = () => !!props.image && !!frame();
   const drawingMode = () => props.canDraw !== false && props.tools.brushing();
   const canDraw = () => ready() && drawingMode() && !props.model.blocked();
@@ -144,6 +156,8 @@ export function SurfaceCanvas(props: SurfaceCanvasProps) {
       cursor: setCursor,
       crop: () => (cropInput() ? cropCanvas : undefined),
       measure: () => (props.measure ? measureCanvas : undefined),
+      sketch: () => (props.sketch ? sketchCanvas : undefined),
+      step: (redo) => props.sketch?.step(redo) ?? false,
     });
     const key = (event: KeyboardEvent) => {
       const measure = props.measure;
@@ -229,6 +243,10 @@ export function SurfaceCanvas(props: SurfaceCanvasProps) {
       measure && view
         ? measureLines(view, measure.lines, measure.selected, measureCanvas.preview())
         : [];
+    const sketching = props.sketch;
+    const sketch = sketching && props.tools.sketch();
+    const shaped = sketching && props.tools.previewMark();
+    const sketchErase = shaped?.operation === 'subtract';
     paintNextFrame(() => {
       const context = beginFrame(ui, size);
       if (!context || !view || !photo || !available) return;
@@ -247,6 +265,11 @@ export function SurfaceCanvas(props: SurfaceCanvasProps) {
           : undefined,
       );
       paintMeasure(context, lines);
+      if (sketch)
+        paintSketch(context, view, photo, sketch, shaped || undefined, {
+          erase: sketchErase,
+          handles: sketching.editMode === 'handles',
+        });
     });
   });
 
@@ -276,7 +299,7 @@ export function SurfaceCanvas(props: SurfaceCanvasProps) {
         classList={{
           'cr-surface-input-brush': canDraw(),
           'cr-surface-input-pan': ready() && (!!cropInput() || props.tools.tool() === 'hand'),
-          'cr-surface-input-measure': ready() && !!props.measure,
+          'cr-surface-input-measure': ready() && (!!props.measure || !!props.sketch),
         }}
         data-control-id={control('view.canvas')}
         tabIndex={0}

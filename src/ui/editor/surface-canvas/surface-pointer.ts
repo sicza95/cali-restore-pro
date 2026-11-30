@@ -23,7 +23,8 @@ type Gesture =
   | { kind: 'ink'; id: number; stroke: BrushStroke }
   | { kind: 'pan'; id: number; last: Point }
   | { kind: 'crop'; id: number }
-  | { kind: 'measure'; id: number };
+  | { kind: 'measure'; id: number }
+  | { kind: 'sketch'; id: number };
 
 type PointerOptions = {
   canvas: HTMLCanvasElement;
@@ -50,6 +51,14 @@ type PointerOptions = {
         'grab' | 'move' | 'cancel' | 'finish'
       >
     | undefined;
+  sketch?: () =>
+    | Pick<
+        ReturnType<typeof import('./createSketchCanvas').createSketchCanvas>,
+        'grab' | 'move' | 'cancel' | 'finish'
+      >
+    | undefined;
+  /** Steps a draft the canvas does not own, such as a sketch; true when it handled the step. */
+  step?: (redo: boolean) => boolean;
 };
 
 const pixel = ({ x, y }: Point): Pixel => [x, y];
@@ -58,13 +67,15 @@ export function createSurfacePointer(options: PointerOptions) {
   const { canvas, camera, model, tools, show, preview, cursor } = options;
   const crop = () => options.crop?.();
   const measure = () => options.measure?.();
+  const sketch = () => options.sketch?.();
   const navigate = (view: Camera) => {
     const editor = crop();
     if (editor) editor.navigate(view);
     else show(view);
   };
   const history = drawingGestureHistory((redo) => {
-    if (!crop()) void model().step(redo);
+    if (crop() || options.step?.(redo)) return;
+    void model().step(redo);
   });
   const touches = new Map<number, Point>();
   let gesture: Gesture | undefined;
@@ -110,6 +121,7 @@ export function createSurfacePointer(options: PointerOptions) {
     history.reset();
     crop()?.cancel();
     measure()?.cancel();
+    sketch()?.cancel();
     clear();
     for (const id of captured) if (canvas.hasPointerCapture(id)) canvas.releasePointerCapture(id);
   }
@@ -133,6 +145,7 @@ export function createSurfacePointer(options: PointerOptions) {
       if (touches.size > 1) {
         if (gesture?.kind === 'crop') crop()?.cancel();
         if (gesture?.kind === 'measure') measure()?.cancel();
+        if (gesture?.kind === 'sketch') sketch()?.cancel();
         clear();
         navigating = true;
       }
@@ -147,8 +160,12 @@ export function createSurfacePointer(options: PointerOptions) {
     } else if (measure()?.grab(pixel(position))) {
       cursor();
       gesture = { kind: 'measure', id };
+    } else if ((!touch || brush.finger) && sketch()?.grab(pixel(position))) {
+      cursor();
+      gesture = { kind: 'sketch', id };
     } else if (
       measure() ||
+      sketch() ||
       crop() ||
       tools().tool() === 'hand' ||
       (touch && (!brush.finger || !options.canDraw()))
@@ -204,6 +221,10 @@ export function createSurfacePointer(options: PointerOptions) {
       measure()?.move(pixel(position));
       return;
     }
+    if (gesture?.id === id && gesture.kind === 'sketch') {
+      sketch()?.move(pixel(position));
+      return;
+    }
     if (gesture?.id === id && gesture.kind === 'pan') {
       navigate(panBy(view, [position.x - gesture.last.x, position.y - gesture.last.y]));
       gesture.last = position;
@@ -233,6 +254,7 @@ export function createSurfacePointer(options: PointerOptions) {
     if (gesture?.id !== event.pointerId) return;
     if (gesture.kind === 'crop' || gesture.kind === 'pan') crop()?.finish();
     if (gesture.kind === 'measure') measure()?.finish();
+    if (gesture.kind === 'sketch') sketch()?.finish();
     if (gesture.kind === 'ink' && options.canDraw()) {
       const { stroke } = gesture;
       ink(stroke, event, true);
@@ -289,7 +311,7 @@ export function createSurfacePointer(options: PointerOptions) {
     ) {
       event.preventDefault();
       cancel();
-      void model().step(event.shiftKey);
+      if (!options.step?.(event.shiftKey)) void model().step(event.shiftKey);
     } else if (event.key === 'Enter' && options.drawingMode() && model().draft()?.pending.length) {
       event.preventDefault();
       cancel();

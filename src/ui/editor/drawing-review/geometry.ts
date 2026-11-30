@@ -5,7 +5,7 @@ export const round = (value: number) => Math.round(value * 10) / 10;
 
 export function shapePoints(shape: Shape, points: Point[]): Point[] {
   const [a, b] = points;
-  if (shape === 'polygon' || !a || !b) return points;
+  if (shape === 'polygon' || shape === 'line' || !a || !b) return points;
   const x = (a.x + b.x) / 2;
   const y = (a.y + b.y) / 2;
   if (shape === 'ellipse')

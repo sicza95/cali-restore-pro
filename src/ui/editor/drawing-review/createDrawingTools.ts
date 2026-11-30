@@ -8,6 +8,7 @@ export function createDrawingTools(review: DrawingReview, notify: (notice: 'chan
   const [tool, setTool] = createSignal<Tool>('select');
   const [brush, setBrush] = createSignal(brushDefaults);
   const [shape, setShape] = createSignal<Shape>('rectangle');
+  const [lineWidth, setLineWidth] = createSignal(1);
   const [operation, setOperation] = createSignal<Operation>('add');
   const [sketch, setSketch] = createSignal<Sketch>(emptySketch);
   const [coordinates, setCoordinates] = createSignal<Point>({ x: 50, y: 50 });
@@ -123,8 +124,9 @@ export function createDrawingTools(review: DrawingReview, notify: (notice: 'chan
     const points = sketch().points;
     if (tool() === 'nodes' && !sketch().mark) return false;
     if (points.length < minimum()) return false;
-    if (cornerShape() && (points[0]!.x === points[1]!.x || points[0]!.y === points[1]!.y))
-      return false;
+    const [a, b] = points;
+    const flat = a!.x === b!.x || a!.y === b!.y;
+    if (cornerShape() && (shape() === 'line' ? a!.x === b!.x && a!.y === b!.y : flat)) return false;
     return tool() === 'nodes'
       ? points.every(
           (point) =>
@@ -136,13 +138,14 @@ export function createDrawingTools(review: DrawingReview, notify: (notice: 'chan
   const previewMark = (): Mark => {
     const { mark, points, closed } = sketch();
     const shaped = tool() === 'shape' && points.length >= minimum();
+    const line = tool() === 'shape' && shape() === 'line';
     return {
       id: mark?.id ?? 0,
-      action: mark?.action ?? (tool() === 'shape' ? 'shape' : 'path'),
+      action: mark?.action ?? (line ? 'stroke' : tool() === 'shape' ? 'shape' : 'path'),
       points: shaped ? shapePoints(shape(), points) : points,
-      closed: shaped || closed,
+      closed: !line && (shaped || closed),
       operation: mark?.operation ?? operation(),
-      width: mark?.width ?? 0.65,
+      width: mark?.width ?? (line ? lineWidth() : 0.65),
       region: mark?.region,
       ...(mark?.tolerance !== undefined && { tolerance: mark.tolerance }),
     };
@@ -164,6 +167,8 @@ export function createDrawingTools(review: DrawingReview, notify: (notice: 'chan
     setBrush,
     shape,
     setShape,
+    lineWidth,
+    setLineWidth,
     operation,
     setOperation,
     sketch,

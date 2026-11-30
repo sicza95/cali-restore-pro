@@ -1,6 +1,7 @@
 import type { DrawingReview } from '../../editor/drawing-review/createDrawingReview';
 import type { BrushTool } from '../../editor/surface-editor/brush-mode/createBrushMode';
 import type { MeasureDraft } from '../../editor/surface-editor/measure-mode/createMeasureDraft';
+import type { PenMode } from '../../editor/surface-editor/pen-mode/createPenMode';
 import type { SurfaceEditorMode } from '../../editor/surface-editor/types';
 
 const typing = (target: EventTarget | null) =>
@@ -16,12 +17,16 @@ type Options = {
   canStep: (redo: boolean) => boolean;
   canBrush: () => boolean;
   brush: (tool: BrushTool) => void;
+  pen: PenMode;
+  /** Steps the pen's sketch; false when it has nothing to step. */
+  sketchStep: (redo: boolean) => boolean;
+  openPen: () => void;
 };
 
 /**
- * The editor's keyboard: B and E pick Brush and Eraser, Enter applies and Escape discards a brush
- * draft, Delete removes the selected scale line, and Ctrl/⌘+Z and Shift+Ctrl/⌘+Z (or Ctrl+Y)
- * undo and redo, stepping through a draft before the committed history.
+ * The editor's keyboard: B, E and P pick Brush, Eraser and Pen; Enter applies and Escape discards
+ * a brush draft or a path; Delete removes the selected scale line or path point; and Ctrl/Cmd+Z and
+ * Shift+Ctrl/Cmd+Z (or Ctrl+Y) undo and redo, stepping through a draft before committed history.
  */
 export function createEditorKeys(options: Options) {
   const { mode, measure, model } = options;
@@ -52,12 +57,26 @@ export function createEditorKeys(options: Options) {
     return true;
   }
 
+  function penKey(event: KeyboardEvent) {
+    if (event.key.toLowerCase() === 'p' && options.canBrush()) {
+      options.openPen();
+      return true;
+    }
+    const { pen } = options;
+    if (mode() !== 'pen' || !pen.active() || model.busy()) return false;
+    if (event.key === 'Enter') void pen.apply();
+    else if (event.key === 'Escape') pen.discard();
+    else if (event.key === 'Delete' || event.key === 'Backspace') pen.deletePoint();
+    else return false;
+    return true;
+  }
+
   function history(event: KeyboardEvent) {
     if (event.altKey || (!event.ctrlKey && !event.metaKey)) return false;
     const key = event.key.toUpperCase();
     if (key !== 'Z' && key !== 'Y') return false;
     const redo = key === 'Y' || event.shiftKey;
-    if (options.canStep(redo)) void model.step(redo);
+    if (!options.sketchStep(redo) && options.canStep(redo)) void model.step(redo);
     return true;
   }
 
@@ -66,6 +85,7 @@ export function createEditorKeys(options: Options) {
     if (options.crop.key(event)) return;
     if (typing(event.target)) return;
     const plain = !event.altKey && !event.ctrlKey && !event.metaKey;
-    if ((plain && (measureKey(event) || brushKey(event))) || history(event)) event.preventDefault();
+    if ((plain && (measureKey(event) || brushKey(event) || penKey(event))) || history(event))
+      event.preventDefault();
   };
 }

@@ -1,0 +1,22 @@
+.pen-bar {
+  overflow-x: auto;
+}
+
+.pen-group {
+  display: flex;
+  gap: 2px;
+  padding-inline-end: 6px;
+  border-inline-end: 1px solid var(--cr-rule);
+}
+
+.pen-bar button[aria-pressed='true'] {
+  background: var(--cr-selected);
+  color: var(--cr-accent);
+}
+
+.pen-line-width {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}

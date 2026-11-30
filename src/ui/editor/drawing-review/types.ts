@@ -5,7 +5,8 @@ export type { LayerKind } from '../../../platform/projects/layer-purpose';
 
 export type Point = { x: number; y: number; handle?: { x: number; y: number }; pressure?: number };
 export type Operation = 'add' | 'subtract' | 'replace';
-export type Shape = 'rectangle' | 'ellipse' | 'polygon';
+/** `line` is an open stroke with a width, drawn between two points. */
+export type Shape = 'rectangle' | 'ellipse' | 'polygon' | 'line';
 export type Tool = 'select' | 'hand' | 'brush' | 'eraser' | 'pen' | 'shape' | 'nodes' | 'master';
 export type MarkAction = 'stroke' | 'erase' | 'path' | 'shape' | 'points' | 'batch';
 
