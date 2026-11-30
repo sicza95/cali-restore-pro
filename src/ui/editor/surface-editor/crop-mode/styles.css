@@ -1,0 +1,147 @@
+.crop-actions,
+.crop-adjustments {
+  color: var(--cr-ink);
+  border-radius: var(--cr-panel-radius);
+}
+
+.crop-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 8px;
+  overflow: auto;
+}
+
+.crop-actions [data-control-id$='.discard'] {
+  margin-inline-start: auto;
+}
+
+.crop-actions button,
+.crop-adjustments button,
+.crop-adjustments summary {
+  min-inline-size: var(--cr-touch);
+  min-block-size: var(--cr-touch);
+  padding-inline: 9px;
+  border: 0;
+  border-radius: var(--cr-radius);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.crop-actions button:disabled,
+.crop-adjustment:disabled {
+  opacity: 0.55;
+}
+
+.crop-actions button[aria-pressed='true'],
+.crop-actions button.crop-primary,
+.crop-actions button:enabled:hover,
+.crop-adjustments button:enabled:hover,
+.crop-adjustments summary:hover {
+  background: var(--cr-selected);
+  color: var(--cr-accent);
+}
+
+.crop-adjustments {
+  max-block-size: 42dvh;
+  overflow: auto;
+  padding: 8px 12px 4px;
+  pointer-events: auto;
+}
+
+.crop-adjustment-fields {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.crop-adjustment {
+  min-inline-size: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  margin: 0;
+  gap: 4px;
+  padding: 0 6px 4px;
+  border: 1px solid var(--cr-rule);
+  border-radius: var(--cr-radius);
+}
+
+.crop-adjustment legend {
+  padding-inline: 4px;
+  font-weight: 550;
+}
+
+.crop-adjustment-range {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: 1fr auto;
+  color: var(--cr-muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.crop-adjustment input {
+  min-inline-size: 0;
+  min-block-size: var(--cr-touch);
+  margin: 0;
+  accent-color: var(--cr-accent);
+}
+
+.crop-adjustment input[type='range'] {
+  grid-column: 1 / -1;
+}
+
+.crop-adjustment input[type='number'] {
+  padding-inline: 6px;
+  border: 1px solid var(--cr-border);
+  border-radius: var(--cr-radius);
+  color: var(--cr-ink);
+  background: var(--cr-surface);
+  font: inherit;
+}
+
+.crop-adjustments :is(input, summary):focus-visible {
+  outline: var(--cr-focus-width) solid var(--cr-accent);
+  outline-offset: -2px;
+}
+
+.crop-adjustment-footer {
+  display: flex;
+  justify-content: space-between;
+  align-items: start;
+  gap: 8px;
+}
+
+.crop-handle-keys summary {
+  line-height: var(--cr-touch);
+}
+
+.crop-handle-keys p {
+  margin-block: 0 4px;
+}
+
+.crop-handle-keys div {
+  display: flex;
+  flex-wrap: wrap;
+}
+
+.crop-leave {
+  padding: 16px;
+  background: var(--cr-surface);
+  color: var(--cr-ink);
+  border: 1px solid var(--cr-border);
+  border-radius: var(--cr-panel-radius);
+}
+
+.crop-leave::backdrop {
+  background: var(--cr-backdrop);
+}
+
+@media (max-width: 720px) {
+  .crop-adjustment-fields {
+    grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+  }
+}

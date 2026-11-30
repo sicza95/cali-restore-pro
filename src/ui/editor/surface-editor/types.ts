@@ -15,6 +15,7 @@ export type SurfaceEditorDrawer = {
   surfaces: readonly { id: string; name: string }[];
   currentId: string;
   onSelect: (id: string) => void;
+  onBack?: () => void;
 };
 
 export type SurfaceEditorZoom = {
@@ -44,6 +45,8 @@ export type SurfaceEditorProps = {
   drawer: SurfaceEditorDrawer;
   zoom: SurfaceEditorZoom;
   canvas: JSX.Element;
+  contextualBar?: JSX.Element;
+  bottomPanel?: JSX.Element;
   onInsets: (insets: Insets) => void;
   /** Empty states and notices in the visible area over the canvas. */
   children?: JSX.Element;

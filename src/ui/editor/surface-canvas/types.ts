@@ -1,5 +1,5 @@
 import type { Language } from '../../../platform/i18n/language';
-import type { PlanarSurface } from '../../../platform/projects/planar-types';
+import type { PlanarSurface, Preparation } from '../../../platform/projects/planar-types';
 import type { DrawingReview } from '../drawing-review/createDrawingReview';
 import type { DrawingTools } from '../drawing-review/createDrawingTools';
 import type { SurfaceCanvasInsets } from './camera';
@@ -21,6 +21,11 @@ export type SurfaceCanvasProps = {
   onZoom?: (percent: number) => void;
   /** Set false outside the drawing mode to allow navigation without adding marks. */
   canDraw?: boolean;
+  crop?: {
+    input: Preparation;
+    edit: (input: Preparation) => boolean;
+    focused?: number;
+  };
   language?: Language;
   describedBy?: string;
 };

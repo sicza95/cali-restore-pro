@@ -26,6 +26,10 @@ import { drawingSaveState, editorLayers } from '../editor/drawing-review/workspa
 import { LayerPanel } from '../editor/layer-panel/LayerPanel';
 import { modeButtons } from '../editor/surface-editor/constants';
 import { surfaceEditorCopy } from '../editor/surface-editor/copy';
+import { CropActions, CropAdjustments } from '../editor/surface-editor/crop-mode/CropControls';
+import { CropLeaveDialog } from '../editor/surface-editor/crop-mode/CropLeaveDialog';
+import { createCropDraft } from '../editor/surface-editor/crop-mode/createCropDraft';
+import { cropCopy } from '../editor/surface-editor/crop-mode/copy';
 import { SurfaceEditor } from '../editor/surface-editor/SurfaceEditor';
 import type { Insets, SurfaceEditorMode, SurfaceEditorPanel } from '../editor/surface-editor/types';
 import { projectHref, surfaceEditorHref } from '../router/routes';
@@ -98,6 +102,51 @@ export function SurfaceEditorPage(props: SurfaceWorkspaceProps & { synced: boole
     save: recovery.save,
     busy: () => props.busy,
   });
+  const crop = createCropDraft({
+    state,
+    journal: recovery.journal,
+    save: recovery.save,
+    busy: () => props.busy || model.busy(),
+  });
+  const [adjustments, setAdjustments] = createSignal(true);
+  const [focusedHandle, focusHandle] = createSignal<number>();
+  const [leaving, setLeaving] = createSignal<{ next: () => void }>();
+  const [reopened, setReopened] = createSignal<string>();
+  createEffect(() => {
+    const id = reference()?.id;
+    const journal = recovery.journal();
+    if (!id || !journal || id === reopened()) return;
+    setReopened(id);
+    if (journal.cropDraft && !journal.conflict) setMode('crop');
+  });
+  const cropInput = () => (mode() === 'crop' ? crop.input() : undefined);
+  const cropSource = () => (mode() === 'crop' && cropInput() ? state()?.source : undefined);
+  function leaveCrop(next: () => void) {
+    if (mode() !== 'crop' || (!crop.dirty() && !crop.pending())) {
+      next();
+      return;
+    }
+    setDrawerOpen(false);
+    setLeaving({ next });
+  }
+  async function finishCrop(action: 'apply' | 'discard', done?: () => void) {
+    if (!(await crop[action]())) return;
+    setLeaving(undefined);
+    if (done) done();
+    else if (action === 'apply') setMode('measure');
+  }
+  function selectMode(next: SurfaceEditorMode) {
+    if (mode() === next) return;
+    if (mode() === 'crop' && next === 'measure') {
+      void finishCrop('apply');
+      return;
+    }
+    leaveCrop(() => {
+      if (next === 'image') setPanel(undefined);
+      if (next === 'crop') setAdjustments(true);
+      setMode(next);
+    });
+  }
   const tools = createDrawingTools(model, () => undefined);
   // Brush/Eraser mode drives the brush tools; other modes keep the canvas navigable only.
   createEffect(() => {
@@ -109,19 +158,43 @@ export function SurfaceEditorPage(props: SurfaceWorkspaceProps & { synced: boole
     () => reference()?.id,
   );
   const saveState = () => {
-    if (recovery.failed()) return 'error';
+    if (recovery.failed() || crop.failed()) return 'error';
+    if (crop.saving() || (props.busy && crop.dirty())) return 'saving';
+    if (crop.dirty()) return crop.pending() ? 'draft' : 'saved';
     const local = reference() || props.busy ? drawingSaveState(model, recovery.journal()) : 'saved';
     if (local !== 'saved') return local;
     if (!online()) return 'offline';
     return props.synced ? 'synced' : 'saved';
   };
+  function leaveForRoute(href: string) {
+    const navigate = untrack(() => props.onNavigate);
+    leaveCrop(() => navigate(href));
+  }
   const selectSurface = (id: string) => {
     setDrawerOpen(false);
-    if (id !== props.surface.id) props.onNavigate(surfaceEditorHref(props.project.id, id));
+    if (id !== props.surface.id) leaveForRoute(surfaceEditorHref(props.project.id, id));
   };
-  const undoDisabled = () => model.busy() || !model.canStep(false);
-  const redoDisabled = () => model.busy() || !model.canStep(true);
+  const undoDisabled = () => crop.dirty() || model.busy() || !model.canStep(false);
+  const redoDisabled = () => crop.dirty() || model.busy() || !model.canStep(true);
   function shortcut(event: KeyboardEvent) {
+    if (event.defaultPrevented || drawerOpen() || leaving()) return;
+    if (mode() === 'crop' && event.key === 'Escape' && !event.repeat) {
+      event.preventDefault();
+      void finishCrop('discard');
+      return;
+    }
+    if (
+      mode() === 'crop' &&
+      event.key === 'Enter' &&
+      !event.repeat &&
+      event.target instanceof HTMLElement &&
+      !event.target.closest('button, a, select, summary, textarea, [contenteditable]')
+    ) {
+      if (event.target instanceof HTMLInputElement) event.target.blur();
+      event.preventDefault();
+      void finishCrop('apply');
+      return;
+    }
     if (
       event.defaultPrevented ||
       drawerOpen() ||
@@ -143,10 +216,7 @@ export function SurfaceEditorPage(props: SurfaceWorkspaceProps & { synced: boole
       <SurfaceEditor
         language={props.language}
         mode={mode()}
-        onMode={(next) => {
-          if (next === 'image') setPanel(undefined);
-          setMode(next);
-        }}
+        onMode={selectMode}
         enabledModes={reference() ? allModes : imageOnly}
         undo={{
           label: historyLabel(model, draw(), false),
@@ -203,6 +273,37 @@ export function SurfaceEditorPage(props: SurfaceWorkspaceProps & { synced: boole
         imagePanel={() => (
           <SurfaceImageMode {...props} data={data} onCrop={() => setMode('crop')} />
         )}
+        contextualBar={
+          <Show when={cropSource()}>
+            {(source) => (
+              <CropActions
+                language={props.language}
+                input={cropInput()!}
+                source={source()}
+                edit={crop.edit}
+                busy={crop.busy()}
+                panelOpen={adjustments()}
+                togglePanel={() => setAdjustments(true)}
+                apply={() => void finishCrop('apply')}
+                discard={() => void finishCrop('discard')}
+              />
+            )}
+          </Show>
+        }
+        bottomPanel={
+          <Show when={adjustments() && cropSource()}>
+            {(source) => (
+              <CropAdjustments
+                language={props.language}
+                input={cropInput()!}
+                source={source()}
+                edit={crop.edit}
+                hide={() => setAdjustments(false)}
+                focusHandle={focusHandle}
+              />
+            )}
+          </Show>
+        }
         emptyImage={!props.surface.images.length}
         saveState={saveState()}
         drawerOpen={drawerOpen()}
@@ -210,6 +311,7 @@ export function SurfaceEditorPage(props: SurfaceWorkspaceProps & { synced: boole
         drawer={{
           backHref: back(),
           backLabel: c().back,
+          onBack: () => leaveForRoute(back()),
           surfaces: props.object.surfaces.filter(({ archived }) => !archived),
           currentId: props.surface.id,
           onSelect: selectSurface,
@@ -230,6 +332,15 @@ export function SurfaceEditorPage(props: SurfaceWorkspaceProps & { synced: boole
             zoomRequest={zoomRequest()}
             onZoom={setZoom}
             canDraw={mode() === 'brush'}
+            crop={
+              cropInput()
+                ? {
+                    input: cropInput()!,
+                    edit: crop.edit,
+                    focused: focusedHandle(),
+                  }
+                : undefined
+            }
             language={props.language}
           />
         }
@@ -240,7 +351,7 @@ export function SurfaceEditorPage(props: SurfaceWorkspaceProps & { synced: boole
             when={recovery.failed() || recovery.journal()?.conflict}
             fallback={
               // Brush mode draws on the canvas, so no message may cover it.
-              <Show when={initial.loading || !state() || mode() !== 'brush'}>
+              <Show when={initial.loading || !state() || (mode() !== 'brush' && mode() !== 'crop')}>
                 <p role="status">
                   {initial.loading
                     ? surfaceCopy[props.language].loading
@@ -260,7 +371,19 @@ export function SurfaceEditorPage(props: SurfaceWorkspaceProps & { synced: boole
             />
           </Show>
         </Show>
+        <Show when={crop.failed() && mode() === 'crop' && !leaving()}>
+          <p role="alert">{cropCopy[props.language].saveFailed}</p>
+        </Show>
       </SurfaceEditor>
+      <CropLeaveDialog
+        language={props.language}
+        open={!!leaving()}
+        busy={crop.busy()}
+        failed={crop.failed()}
+        apply={() => void finishCrop('apply', leaving()?.next)}
+        discard={() => void finishCrop('discard', leaving()?.next)}
+        stay={() => setLeaving(undefined)}
+      />
     </div>
   );
 }

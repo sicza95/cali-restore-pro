@@ -1,7 +1,7 @@
 import { assertDrawing, commitDrawing } from './drawing-state';
 import type { DrawingLayer, DrawingMark } from './planar-drawing';
 import { migratePhotoPreparations } from './planar-preparation';
-import type { PlanarSurface } from './planar-types';
+import type { PlanarSurface, Preparation } from './planar-types';
 import {
   legacyAssessmentLayers,
   mapChanged,
@@ -15,7 +15,13 @@ const draftBudget = 256 * 1024;
 const encoder = new TextEncoder();
 const sizeOf = (data: unknown) => encoder.encode(JSON.stringify(data)).byteLength;
 type Action =
-  DrawingMark['action'] | 'points' | 'batch' | 'layerChange' | 'photoChange' | 'checkpointChange';
+  | DrawingMark['action']
+  | 'points'
+  | 'batch'
+  | 'layerChange'
+  | 'photoChange'
+  | 'appliedFrame'
+  | 'checkpointChange';
 type PhotoContext = Pick<PlanarSurface, 'frame' | 'details' | 'alignments'> & {
   calibration: PlanarSurface['calibration'] | null;
 };
@@ -36,6 +42,7 @@ export type SurfaceJournal = {
   manual: boolean;
   conflict?: boolean;
   drafts: StoredDraft[];
+  cropDraft?: Preparation;
   past: HistoryEntry[];
   future: HistoryEntry[];
 };
@@ -80,10 +87,12 @@ function parseJournal(text: string) {
  */
 export const hasDrafts = (journal: SurfaceJournal) => journal.drafts.length > 0;
 
-/** `hasDrafts` for a stored journal, with or without a head that matches the assessment. */
+/** Pending edits on a photo whose mapping role is about to change. */
 export const storedDraftCount = (text: string | undefined) =>
-  text ? parseJournal(text).drafts.length : 0;
+  text ? pendingCount(parseJournal(text)) : 0;
 export const storedDrafts = (text: string | undefined) => storedDraftCount(text) > 0;
+const pendingCount = (journal: SurfaceJournal) =>
+  journal.drafts.length + Number(!!journal.cropDraft);
 
 async function matchesHead(
   head: string,
@@ -143,7 +152,8 @@ export async function openJournal(
     head,
     manual: journal.manual,
     drafts: journal.drafts,
-    conflict: journal.drafts.length > 0,
+    cropDraft: journal.cropDraft,
+    conflict: pendingCount(journal) > 0,
   };
 }
 
@@ -174,7 +184,8 @@ export function currentJournal(
     ...emptyJournal(),
     manual: journal.manual,
     drafts: journal.drafts,
-    conflict: journal.drafts.length > 0,
+    cropDraft: journal.cropDraft,
+    conflict: pendingCount(journal) > 0,
   };
 }
 
@@ -270,7 +281,11 @@ export function drawingHistory(
   return { action, layer, drawing: { before: side(before, after), after: side(after, before) } };
 }
 
-export function photoHistory(before: PlanarSurface, after: PlanarSurface): HistoryEntry {
+export function photoHistory(
+  before: PlanarSurface,
+  after: PlanarSurface,
+  action: 'photoChange' | 'appliedFrame' = 'photoChange',
+): HistoryEntry {
   const context = ({ frame, calibration, details, alignments }: PlanarSurface) => ({
     frame,
     calibration: calibration ?? null,
@@ -278,7 +293,7 @@ export function photoHistory(before: PlanarSurface, after: PlanarSurface): Histo
     alignments,
   });
   return {
-    action: 'photoChange',
+    action,
     photo: { before: context(before), after: context(after) },
   };
 }

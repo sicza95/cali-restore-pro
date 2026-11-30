@@ -40,6 +40,7 @@ export type Camera = CanvasResolution & {
   center: Point;
   sourceToCss: Matrix;
   cssToSource: Matrix;
+  freePan?: boolean;
 };
 
 const emptyInsets: SurfaceCanvasInsets = { top: 0, right: 0, bottom: 0, left: 0 };
@@ -87,7 +88,9 @@ function position(layout: CameraLayout, zoom: number, center: Point): Camera {
   // centered fit even on the letterboxed axis and keeps the photo within reach.
   const dx = ((zoom - 1) * layout.fitScale * width) / 2;
   const dy = ((zoom - 1) * layout.fitScale * height) / 2;
-  const next: Point = [clamp(center[0], x - dx, x + dx), clamp(center[1], y - dy, y + dy)];
+  const next: Point = layout.freePan
+    ? center
+    : [clamp(center[0], x - dx, x + dx), clamp(center[1], y - dy, y + dy)];
   const scale = zoom * layout.fitScale;
   const [u, v] = boundsCenter(layout.frame.bounds);
   const sourceToCss = multiply(

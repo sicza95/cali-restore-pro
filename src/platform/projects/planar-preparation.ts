@@ -72,7 +72,11 @@ export function migratePhotoPreparations<
     : { ...state, frame, details };
 }
 
-export function preparationMatrix(source: SourceFrame, input: SavedPreparation): Matrix {
+export function preparationMatrix(
+  source: SourceFrame,
+  input: SavedPreparation,
+  rectify = true,
+): Matrix {
   if (isLegacyPreparation(input)) return legacyPreparationMatrix(source, input);
   const { crop, rotation, quarterTurns, flip, skewX, skewY, perspectiveX, perspectiveY, legacy } =
     input;
@@ -113,7 +117,7 @@ export function preparationMatrix(source: SourceFrame, input: SavedPreparation):
   const [x, y, w, h] = quad ? polygonBounds(ring) : crop;
   const centre: Point = [x + w / 2, y + h / 2];
   const matrix = beforeCrop(source, input, centre);
-  if (!quad) {
+  if (!quad || !rectify) {
     assertTransform(matrix, rect(extent(source)));
     return matrix;
   }

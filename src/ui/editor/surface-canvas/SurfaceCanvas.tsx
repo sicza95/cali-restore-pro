@@ -1,4 +1,6 @@
 import { createEffect, createMemo, createSignal, on, onCleanup, onMount } from 'solid-js';
+import { cropRing } from '../../../platform/projects/planar-crop';
+import { polygonBounds } from '../../../platform/projects/planar-matrix';
 import { samePreparation } from '../../../platform/projects/planar-preparation';
 import { sameSource } from '../../../platform/projects/planar-state';
 import type { PhotoPreparation } from '../../../platform/projects/planar-types';
@@ -6,8 +8,11 @@ import type { BrushStroke } from '../drawing-review/brush-samples';
 import { control } from '../drawing-review/constants';
 import { drawingCopy } from '../drawing-review/copy';
 import type { Point } from '../drawing-review/types';
-import { fitCamera, prepareFrame, refitCamera } from './camera';
+import { boundsCenter, fitCamera, prepareFrame, refitCamera } from './camera';
 import type { Camera } from './camera';
+import { alignCropCamera, animateCrop, createCropCanvas } from './createCropCanvas';
+import { cropPreview } from './crop-geometry';
+import { paintCrop } from './paint-crop';
 import { paintImage } from './paint-image';
 import { committedMasks, paintMasks, visibleMaskLayers } from './paint-masks';
 import { beginFrame, cropPath } from './paint-path';
@@ -34,20 +39,47 @@ export function SurfaceCanvas(props: SurfaceCanvasProps) {
   let ui!: HTMLCanvasElement;
   const resolution = createCanvasViewport(() => root);
   const frame = createMemo(() => props.state?.frame, undefined, { equals: sameFrame });
+  const cropInput = () => props.crop?.input;
   const prepared = createMemo(() => {
     const photo = frame();
-    return photo && prepareFrame(photo);
+    const crop = cropInput();
+    return photo && (crop ? cropPreview(photo.source, crop) : prepareFrame(photo));
   });
   const fit = createMemo(() => {
     const photo = prepared();
     const { width, height, dpr } = resolution();
-    return photo && fitCamera(photo, width, height, props.insets, dpr);
+    if (!photo) return;
+    const insets = props.insets;
+    const crop = !!cropInput();
+    const margin = crop ? 26 : 0;
+    return {
+      ...fitCamera(
+        photo,
+        width,
+        height,
+        {
+          top: (insets?.top ?? 0) + margin,
+          right: (insets?.right ?? 0) + margin,
+          bottom: (insets?.bottom ?? 0) + (crop ? 80 : 0),
+          left: (insets?.left ?? 0) + margin,
+        },
+        dpr,
+      ),
+      freePan: crop,
+    };
   });
   const [camera, show] = createSignal<Camera>();
   const zoomPercent = createMemo(() => (camera()?.zoom ?? 1) * 100);
   const [stroke, preview] = createSignal<BrushStroke>();
   const [cursor, setCursor] = createSignal<Point>();
   const source = () => frame()?.source;
+  const cropCanvas = createCropCanvas({
+    input: cropInput,
+    source,
+    camera,
+    show,
+    onChange: (input) => props.crop?.edit(input),
+  });
   const ready = () => !!props.image && !!frame();
   const drawingMode = () => props.canDraw !== false && props.tools.brushing();
   const canDraw = () => ready() && drawingMode() && !props.model.blocked();
@@ -66,8 +98,23 @@ export function SurfaceCanvas(props: SurfaceCanvasProps) {
   });
 
   createEffect(
-    on(fit, (next) => {
-      show((previous) => (next && previous ? refitCamera(next, previous) : next));
+    on([fit, cropInput, source], ([next, crop, photo], previous) => {
+      const [, lastCrop, lastPhoto] = previous ?? [];
+      show((view) => {
+        if (!next || !view || !crop || !lastCrop || !photo || photo !== lastPhoto)
+          return next && view && next.freePan === view.freePan ? refitCamera(next, view) : next;
+        const sameLayout =
+          next.width === view.width &&
+          next.height === view.height &&
+          next.visible.every((value, i) => value === view.visible[i]);
+        if (sameLayout && crop !== lastCrop) {
+          const ring = cropRing(crop.crop);
+          const anchor = boundsCenter(polygonBounds(ring));
+          const transformed = !samePreparation({ ...lastCrop, crop: crop.crop }, crop);
+          return alignCropCamera(next, view, anchor, transformed ? ring : undefined);
+        }
+        return next;
+      });
     }),
   );
   createEffect(on(zoomPercent, (percent) => props.onZoom?.(percent)));
@@ -86,6 +133,7 @@ export function SurfaceCanvas(props: SurfaceCanvasProps) {
       fit: () => show(fit()),
       preview,
       cursor: setCursor,
+      crop: () => (cropInput() ? cropCanvas : undefined),
     });
     const events = {
       pointerdown: input.down,
@@ -128,7 +176,8 @@ export function SurfaceCanvas(props: SurfaceCanvasProps) {
     const view = camera();
     const photo = source();
     const image = props.image;
-    const committed = masks();
+    const crop = cropInput();
+    const committed = crop ? [] : masks();
     paintNextFrame(() => {
       const context = beginFrame(render, size);
       if (!context || !view || !photo || !image) return;
@@ -140,12 +189,21 @@ export function SurfaceCanvas(props: SurfaceCanvasProps) {
     });
   });
 
+  createEffect(
+    on(cropInput, (next, previous) => {
+      const view = camera();
+      if (view && next && previous) animateCrop(render, view, previous, next);
+    }),
+  );
+
   createEffect(() => {
     const size = resolution();
     const view = camera();
     const photo = source();
     const available = ready();
-    const drafts = draftPaths();
+    const ring = cropCanvas.ring();
+    const focused = props.crop?.focused;
+    const drafts = ring ? [] : draftPaths();
     const erase = props.tools.tool() === 'eraser';
     const live = stroke();
     const at = cursor();
@@ -154,6 +212,10 @@ export function SurfaceCanvas(props: SurfaceCanvasProps) {
     paintNextFrame(() => {
       const context = beginFrame(ui, size);
       if (!context || !view || !photo || !available) return;
+      if (ring) {
+        paintCrop(context, view.width, view.height, ring, focused);
+        return;
+      }
       paintTransient(
         context,
         view,
@@ -192,7 +254,7 @@ export function SurfaceCanvas(props: SurfaceCanvasProps) {
         class="cr-surface-input"
         classList={{
           'cr-surface-input-brush': canDraw(),
-          'cr-surface-input-pan': ready() && props.tools.tool() === 'hand',
+          'cr-surface-input-pan': ready() && (!!cropInput() || props.tools.tool() === 'hand'),
         }}
         data-control-id={control('view.canvas')}
         tabIndex={0}

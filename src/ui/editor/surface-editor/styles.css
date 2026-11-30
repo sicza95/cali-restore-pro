@@ -113,8 +113,18 @@
   flex: 1;
   min-block-size: 0;
   grid-template-columns: minmax(0, 1fr) auto;
-  grid-template-rows: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr) auto;
   pointer-events: none;
+}
+
+.surface-editor-contextual {
+  position: relative;
+  z-index: 1;
+}
+
+.surface-editor-bottom {
+  grid-area: 2 / 1 / 3 / -1;
+  min-inline-size: 0;
 }
 
 .surface-editor-panel {
@@ -239,6 +249,10 @@
     inline-size: 100%;
     block-size: min(36dvh, 420px);
     border-radius: var(--cr-panel-radius) var(--cr-panel-radius) 0 0;
+  }
+
+  .surface-editor-panel:not([hidden]) ~ .surface-editor-bottom {
+    display: none;
   }
 
   .surface-editor-bar-label,

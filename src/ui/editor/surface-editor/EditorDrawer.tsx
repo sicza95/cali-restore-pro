@@ -61,6 +61,18 @@ export function EditorDrawer(props: {
             class="surface-editor-link"
             href={props.content.backHref}
             data-control-id={surfaceEditorControl('drawer.back')}
+            onClick={(event) => {
+              if (
+                !props.content.onBack ||
+                event.ctrlKey ||
+                event.metaKey ||
+                event.shiftKey ||
+                event.altKey
+              )
+                return;
+              event.preventDefault();
+              props.content.onBack();
+            }}
           >
             <Icon name="back" />
             {props.content.backLabel}

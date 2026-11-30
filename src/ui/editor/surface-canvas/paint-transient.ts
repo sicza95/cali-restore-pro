@@ -10,6 +10,7 @@ import { storedMark } from '../drawing-review/drawing-document';
 import type { BrushStroke } from '../drawing-review/brush-samples';
 import type { Draft, Layer, Point } from '../drawing-review/types';
 import type { Camera } from './camera';
+import { tokenColors } from './canvas-colors';
 import { cropPath, maskPath } from './paint-path';
 
 type DraftFootprint = { mask: Mask; erase: boolean };
@@ -79,28 +80,6 @@ function liveRuns(stroke: BrushStroke, source: SourceFrame, camera: Camera): Run
     previous = center;
   }
   return runs;
-}
-
-type Colors = { ink: string; erase: string; label: string; labelInk: string };
-let colors: { theme: string; values: Colors } | undefined;
-
-/** Token colours, read once per theme instead of with a style read on every frame. */
-function tokenColors(canvas: HTMLCanvasElement): Colors {
-  const theme = `${document.documentElement.dataset.theme}|${document.body.dataset.theme}`;
-  if (colors?.theme !== theme) {
-    const style = getComputedStyle(canvas);
-    const read = (name: string) => style.getPropertyValue(name).trim();
-    colors = {
-      theme,
-      values: {
-        ink: read('--cr-mask'),
-        erase: read('--cr-mask-guide'),
-        label: read('--cr-photo-label'),
-        labelInk: read('--cr-photo-label-ink'),
-      },
-    };
-  }
-  return colors.values;
 }
 
 export function paintTransient(

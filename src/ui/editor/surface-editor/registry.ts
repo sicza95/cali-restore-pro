@@ -1,5 +1,6 @@
 import { registerPlatformControls } from '../../account-access/register-platform-controls';
 import { modeButtons, panelButtons, surfaceEditorControl } from './constants';
+import { cropAdjustments } from './crop-mode/constants';
 
 export const surfaceEditorControls = registerPlatformControls(
   {
@@ -56,6 +57,41 @@ export const surfaceEditorControls = registerPlatformControls(
       'Open manual and automatic alignment for the reference',
       'Mapping and reference images exist',
     ],
+    ...[
+      ['flip', 'Flip horizontally'],
+      ['turn', 'Rotate counterclockwise by 90 degrees'],
+      ['free', 'Enable free quadrilateral crop'],
+      ['reset', 'Reset the frame and adjustments'],
+      ['show', 'Show crop adjustments'],
+      ['hide', 'Hide crop adjustments'],
+      ['apply', 'Apply the frame and enter Measure'],
+      ['discard', 'Discard the crop draft'],
+      ['handles', 'Reveal keyboard controls for frame handles'],
+      ['leave.stay', 'Stay in Crop'],
+      ['leave.apply', 'Apply the frame and continue'],
+      ['leave.discard', 'Discard the frame and continue'],
+    ].map(([id, action]) => [`crop.${id}`, `crop.${id}`, action!, 'Crop mode'] as const),
+    ...cropAdjustments.flatMap(({ key }) =>
+      (['slider', 'number', 'reset'] as const).map(
+        (kind) =>
+          [
+            `crop.${key}.${kind}`,
+            `crop.${key}`,
+            `Edit ${key} using ${kind}`,
+            'Crop adjustments',
+          ] as const,
+      ),
+    ),
+    ...Array.from(
+      { length: 8 },
+      (_, index) =>
+        [
+          `crop.handle.${index}`,
+          'crop.frame',
+          'Move a crop handle with arrow keys',
+          'Frame handles open',
+        ] as const,
+    ),
     ...modeButtons.map(
       ({ id }) =>
         [

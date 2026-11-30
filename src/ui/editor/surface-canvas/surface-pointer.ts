@@ -20,7 +20,9 @@ import type { Camera } from './camera';
 import type { SurfaceZoomRequest } from './types';
 
 type Gesture =
-  { kind: 'ink'; id: number; stroke: BrushStroke } | { kind: 'pan'; id: number; last: Point };
+  | { kind: 'ink'; id: number; stroke: BrushStroke }
+  | { kind: 'pan'; id: number; last: Point }
+  | { kind: 'crop'; id: number };
 
 type PointerOptions = {
   canvas: HTMLCanvasElement;
@@ -35,13 +37,27 @@ type PointerOptions = {
   fit: () => void;
   preview: (stroke?: BrushStroke) => void;
   cursor: (point?: Point) => void;
+  crop?: () =>
+    | Pick<
+        ReturnType<typeof import('./createCropCanvas').createCropCanvas>,
+        'grab' | 'move' | 'cancel' | 'finish' | 'navigate' | 'wheel'
+      >
+    | undefined;
 };
 
 const pixel = ({ x, y }: Point): Pixel => [x, y];
 
 export function createSurfacePointer(options: PointerOptions) {
   const { canvas, camera, model, tools, show, preview, cursor } = options;
-  const history = drawingGestureHistory((redo) => void model().step(redo));
+  const crop = () => options.crop?.();
+  const navigate = (view: Camera) => {
+    const editor = crop();
+    if (editor) editor.navigate(view);
+    else show(view);
+  };
+  const history = drawingGestureHistory((redo) => {
+    if (!crop()) void model().step(redo);
+  });
   const touches = new Map<number, Point>();
   let gesture: Gesture | undefined;
   let navigating = false;
@@ -84,6 +100,7 @@ export function createSurfacePointer(options: PointerOptions) {
     touches.clear();
     navigating = false;
     history.reset();
+    crop()?.cancel();
     clear();
     for (const id of captured) if (canvas.hasPointerCapture(id)) canvas.releasePointerCapture(id);
   }
@@ -105,6 +122,7 @@ export function createSurfacePointer(options: PointerOptions) {
       history.start(id, position, touches.size, event.timeStamp);
       capture(event);
       if (touches.size > 1) {
+        if (gesture?.kind === 'crop') crop()?.cancel();
         clear();
         navigating = true;
       }
@@ -114,7 +132,13 @@ export function createSurfacePointer(options: PointerOptions) {
     }
 
     const brush = tools().brush();
-    if (tools().tool() === 'hand' || (touch && (!brush.finger || !options.canDraw()))) {
+    if (crop()?.grab(pixel(position))) {
+      gesture = { kind: 'crop', id };
+    } else if (
+      crop() ||
+      tools().tool() === 'hand' ||
+      (touch && (!brush.finger || !options.canDraw()))
+    ) {
       cursor();
       gesture = { kind: 'pan', id, last: position };
     } else if (options.canDraw()) {
@@ -139,7 +163,7 @@ export function createSurfacePointer(options: PointerOptions) {
       before.length === 2
         ? distance(after[0]!, after[1]!) / Math.max(1, distance(before[0]!, before[1]!))
         : 1;
-    show(zoomAt(view, pixel(center(before)), factor, pixel(center(after))));
+    navigate(zoomAt(view, pixel(center(before)), factor, pixel(center(after))));
     return true;
   }
 
@@ -158,8 +182,12 @@ export function createSurfacePointer(options: PointerOptions) {
       history.move(id, position);
       if (pinch(view, event, position)) return;
     }
+    if (gesture?.id === id && gesture.kind === 'crop') {
+      crop()?.move(pixel(position));
+      return;
+    }
     if (gesture?.id === id && gesture.kind === 'pan') {
-      show(panBy(view, [position.x - gesture.last.x, position.y - gesture.last.y]));
+      navigate(panBy(view, [position.x - gesture.last.x, position.y - gesture.last.y]));
       gesture.last = position;
       return;
     }
@@ -180,8 +208,12 @@ export function createSurfacePointer(options: PointerOptions) {
       history.move(event.pointerId, local(event));
       history.finish(touches.size, event.timeStamp, false);
     }
-    if (!touches.size) navigating = false;
+    if (!touches.size) {
+      if (navigating) crop()?.finish();
+      navigating = false;
+    }
     if (gesture?.id !== event.pointerId) return;
+    if (gesture.kind === 'crop' || gesture.kind === 'pan') crop()?.finish();
     if (gesture.kind === 'ink' && options.canDraw()) {
       const { stroke } = gesture;
       ink(stroke, event, true);
@@ -201,14 +233,16 @@ export function createSurfacePointer(options: PointerOptions) {
     const action = wheelAction(event, view.zoom);
     if (action === 'page') return;
     event.preventDefault();
-    if (gesture?.kind === 'ink' || touches.size) return;
+    if (gesture || touches.size) return;
     cursor();
     const delta = wheelDelta(event, view.height);
-    show(
+    const next =
       action === 'zoom'
         ? zoomAt(view, pixel(local(event)), wheelFactor(delta.y))
-        : panBy(view, [-delta.x, -delta.y]),
-    );
+        : panBy(view, [-delta.x, -delta.y]);
+    const editor = crop();
+    if (editor) editor.wheel(next);
+    else show(next);
   }
 
   function zoom(change: SurfaceZoomRequest['action']) {
@@ -216,7 +250,10 @@ export function createSurfacePointer(options: PointerOptions) {
     if (!view) return;
     cancel();
     if (change === 'fit') options.fit();
-    else show(zoomAt(view, boundsCenter(view.visible), change === 'in' ? zoomStep : 1 / zoomStep));
+    else {
+      navigate(zoomAt(view, boundsCenter(view.visible), change === 'in' ? zoomStep : 1 / zoomStep));
+      crop()?.finish();
+    }
   }
 
   function key(event: KeyboardEvent) {
@@ -227,6 +264,7 @@ export function createSurfacePointer(options: PointerOptions) {
       zoom(change === 'fit' ? 'fit' : change > 1 ? 'in' : 'out');
     } else if (
       (event.ctrlKey || event.metaKey) &&
+      !crop() &&
       !event.altKey &&
       event.key.toLowerCase() === 'z'
     ) {
@@ -239,6 +277,7 @@ export function createSurfacePointer(options: PointerOptions) {
       void model().commitDraft();
     } else if (
       event.key === 'Escape' &&
+      !crop() &&
       (gesture || touches.size || (options.drawingMode() && model().draft()))
     ) {
       event.preventDefault();

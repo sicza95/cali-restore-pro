@@ -106,6 +106,28 @@ async function editorPath(page: Page, fixture: 'measured' | 'empty' | 'impact' =
 }
 
 const imageControl = (page: Page, key: string) => editor(page, `surface.editor.image.${key}`);
+const cropControl = (page: Page, key: string) => editor(page, `surface.editor.crop.${key}`);
+
+// Read the UI overlay: the photo and committed masks live on the other canvas.
+function cropCorner(page: Page) {
+  return page.locator('.cr-surface-input').evaluate((node: HTMLCanvasElement) => {
+    const { x, y, width, height } = node.getBoundingClientRect();
+    const pixels = node.getContext('2d')!.getImageData(0, 0, node.width, node.height).data;
+    for (let row = 0; row < node.height; row++) {
+      for (let col = 0; col < node.width; col++) {
+        const index = (row * node.width + col) * 4;
+        if (
+          pixels[index]! > 245 &&
+          pixels[index + 1]! > 245 &&
+          pixels[index + 2]! > 245 &&
+          pixels[index + 3]! > 245
+        ) {
+          return { x: x + (col * width) / node.width, y: y + (row * height) / node.height };
+        }
+      }
+    }
+  });
+}
 
 async function chooseImage(page: Page, action: string, name: string, buffer = orientedJpeg) {
   const [picker] = await Promise.all([
@@ -223,6 +245,59 @@ test('a reviewed mapping replacement clears the old geometry and deletion re-ena
 const editor = (page: Page, id: string) => page.locator(`[data-control-id="${id}"]`);
 
 for (const viewport of viewports) {
+  test(`Crop frame autosaves and applies as one undoable edit (${viewport.name})`, async ({
+    page,
+  }, info) => {
+    test.setTimeout(90_000);
+    await page.setViewportSize(viewport);
+    await signedIn(page);
+    await page.goto(await editorPath(page));
+    const crop = editor(page, 'surface.editor.mode.crop');
+    const history = editor(page, 'surface.editor.panel.history');
+    const undo = editor(page, 'surface.draw.history.undo');
+    await crop.click();
+    await expect(cropControl(page, 'apply')).toBeEnabled();
+    if (viewport.name === 'portrait') await cropControl(page, 'free').click();
+    await expect.poll(async () => !!(await cropCorner(page))).toBe(true);
+    const original = (await cropCorner(page))!;
+    await page.mouse.move(original.x, original.y);
+    await page.mouse.down();
+    await page.mouse.move(original.x + 64, original.y + 42, { steps: 8 });
+    await page.mouse.up();
+    await expect.poll(async () => (await cropCorner(page))?.x).toBeGreaterThan(original.x + 30);
+    await page.screenshot({ path: info.outputPath(`crop-frame-${viewport.name}.png`) });
+
+    const rotation = cropControl(page, 'rotation.slider');
+    await rotation.press('ArrowRight');
+    await expect(cropControl(page, 'rotation.number')).toHaveValue('1');
+    if (viewport.name === 'landscape') await cropControl(page, 'free').click();
+    await expect(cropControl(page, 'perspectiveX.slider')).toBeDisabled();
+    await editor(page, 'surface.editor.mode.brush').click();
+    await cropControl(page, 'leave.stay').click();
+    await expect(crop).toHaveAttribute('aria-pressed', 'true');
+    const save = page.locator('.surface-editor-bar .cr-save');
+    await expect(save).toHaveAttribute('data-state', 'saved');
+    await page.reload();
+    await expect(cropControl(page, 'rotation.number')).toHaveValue('1');
+    await expect(cropControl(page, 'perspectiveY.slider')).toBeDisabled();
+    await page.screenshot({ path: info.outputPath(`crop-free-${viewport.name}.png`) });
+
+    const measure = editor(page, 'surface.editor.mode.measure');
+    await (viewport.name === 'portrait' ? measure : cropControl(page, 'apply')).click();
+    await expect(measure).toHaveAttribute('aria-pressed', 'true');
+    await history.click();
+    await expect(page.getByText(/Applied frame/)).toBeVisible();
+    await page.screenshot({ path: info.outputPath(`crop-applied-${viewport.name}.png`) });
+    await expect(undo).toHaveAccessibleName(/Applied frame/);
+    await undo.click();
+    await expect(undo).toBeDisabled();
+    await history.click();
+    await crop.click();
+    await expect(rotation).toHaveValue('0');
+    await expect(cropControl(page, 'perspectiveX.slider')).toBeEnabled();
+    await expect.poll(async () => (await cropCorner(page))?.x).toBeCloseTo(original.x, 0);
+  });
+
   test(`dedicated surface editor (${viewport.name})`, async ({ page }, info) => {
     test.setTimeout(90_000);
     await page.setViewportSize(viewport);

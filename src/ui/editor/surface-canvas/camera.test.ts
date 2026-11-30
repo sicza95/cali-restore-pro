@@ -12,6 +12,8 @@ import {
   refitCamera,
   zoomAt,
 } from './camera';
+import { alignCropCamera } from './createCropCanvas';
+import { cropPreview } from './crop-geometry';
 
 const source: SourceFrame = { id: 'source', width: 1600, height: 1000, embeddedPreview: false };
 const frame: PhotoPreparation = { source, input: defaultPreparation(source), revision: 0 };
@@ -34,6 +36,21 @@ const quad = prepareFrame({
 });
 
 describe('surface camera', () => {
+  it('keeps the crop centred and visible through a quarter turn', () => {
+    const input = defaultPreparation(source);
+    const insets = { top: 100, right: 26, bottom: 270, left: 26 };
+    const before = fitCamera(cropPreview(source, input), 1194, 834, insets);
+    const next = fitCamera(cropPreview(source, { ...input, quarterTurns: 1 }), 1194, 834, insets);
+    const after = alignCropCamera(next, before, [800, 500], next.frame.crop);
+    const [x, y, width, height] = polygonBounds(
+      after.frame.crop.map((point) => project(after.sourceToCss, point)),
+    );
+    expect(x + width / 2).toBeCloseTo(before.center[0]);
+    expect(y + height / 2).toBeCloseTo(before.center[1]);
+    expect(y).toBeCloseTo(insets.top);
+    expect(y + height).toBeCloseTo(834 - insets.bottom);
+  });
+
   it('round-trips source, CSS and device coordinates through perspective preparation', () => {
     const fit = fitCamera(quad, 834, 1194, { top: 60, right: 0, bottom: 180, left: 0 }, 1.8);
     const camera = panBy(zoomAt(fit, fit.center, 2), [120, -150]);

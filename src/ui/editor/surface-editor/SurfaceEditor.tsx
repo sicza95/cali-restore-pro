@@ -14,8 +14,10 @@ export function SurfaceEditor(props: SurfaceEditorProps) {
   let menu!: HTMLButtonElement;
   let bar!: HTMLElement;
   let panel!: HTMLElement;
+  let contextual!: HTMLDivElement;
+  let bottom!: HTMLDivElement;
   observeEditorInsets(
-    () => ({ bar, panel }),
+    () => ({ bar, panel, contextual, bottom }),
     (insets) => untrack(() => props.onInsets(insets)),
   );
 
@@ -36,6 +38,14 @@ export function SurfaceEditor(props: SurfaceEditorProps) {
         barRef={(element) => (bar = element)}
         menuRef={(element) => (menu = element)}
       />
+      <div
+        class="surface-editor-contextual"
+        ref={(element) => (contextual = element)}
+        inert={props.drawerOpen}
+        hidden={!props.contextualBar}
+      >
+        {props.contextualBar}
+      </div>
       <div class="surface-editor-overlays">
         <PanelHost
           id={`${id}-panel`}
@@ -48,6 +58,14 @@ export function SurfaceEditor(props: SurfaceEditorProps) {
           inert={props.drawerOpen}
           panelRef={(element) => (panel = element)}
         />
+        <div
+          class="surface-editor-bottom"
+          ref={(element) => (bottom = element)}
+          inert={props.drawerOpen}
+          hidden={!props.bottomPanel}
+        >
+          {props.bottomPanel}
+        </div>
         <div class="surface-editor-content" inert={props.drawerOpen}>
           {props.children}
         </div>
