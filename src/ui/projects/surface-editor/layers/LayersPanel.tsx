@@ -2,21 +2,38 @@ import { createSignal, createUniqueId, For, Show, untrack } from 'solid-js';
 import { layerControl } from './layer-control';
 import { DrawingDraftBar } from '../../../editor/drawing-review/DrawingHistory';
 import { layerName } from '../../../editor/drawing-review/DrawingLayers';
+import type { LayerMove } from '../../../editor/drawing-review/types';
 import { Icon } from '../../../icon/Icon';
 import { AddLayer } from './AddLayer';
 import { layersCopy } from './copy';
+import { createLayerDrag } from './createLayerDrag';
 import { createLayerMeasurements } from './createLayerMeasurements';
 import { LayerButton } from './LayerButton';
 import { LayerDetails } from './LayerDetails';
+import { LayerMoveMenu } from './LayerMoveMenu';
 import type { LayersPanelProps } from './types';
 import './styles.css';
 
 export function LayersPanel(props: LayersPanelProps) {
   const m = untrack(() => props.model);
   const [open, setOpen] = createSignal<number>();
+  const [moveMenu, setMoveMenu] = createSignal<number>();
+  const drag = createLayerDrag(m, () => setMoveMenu(undefined));
+  let panel!: HTMLFieldSetElement;
   const labels = () => layersCopy[props.language];
   const showing = () => open() === m.selected();
   const measurements = createLayerMeasurements(() => (showing() ? props.state : undefined));
+
+  async function moveWithFocus(id: number, destination: LayerMove) {
+    await m.move(id, destination);
+    if (document.activeElement === document.body) {
+      panel
+        .querySelector<HTMLButtonElement>(
+          `[data-layer-id="${id}"] > .surface-layer-row > .surface-layer-grip`,
+        )
+        ?.focus();
+    }
+  }
 
   function Rows(tree: { parent: number }) {
     const ids = () =>
@@ -44,7 +61,21 @@ export function LayersPanel(props: LayersPanelProps) {
                 data-master={master()}
                 data-active={active()}
               >
-                <div class="surface-layer-row">
+                <div
+                  class="surface-layer-row"
+                  data-drag-source={drag.source() === id || undefined}
+                  data-drop={drag.drop()?.target === id ? drag.drop()?.placement : undefined}
+                >
+                  <Show when={!master()}>
+                    <LayerMoveMenu
+                      layer={layer()}
+                      panel={props}
+                      labels={labels()}
+                      open={moveMenu() === id}
+                      setOpen={(next) => setMoveMenu(next ? id : undefined)}
+                      move={(destination) => moveWithFocus(id, destination)}
+                    />
+                  </Show>
                   <button
                     type="button"
                     class="surface-layer-select"
@@ -55,9 +86,6 @@ export function LayersPanel(props: LayersPanelProps) {
                       m.select(id);
                     }}
                   >
-                    <Show when={!master()}>
-                      <Icon name="grip" size={14} class="surface-layer-grip" />
-                    </Show>
                     <Show when={!folder()} fallback={<Icon name="folder" size={14} />}>
                       <span class="surface-layer-swatch" style={{ background: layer().color }} />
                     </Show>
@@ -99,7 +127,7 @@ export function LayersPanel(props: LayersPanelProps) {
                     measurement={measurements()}
                   />
                 </Show>
-                <Show when={folder() && layer().expanded}>
+                <Show when={folder() && (layer().expanded || drag.openFolders().includes(id))}>
                   <Show when={m.layers().some((row) => row.parent === id)}>
                     <Rows parent={id} />
                   </Show>
@@ -117,7 +145,21 @@ export function LayersPanel(props: LayersPanelProps) {
       when={props.state}
       fallback={<p class="surface-layers-empty">{props.copy.unavailable}</p>}
     >
-      <fieldset class="surface-layers" disabled={m.busy()} aria-label={labels().layers}>
+      <fieldset
+        ref={(element) => (panel = element)}
+        class="surface-layers"
+        disabled={m.busy()}
+        aria-label={labels().layers}
+        data-dragging={drag.source() !== undefined || undefined}
+        on:pointerdown={drag.start}
+        on:pointermove={drag.track}
+        on:pointerup={drag.finish}
+        on:pointercancel={drag.cancel}
+        on:lostpointercapture={drag.cancel}
+        on:click={drag.click}
+        on:touchmove={drag.touchMove}
+        on:contextmenu={drag.contextMenu}
+      >
         <AddLayer model={m} copy={props.copy} labels={labels()} workPhases={props.workPhases} />
         <DrawingDraftBar
           model={m}

@@ -43,6 +43,8 @@ Task language for every screen, in English and Hungarian. Written for the [copy 
 
 ## Words that stay
 
+- **Layer moves** use **Move** (_Áthelyezés_), **Move up** (_Feljebb_), **Move down** (_Lejjebb_), **Move into {folder}** (_Áthelyezés ebbe a mappába: {mappa}_) and **Move out of folder** (_Kiemelés a mappából_).
+
 - **Bin actions** use **Restore** (_Visszaállítás_), **Permanently delete** (_Végleges törlés_) and **Info** (_Adatok_). Use **Results may be incomplete** (_A találatok hiányosak lehetnek_) when some Bin information is unavailable.
 
 - **Inherited settings**: **Inherited from Account / Project / Object / Surface** (_Örökölt beállítás innen: Fiók / Projekt / Objektum / Felület_), **Override** (_Felülírás_), **Reset to inherited** (_Örökölt érték visszaállítása_). **Measurement system** (_Mértékegységrendszer_) is **Metric / Imperial** (_Metrikus / Angolszász_); **Area units** remains a separate display choice; unset it is **By measurement system (m² or ft²)** (_Mértékegységrendszer szerint (m² vagy ft²)_). Child currency is **Set on the project** (_A projektnél állítható_). Report logos use **Choose logo / No logo / Logo selected** (_Logó kiválasztása / Nincs logó / Logó kiválasztva_).

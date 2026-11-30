@@ -135,6 +135,11 @@ export const surfaceEditorControls = registerPlatformControls(
       ['addOpen', 'Open the new layer or folder form'],
       ['addCancel', 'Close the new layer or folder form'],
       ['clear', 'Clear saved geometry from an unlocked mask'],
+      ['move', 'Open the layer Move menu or drag the layer'],
+      ['moveUp', 'Move the layer up among its siblings'],
+      ['moveDown', 'Move the layer down among its siblings'],
+      ['moveInto', 'Move the layer into a folder'],
+      ['moveOut', 'Move the layer out of its folder'],
     ].map(([id, action]) => [`layers.${id}`, `layers.${id}`, action!, 'Layers panel'] as const),
     ...cropAdjustments.flatMap(({ key }) =>
       (['slider', 'number', 'reset'] as const).map(

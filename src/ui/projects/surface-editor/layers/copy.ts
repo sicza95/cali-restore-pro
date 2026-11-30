@@ -18,6 +18,9 @@ export const layersCopy = defineCopy({
     lock: 'Lock layer',
     clearLayer: 'Clear mask',
     showChildren: 'Show folder contents',
+    move: 'Move',
+    moveInto: (folder: string) => `Move into ${folder}`,
+    moveOut: 'Move out of folder',
     saveFailed: 'Layer changes could not be saved.',
   },
   hu: {
@@ -37,6 +40,9 @@ export const layersCopy = defineCopy({
     lock: 'Réteg zárolása',
     clearLayer: 'Maszk törlése',
     showChildren: 'Mappa tartalmának megjelenítése',
+    move: 'Áthelyezés',
+    moveInto: (folder: string) => `Áthelyezés ebbe a mappába: ${folder}`,
+    moveOut: 'Kiemelés a mappából',
     saveFailed: 'A réteg módosításait nem sikerült menteni.',
   },
 });

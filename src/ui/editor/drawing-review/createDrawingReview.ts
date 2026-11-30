@@ -18,7 +18,8 @@ import {
   storedLayers,
   storedMark,
 } from './drawing-document';
-import type { Draft, Layer, LayerKind, Mark, MarkAction, Point } from './types';
+import { layerNeighbor, layerParentChoices, moveLayer } from './moveLayer';
+import type { Draft, Layer, LayerKind, LayerMove, Mark, MarkAction, Point } from './types';
 
 export function createDrawingReview(options: {
   state: () => PlanarSurface | undefined;
@@ -227,30 +228,27 @@ export function createDrawingReview(options: {
     )
       select(current.parent || masterId);
   }
-  const siblings = () => layers().filter(({ parent }) => parent === layer().parent);
-  function neighbor(delta: number) {
-    const items = siblings();
-    const target = items[items.findIndex(({ id }) => id === selected()) + delta];
-    return target?.id !== masterId && selected() !== masterId ? target : undefined;
+  function neighbor(delta: number, id = selected()) {
+    return layerNeighbor(layers(), id, delta);
   }
-  function move(delta: number) {
-    const target = neighbor(delta);
-    if (!target) return;
-    const current = layer();
-    return persistRows(
-      layers().map((item) =>
-        item.id === current.id ? target : item.id === target.id ? current : item,
-      ),
-      current,
-    );
+  function move(delta: number): Promise<boolean> | undefined;
+  function move(id: number, destination: LayerMove): Promise<boolean> | undefined;
+  function move(deltaOrId: number, destination?: LayerMove) {
+    const id = destination ? deltaOrId : selected();
+    if (!destination) {
+      const target = neighbor(deltaOrId, id);
+      if (!target) return;
+      destination = { target: target.id, placement: deltaOrId > 0 ? 'after' : 'before' };
+    }
+    const rows = moveLayer(layers(), id, destination);
+    if (rows)
+      return persistRows(
+        rows,
+        rows.find((item) => item.id === id)!,
+      );
   }
-  function parentChoices() {
-    const insideCurrent = (id: number): boolean => {
-      if (id === selected()) return true;
-      const parent = layers().find((item) => item.id === id)?.parent;
-      return !!parent && insideCurrent(parent);
-    };
-    return layers().filter((item) => item.kind === 'folder' && !insideCurrent(item.id));
+  function parentChoices(id = selected()) {
+    return layerParentChoices(layers(), id);
   }
   function commit(after: Mark[], action: MarkAction) {
     const current = layer();

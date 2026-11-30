@@ -43,6 +43,9 @@ export type Layer = LayerPurposeFields & {
   key?: string;
 };
 
+export type LayerMove =
+  { placement: 'before' | 'after' | 'inside'; target: number } | { placement: 'out' };
+
 export type Draft = { pending: Mark[]; undone: Mark[] };
 export type BrushOptions = {
   width: number;

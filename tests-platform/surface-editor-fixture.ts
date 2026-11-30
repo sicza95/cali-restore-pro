@@ -21,7 +21,7 @@ export async function signedIn(page: Page) {
 /** A saved project with one surface whose mapping image has a measured assessment. */
 export async function editorPath(
   page: Page,
-  fixture: 'measured' | 'empty' | 'impact' | 'layers' = 'measured',
+  fixture: 'measured' | 'empty' | 'impact' | 'layers' | 'layer-moves' = 'measured',
 ) {
   await page.goto('/projects');
   return page.evaluate(
@@ -55,21 +55,31 @@ export async function editorPath(
         surface.images = [{ id: image.id, role: 'mapping' }];
         const measured = measuredAssessments(image.id);
         surface.assessments = [measured.current];
-        if (fixture === 'layers') {
+        if (fixture === 'layers' || fixture === 'layer-moves') {
           const { commitDrawing } = (await load(
             '/src/platform/projects/drawing-state.ts',
           )) as typeof import('../src/platform/projects/drawing-state');
           const { rect } = (await load(
             '/src/platform/projects/planar-transform.ts',
           )) as typeof import('../src/platform/projects/planar-transform');
-          surface.assessments = [
-            commitDrawing(
-              measured.current,
-              measured.current.drawing!.map((row) =>
-                row.kind === 'master' ? { ...row, base: [rect([0, 0, 100, 100])] } : row,
-              ),
-            ),
-          ];
+          const rows = measured.current.drawing!;
+          const drawing =
+            fixture === 'layers'
+              ? rows.map((row) =>
+                  row.kind === 'master' ? { ...row, base: [rect([0, 0, 100, 100])] } : row,
+                )
+              : [
+                  ...rows.map((row) => (row.id === 4 ? { ...row, parent: 5 } : row)),
+                  {
+                    ...rows[1]!,
+                    id: 5,
+                    kind: 'folder' as const,
+                    name: 'North wall details',
+                    expanded: false,
+                    base: undefined,
+                  },
+                ];
+          surface.assessments = [commitDrawing(measured.current, drawing)];
         }
         if (fixture === 'impact') {
           surface.checkpoints = [measured.checkpoint];
