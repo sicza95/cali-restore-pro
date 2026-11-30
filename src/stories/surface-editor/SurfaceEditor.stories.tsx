@@ -1,5 +1,6 @@
 import type { Meta, StoryObj } from 'storybook-solidjs-vite';
 import { CropEditorExample } from './CropEditorExample';
+import { MeasureEditorExample } from './MeasureEditorExample';
 import { SurfaceEditorExample } from './SurfaceEditorExample';
 
 const meta = {
@@ -37,3 +38,5 @@ export const LandscapeReferenceImages: Story = { args: { initialImage: 'referenc
 export const PortraitReferenceImages: Story = { ...LandscapeReferenceImages, globals: portrait };
 export const LandscapeCrop: Story = { render: () => <CropEditorExample /> };
 export const PortraitCrop: Story = { ...LandscapeCrop, globals: portrait };
+export const LandscapeMeasure: Story = { render: () => <MeasureEditorExample selected /> };
+export const PortraitMeasure: Story = { ...LandscapeMeasure, globals: portrait };

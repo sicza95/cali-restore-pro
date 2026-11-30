@@ -1,0 +1,109 @@
+.measure-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 8px;
+  overflow-x: auto;
+  color: var(--cr-ink);
+  border-radius: var(--cr-panel-radius);
+}
+
+/* Fields stay opaque on the glass bar (ADR 0012). */
+.measure-bar :is(select, input),
+.measure-length input {
+  min-block-size: var(--cr-touch);
+  background: var(--cr-surface);
+  color: var(--cr-ink);
+  border: 1px solid var(--cr-border);
+  border-radius: var(--cr-radius);
+  font: inherit;
+}
+
+.measure-bar .measure-select {
+  flex: none;
+  inline-size: auto;
+  max-inline-size: 16em;
+  padding-inline: 8px;
+}
+
+.measure-size {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+
+.measure-bar .measure-size input {
+  flex: none;
+  inline-size: 6.5em;
+  padding-inline: 8px;
+}
+
+.measure-size input:disabled {
+  opacity: 0.7;
+}
+
+.measure-unit {
+  color: var(--cr-muted);
+}
+
+.measure-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-inline-start: auto;
+}
+
+.measure-actions button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-inline-size: var(--cr-touch);
+  min-block-size: var(--cr-touch);
+  padding-inline: 9px;
+  border: 0;
+  border-radius: var(--cr-radius);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.measure-actions button:enabled:hover {
+  background: var(--cr-selected);
+  color: var(--cr-accent);
+}
+
+.measure-actions button:disabled {
+  opacity: 0.55;
+}
+
+.measure-remove {
+  color: var(--cr-negative);
+}
+
+.measure-length {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px 2px 2px;
+  white-space: nowrap;
+  color: var(--cr-ink);
+  background: var(--cr-surface);
+  border-radius: var(--cr-radius);
+  box-shadow: var(--cr-shadow-floating);
+}
+
+/* Sized here because the field's anchor has no width of its own. */
+.cr-surface-measure-field .measure-length input {
+  inline-size: 5.5em;
+  padding-inline: 8px;
+  text-align: center;
+}
+
+.measure-length input:focus-visible,
+.measure-bar :is(select, input):focus-visible {
+  outline: var(--cr-focus-width) solid var(--cr-accent);
+  outline-offset: 1px;
+}

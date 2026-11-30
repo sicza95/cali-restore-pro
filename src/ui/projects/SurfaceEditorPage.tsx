@@ -1,40 +1,33 @@
-import {
-  createEffect,
-  createMemo,
-  createResource,
-  createSignal,
-  onCleanup,
-  Show,
-  untrack,
-} from 'solid-js';
+import { createEffect, createMemo, createSignal, createUniqueId, Show, untrack } from 'solid-js';
 import { drawingFrame } from '../../platform/projects/drawing-region';
-import { newPlanarSurface } from '../../platform/projects/planar-state';
-import { control } from '../editor/drawing-review/constants';
+import type { Units } from '../../platform/projects/types';
 import { drawingCopy } from '../editor/drawing-review/copy';
 import { createDrawingReview } from '../editor/drawing-review/createDrawingReview';
-import {
-  DrawingDraftBar,
-  DrawingHistory,
-  historyLabel,
-} from '../editor/drawing-review/DrawingHistory';
-import { DrawingLayers, toggleFolder } from '../editor/drawing-review/DrawingLayers';
+import { historyLabel } from '../editor/drawing-review/DrawingHistory';
 import { createDrawingTools } from '../editor/drawing-review/createDrawingTools';
+import { drawingSaveState } from '../editor/drawing-review/workspace-props';
 import { SurfaceCanvas } from '../editor/surface-canvas/SurfaceCanvas';
 import type { SurfaceZoomRequest } from '../editor/surface-canvas/types';
-import { workspaceCopy } from '../editor/drawing-review/workspace-copy';
-import { drawingSaveState, editorLayers } from '../editor/drawing-review/workspace-props';
-import { LayerPanel } from '../editor/layer-panel/LayerPanel';
 import { modeButtons } from '../editor/surface-editor/constants';
 import { surfaceEditorCopy } from '../editor/surface-editor/copy';
 import { CropActions, CropAdjustments } from '../editor/surface-editor/crop-mode/CropControls';
 import { CropLeaveDialog } from '../editor/surface-editor/crop-mode/CropLeaveDialog';
-import { createCropDraft } from '../editor/surface-editor/crop-mode/createCropDraft';
 import { cropCopy } from '../editor/surface-editor/crop-mode/copy';
+import { createMeasureDraft } from '../editor/surface-editor/measure-mode/createMeasureDraft';
+import { measureCopy } from '../editor/surface-editor/measure-mode/copy';
+import {
+  MeasureBar,
+  MeasureLengthField,
+  systemUnits,
+} from '../editor/surface-editor/measure-mode/MeasureControls';
 import { SurfaceEditor } from '../editor/surface-editor/SurfaceEditor';
 import type { Insets, SurfaceEditorMode, SurfaceEditorPanel } from '../editor/surface-editor/types';
 import { projectHref, surfaceEditorHref } from '../router/routes';
 import { createSurfaceWorkspaceData } from './createSurfaceWorkspaceData';
 import { createWorkingBitmap } from './createWorkingBitmap';
+import { createCropMode } from './surface-editor/createCropMode';
+import { createEditorSurface } from './surface-editor/createEditorSurface';
+import { SurfaceHistoryPanel, SurfaceLayersPanel } from './surface-editor/SurfaceEditorPanels';
 import type { SurfaceWorkspaceProps } from './surface-workspace-types';
 import { SurfaceRecoveryNotice } from './SurfaceRecoveryNotice';
 import { SurfaceImageMode } from './SurfaceImageMode';
@@ -45,13 +38,17 @@ import './surface-styles.css';
 
 const allModes = modeButtons.map(({ id }) => id);
 const imageOnly = ['image'] as const;
+const typing = (target: EventTarget | null) =>
+  target instanceof HTMLElement && !!target.closest('input, select, textarea, [contenteditable]');
 
 export function SurfaceEditorPage(props: SurfaceWorkspaceProps & { synced: boolean }) {
   const data = createSurfaceWorkspaceData(props);
-  const { reference, assessment, recovery } = data;
+  const { reference, recovery } = data;
+  const { state, loading, online } = createEditorSurface(props, data);
   const c = () => surfaceEditorCopy[props.language];
   const draw = createMemo(() => drawingCopy(props.language));
   const back = () => projectHref(props.project.id, props.surface.id);
+  const helpId = createUniqueId();
   const [selectedMode, setMode] = createSignal<SurfaceEditorMode>(
     untrack(reference) ? 'brush' : 'image',
   );
@@ -61,37 +58,7 @@ export function SurfaceEditorPage(props: SurfaceWorkspaceProps & { synced: boole
   const [insets, setInsets] = createSignal<Insets>({ top: 0, right: 0, bottom: 0, left: 0 });
   const [zoom, setZoom] = createSignal(100);
   const [zoomRequest, requestZoom] = createSignal<SurfaceZoomRequest>();
-  const [online, setOnline] = createSignal(navigator.onLine);
-  const updateOnline = () => setOnline(navigator.onLine);
-  window.addEventListener('online', updateOnline);
-  window.addEventListener('offline', updateOnline);
-  onCleanup(() => {
-    window.removeEventListener('online', updateOnline);
-    window.removeEventListener('offline', updateOnline);
-  });
 
-  // A newly attached mapping image may not have a saved assessment until its first edit.
-  const controller = new AbortController();
-  onCleanup(() => controller.abort());
-  const [initial] = createResource(
-    () => !assessment() && reference()?.id,
-    async (id) => {
-      const image = await props.vault
-        .files()
-        .workingImage({ project: props.project.id, id }, { signal: controller.signal })
-        .catch(() => undefined);
-      if (image) {
-        const { pixels, embeddedPreview } = image.manifest;
-        return newPlanarSurface({ id, ...pixels, embeddedPreview });
-      }
-    },
-  );
-  const state = createMemo(() => {
-    const saved = assessment();
-    if (saved) return saved;
-    const fallback = initial();
-    if (fallback?.source.id === reference()?.id) return fallback;
-  });
   const model = createDrawingReview({
     state,
     region: () => {
@@ -102,48 +69,43 @@ export function SurfaceEditorPage(props: SurfaceWorkspaceProps & { synced: boole
     save: recovery.save,
     busy: () => props.busy,
   });
-  const crop = createCropDraft({
+  const editorBusy = () => props.busy || model.busy();
+  const crop = createCropMode({
     state,
     journal: recovery.journal,
     save: recovery.save,
-    busy: () => props.busy || model.busy(),
+    busy: editorBusy,
+    reference: () => reference()?.id,
+    mode,
+    setMode,
+    closeDrawer: () => setDrawerOpen(false),
   });
-  const [adjustments, setAdjustments] = createSignal(true);
-  const [focusedHandle, focusHandle] = createSignal<number>();
-  const [leaving, setLeaving] = createSignal<{ next: () => void }>();
-  const [reopened, setReopened] = createSignal<string>();
-  createEffect(() => {
-    const id = reference()?.id;
-    const journal = recovery.journal();
-    if (!id || !journal || id === reopened()) return;
-    setReopened(id);
-    if (journal.cropDraft && !journal.conflict) setMode('crop');
+  const inherited = (): Units => props.object.units ?? props.project.settings.units;
+  const system = () => props.surface.units;
+  const measure = createMeasureDraft({
+    state,
+    journal: recovery.journal,
+    save: recovery.save,
+    busy: editorBusy,
+    defaultUnit: () => ((system() ?? inherited()) === 'imperial' ? 'in' : 'cm'),
   });
-  const cropInput = () => (mode() === 'crop' ? crop.input() : undefined);
-  const cropSource = () => (mode() === 'crop' && cropInput() ? state()?.source : undefined);
-  function leaveCrop(next: () => void) {
-    if (mode() !== 'crop' || (!crop.dirty() && !crop.pending())) {
-      next();
-      return;
-    }
-    setDrawerOpen(false);
-    setLeaving({ next });
+  async function setSystem(next: Units | null) {
+    const saved = await props.onRun(() => data.saveSurface({ units: next }));
+    const units = systemUnits[next ?? inherited()];
+    if (saved && !units.includes(measure.unit()))
+      await measure.setUnit(units.includes('cm') ? 'cm' : 'in');
   }
-  async function finishCrop(action: 'apply' | 'discard', done?: () => void) {
-    if (!(await crop[action]())) return;
-    setLeaving(undefined);
-    if (done) done();
-    else if (action === 'apply') setMode('measure');
-  }
+
   function selectMode(next: SurfaceEditorMode) {
     if (mode() === next) return;
     if (mode() === 'crop' && next === 'measure') {
-      void finishCrop('apply');
+      void crop.finish('apply');
       return;
     }
-    leaveCrop(() => {
+    crop.leave(() => {
       if (next === 'image') setPanel(undefined);
-      if (next === 'crop') setAdjustments(true);
+      if (next === 'crop') crop.setAdjustments(true);
+      measure.discard();
       setMode(next);
     });
   }
@@ -158,9 +120,11 @@ export function SurfaceEditorPage(props: SurfaceWorkspaceProps & { synced: boole
     () => reference()?.id,
   );
   const saveState = () => {
-    if (recovery.failed() || crop.failed()) return 'error';
-    if (crop.saving() || (props.busy && crop.dirty())) return 'saving';
-    if (crop.dirty()) return crop.pending() ? 'draft' : 'saved';
+    const draft = crop.draft;
+    if (recovery.failed() || draft.failed() || measure.error() === 'save') return 'error';
+    if (draft.saving() || measure.saving() || (props.busy && draft.dirty())) return 'saving';
+    if (draft.dirty()) return draft.pending() ? 'draft' : 'saved';
+    if (measure.pending()) return 'draft';
     const local = reference() || props.busy ? drawingSaveState(model, recovery.journal()) : 'saved';
     if (local !== 'saved') return local;
     if (!online()) return 'offline';
@@ -168,48 +132,44 @@ export function SurfaceEditorPage(props: SurfaceWorkspaceProps & { synced: boole
   };
   function leaveForRoute(href: string) {
     const navigate = untrack(() => props.onNavigate);
-    leaveCrop(() => navigate(href));
+    crop.leave(() => navigate(href));
   }
   const selectSurface = (id: string) => {
     setDrawerOpen(false);
     if (id !== props.surface.id) leaveForRoute(surfaceEditorHref(props.project.id, id));
   };
-  const undoDisabled = () => crop.dirty() || model.busy() || !model.canStep(false);
-  const redoDisabled = () => crop.dirty() || model.busy() || !model.canStep(true);
+  const blocked = () => crop.draft.dirty() || measure.saving() || model.busy();
+  const undoDisabled = () => blocked() || !model.canStep(false);
+  const redoDisabled = () => blocked() || !model.canStep(true);
+
+  /** Delete removes the selected scale line and Escape drops a line that has no length yet. */
+  function measureKey(event: KeyboardEvent) {
+    if (mode() !== 'measure' || typing(event.target)) return false;
+    if ((event.key === 'Delete' || event.key === 'Backspace') && measure.selected()) {
+      event.preventDefault();
+      void measure.remove();
+      return true;
+    }
+    if (event.key === 'Escape' && (measure.pending() || measure.selected())) {
+      event.preventDefault();
+      measure.discard();
+      return true;
+    }
+    return false;
+  }
   function shortcut(event: KeyboardEvent) {
-    if (event.defaultPrevented || drawerOpen() || leaving()) return;
-    if (mode() === 'crop' && event.key === 'Escape' && !event.repeat) {
-      event.preventDefault();
-      void finishCrop('discard');
-      return;
-    }
-    if (
-      mode() === 'crop' &&
-      event.key === 'Enter' &&
-      !event.repeat &&
-      event.target instanceof HTMLElement &&
-      !event.target.closest('button, a, select, summary, textarea, [contenteditable]')
-    ) {
-      if (event.target instanceof HTMLInputElement) event.target.blur();
-      event.preventDefault();
-      void finishCrop('apply');
-      return;
-    }
-    if (
-      event.defaultPrevented ||
-      drawerOpen() ||
-      event.altKey ||
-      (!event.ctrlKey && !event.metaKey) ||
-      (event.target instanceof HTMLElement &&
-        event.target.closest('input, select, textarea, dialog, [contenteditable]'))
-    )
-      return;
+    if (event.defaultPrevented || drawerOpen() || crop.leaving()) return;
+    if (crop.key(event) || measureKey(event)) return;
+    if (event.altKey || (!event.ctrlKey && !event.metaKey)) return;
+    if (event.target instanceof HTMLElement && event.target.closest('dialog')) return;
+    if (typing(event.target)) return;
     const key = event.key.toUpperCase();
     if (key !== 'Z' && key !== 'Y') return;
     event.preventDefault();
     const redo = key === 'Y' || event.shiftKey;
     if (!(redo ? redoDisabled() : undoDisabled())) void model.step(redo);
   }
+  const measuring = () => mode() === 'measure' && !!state();
 
   return (
     <div onKeyDown={shortcut}>
@@ -231,75 +191,59 @@ export function SurfaceEditorPage(props: SurfaceWorkspaceProps & { synced: boole
         panel={panel()}
         onPanel={setPanel}
         layersPanel={
-          <LayerPanel
-            copy={workspaceCopy(props.language)}
-            empty={!state()}
-            layers={state() ? editorLayers(model, draw()) : []}
-            active={String(model.selected())}
-            onSelect={(id) => {
-              if (!model.busy()) model.select(Number(id));
-            }}
-            onToggleVisible={(id) => {
-              const layer = model.layers().find((row) => row.id === Number(id));
-              if (layer && !model.busy()) void model.update(layer.id, { visible: !layer.visible });
-            }}
-            tree
-            rowControlId={(kind) => control(`layer.${kind}`)}
-            onToggleExpand={(id) => {
-              if (!model.busy()) toggleFolder(model, Number(id));
-            }}
-            lead={
-              <fieldset disabled={model.busy()} class="drawing-layer-controls">
-                <DrawingDraftBar
-                  model={model}
-                  copy={draw()}
-                  onCommit={() => void model.commitDraft()}
-                  onDiscard={() => void model.discardDraft()}
-                />
-              </fieldset>
-            }
-            detail={
-              <fieldset disabled={model.busy()} class="drawing-layer-controls">
-                <DrawingLayers model={model} copy={draw()} vault={props.vault} />
-              </fieldset>
-            }
+          <SurfaceLayersPanel
+            model={model}
+            copy={draw()}
+            ready={!!state()}
+            language={props.language}
+            vault={props.vault}
           />
         }
-        historyPanel={
-          <fieldset disabled={model.busy() || !state()} class="drawing-layer-controls">
-            <DrawingHistory model={model} copy={draw()} />
-          </fieldset>
-        }
+        historyPanel={<SurfaceHistoryPanel model={model} copy={draw()} ready={!!state()} />}
         imagePanel={() => (
           <SurfaceImageMode {...props} data={data} onCrop={() => setMode('crop')} />
         )}
         contextualBar={
-          <Show when={cropSource()}>
+          <Show
+            when={crop.source()}
+            fallback={
+              <Show when={measuring()}>
+                <MeasureBar
+                  language={props.language}
+                  draft={measure}
+                  system={system()}
+                  inherited={inherited()}
+                  onSystem={(next) => void setSystem(next)}
+                  helpId={helpId}
+                />
+              </Show>
+            }
+          >
             {(source) => (
               <CropActions
                 language={props.language}
-                input={cropInput()!}
+                input={crop.input()!}
                 source={source()}
-                edit={crop.edit}
-                busy={crop.busy()}
-                panelOpen={adjustments()}
-                togglePanel={() => setAdjustments(true)}
-                apply={() => void finishCrop('apply')}
-                discard={() => void finishCrop('discard')}
+                edit={crop.draft.edit}
+                busy={crop.draft.busy()}
+                panelOpen={crop.adjustments()}
+                togglePanel={() => crop.setAdjustments(true)}
+                apply={() => void crop.finish('apply')}
+                discard={() => void crop.finish('discard')}
               />
             )}
           </Show>
         }
         bottomPanel={
-          <Show when={adjustments() && cropSource()}>
+          <Show when={crop.adjustments() && crop.source()}>
             {(source) => (
               <CropAdjustments
                 language={props.language}
-                input={cropInput()!}
+                input={crop.input()!}
                 source={source()}
-                edit={crop.edit}
-                hide={() => setAdjustments(false)}
-                focusHandle={focusHandle}
+                edit={crop.draft.edit}
+                hide={() => crop.setAdjustments(false)}
+                focusHandle={crop.focusHandle}
               />
             )}
           </Show>
@@ -333,14 +277,24 @@ export function SurfaceEditorPage(props: SurfaceWorkspaceProps & { synced: boole
             onZoom={setZoom}
             canDraw={mode() === 'brush'}
             crop={
-              cropInput()
+              crop.input()
+                ? { input: crop.input()!, edit: crop.draft.edit, focused: crop.focusedHandle() }
+                : undefined
+            }
+            measure={
+              measuring()
                 ? {
-                    input: cropInput()!,
-                    edit: crop.edit,
-                    focused: focusedHandle(),
+                    lines: measure.lines(),
+                    selected: measure.selected(),
+                    onSelect: measure.select,
+                    onLine: measure.line,
+                    field: (axis) => (
+                      <MeasureLengthField language={props.language} draft={measure} axis={axis} />
+                    ),
                   }
                 : undefined
             }
+            describedBy={measuring() ? helpId : undefined}
             language={props.language}
           />
         }
@@ -350,10 +304,10 @@ export function SurfaceEditorPage(props: SurfaceWorkspaceProps & { synced: boole
           <Show
             when={recovery.failed() || recovery.journal()?.conflict}
             fallback={
-              // Brush mode draws on the canvas, so no message may cover it.
-              <Show when={initial.loading || !state() || (mode() !== 'brush' && mode() !== 'crop')}>
+              // Brush, Crop and Measure work on the canvas, so no message may cover it.
+              <Show when={loading() || !state() || mode() === 'pen'}>
                 <p role="status">
-                  {initial.loading
+                  {loading()
                     ? surfaceCopy[props.language].loading
                     : state()
                       ? c().modeUnavailable
@@ -371,18 +325,30 @@ export function SurfaceEditorPage(props: SurfaceWorkspaceProps & { synced: boole
             />
           </Show>
         </Show>
-        <Show when={crop.failed() && mode() === 'crop' && !leaving()}>
+        <Show when={crop.draft.failed() && mode() === 'crop' && !crop.leaving()}>
           <p role="alert">{cropCopy[props.language].saveFailed}</p>
         </Show>
+        <Show when={measuring() && measure.error()}>
+          {(error) => (
+            <p role="alert">
+              {error() === 'save'
+                ? measureCopy[props.language].saveFailed
+                : measureCopy[props.language].invalid}
+            </p>
+          )}
+        </Show>
+        <span id={helpId} hidden>
+          {measureCopy[props.language].help}
+        </span>
       </SurfaceEditor>
       <CropLeaveDialog
         language={props.language}
-        open={!!leaving()}
-        busy={crop.busy()}
-        failed={crop.failed()}
-        apply={() => void finishCrop('apply', leaving()?.next)}
-        discard={() => void finishCrop('discard', leaving()?.next)}
-        stay={() => setLeaving(undefined)}
+        open={!!crop.leaving()}
+        busy={crop.draft.busy()}
+        failed={crop.draft.failed()}
+        apply={() => void crop.finish('apply', crop.leaving()?.next)}
+        discard={() => void crop.finish('discard', crop.leaving()?.next)}
+        stay={crop.stay}
       />
     </div>
   );

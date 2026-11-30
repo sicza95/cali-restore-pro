@@ -21,6 +21,7 @@ type Action =
   | 'layerChange'
   | 'photoChange'
   | 'appliedFrame'
+  | 'appliedScale'
   | 'checkpointChange';
 type PhotoContext = Pick<PlanarSurface, 'frame' | 'details' | 'alignments'> & {
   calibration: PlanarSurface['calibration'] | null;
@@ -284,7 +285,7 @@ export function drawingHistory(
 export function photoHistory(
   before: PlanarSurface,
   after: PlanarSurface,
-  action: 'photoChange' | 'appliedFrame' = 'photoChange',
+  action: 'photoChange' | 'appliedFrame' | 'appliedScale' = 'photoChange',
 ): HistoryEntry {
   const context = ({ frame, calibration, details, alignments }: PlanarSurface) => ({
     frame,

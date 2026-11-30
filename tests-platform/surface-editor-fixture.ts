@@ -1,0 +1,108 @@
+import { type Page } from '@playwright/test';
+import { orientedJpeg } from './fixtures/images';
+
+const owner = '00000000-0000-4000-8000-000000000001';
+export const viewports = [
+  { name: 'landscape', width: 1194, height: 834 },
+  { name: 'portrait', width: 834, height: 1194 },
+] as const;
+
+export async function signedIn(page: Page) {
+  await page.route('**/api/v1/auth/me', (route) =>
+    route.fulfill({
+      json: {
+        account: { id: owner, email: 'restorer@example.test', state: 'active', role: 'member' },
+      },
+    }),
+  );
+  await page.route('**/api/v1/status', (route) => route.fulfill({ json: { status: 'ready' } }));
+}
+
+/** A saved project with one surface whose mapping image has a measured assessment. */
+export async function editorPath(
+  page: Page,
+  fixture: 'measured' | 'empty' | 'impact' = 'measured',
+) {
+  await page.goto('/projects');
+  return page.evaluate(
+    async ({ owner, jpeg, fixture }) => {
+      const load = (path: string): Promise<unknown> => import(path);
+      const { LocalVault } = (await load(
+        '/src/platform/vault/vault.ts',
+      )) as typeof import('../src/platform/vault/vault');
+      const { newProject, localProjects } = (await load(
+        '/src/platform/projects/projects.ts',
+      )) as typeof import('../src/platform/projects/projects');
+      const { measuredAssessments } = (await load(
+        '/tests-platform/fixtures/measured-assessment.ts',
+      )) as typeof import('./fixtures/measured-assessment');
+      const vault = new LocalVault(owner, () => undefined);
+      try {
+        await vault.openWithoutKey();
+        const project = newProject('Editor fixture', 'Wall', 'North face', 'EUR');
+        const surface = project.objects[0]!.surfaces[0]!;
+        const path = `/projects/${project.id}/surfaces/${surface.id}/edit`;
+        if (fixture === 'empty') {
+          await localProjects(vault).save(project);
+          return path;
+        }
+        const image = await vault
+          .files()
+          .stage(
+            project.id,
+            new File([new Uint8Array(jpeg)], 'synthetic.jpg', { type: 'image/jpeg' }),
+          );
+        surface.images = [{ id: image.id, role: 'mapping' }];
+        const measured = measuredAssessments(image.id);
+        surface.assessments = [measured.current];
+        if (fixture === 'impact') {
+          surface.checkpoints = [measured.checkpoint];
+          surface.cover = { assetId: image.id };
+          project.objects[0]!.cover = { assetId: image.id };
+          project.cover = { assetId: image.id };
+        }
+        const saved = await localProjects(vault).save(project);
+        if (fixture === 'impact') {
+          const { emptyJournal, journalHead, journalText } = (await load(
+            '/src/platform/projects/surface-journal.ts',
+          )) as typeof import('../src/platform/projects/surface-journal');
+          const assessment = saved.objects[0]!.surfaces[0]!.assessments![0];
+          await vault.projects().saveJournal(
+            {
+              ref: { project: project.id, surface: surface.id, source: image.id },
+              expected: 0,
+              text: journalText({
+                ...emptyJournal(),
+                head: await journalHead(assessment),
+                drafts: [
+                  {
+                    layer: 2,
+                    undone: [],
+                    pending: [
+                      {
+                        id: 1,
+                        action: 'stroke',
+                        points: [{ at: [20, 20] }],
+                        closed: false,
+                        operation: 'add',
+                        width: 2,
+                        region: [],
+                      },
+                    ],
+                  },
+                ],
+              }),
+            },
+            saved.revision,
+          );
+        }
+        return path;
+      } finally {
+        vault.close();
+      }
+    },
+    { owner, jpeg: Array.from(orientedJpeg), fixture },
+  );
+}
+
+export const editor = (page: Page, id: string) => page.locator(`[data-control-id="${id}"]`);

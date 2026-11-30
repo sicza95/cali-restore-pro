@@ -71,6 +71,17 @@ export const surfaceEditorControls = registerPlatformControls(
       ['leave.apply', 'Apply the frame and continue'],
       ['leave.discard', 'Discard the frame and continue'],
     ].map(([id, action]) => [`crop.${id}`, `crop.${id}`, action!, 'Crop mode'] as const),
+    ...[
+      ['system', 'Set the surface measurement system'],
+      ['unit', 'Set the measurement unit and convert lengths'],
+      ['width', 'Type the width when no horizontal line measures it'],
+      ['height', 'Type the height when no vertical line measures it'],
+      ['add.x', 'Add a horizontal scale line'],
+      ['add.y', 'Add a vertical scale line'],
+      ['remove', 'Delete the selected scale line'],
+      ['length.x', 'Type the length of the horizontal scale line'],
+      ['length.y', 'Type the length of the vertical scale line'],
+    ].map(([id, action]) => [`measure.${id}`, `measure.${id}`, action!, 'Measure mode'] as const),
     ...cropAdjustments.flatMap(({ key }) =>
       (['slider', 'number', 'reset'] as const).map(
         (kind) =>

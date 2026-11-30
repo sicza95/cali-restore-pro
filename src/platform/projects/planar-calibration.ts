@@ -1,6 +1,6 @@
 import { cropRing, insideCrop } from './planar-crop';
 import { preparationMatrix } from './planar-preparation';
-import { polygonBounds, project } from './planar-transform';
+import { inverse, polygonBounds, project } from './planar-transform';
 import type {
   CalibrationAxis,
   CalibrationAxisInput,
@@ -90,6 +90,38 @@ export function convertCalibrationUnit(input: StoredCalibrationInput, unit: Leng
 }
 
 type CalibrationScale = readonly [number, number];
+
+/** The crop's extent in prepared pixels, along x and y. */
+export function preparedSpan(frame: PhotoPreparation) {
+  const matrix = preparationMatrix(frame.source, frame.input);
+  const [, , width, height] = polygonBounds(
+    cropRing(frame.input.crop).map((p) => project(matrix, p)),
+  );
+  return { matrix, width, height };
+}
+
+/**
+ * A scale line across the middle half of the prepared crop, in source pixels: horizontal for
+ * `x` and vertical for `y`. It is where a line added without a pointer starts.
+ */
+export function defaultScaleLine(frame: PhotoPreparation, axis: CalibrationAxis): [Point, Point] {
+  const matrix = preparationMatrix(frame.source, frame.input);
+  const [x, y, width, height] = polygonBounds(
+    cropRing(frame.input.crop).map((p) => project(matrix, p)),
+  );
+  const back = inverse(matrix);
+  const ends: [Point, Point] =
+    axis === 'x'
+      ? [
+          [x + width / 4, y + height / 2],
+          [x + (width * 3) / 4, y + height / 2],
+        ]
+      : [
+          [x + width / 2, y + height / 4],
+          [x + width / 2, y + (height * 3) / 4],
+        ];
+  return [project(back, ends[0]), project(back, ends[1])];
+}
 type ResolvedCalibration = { scale: CalibrationScale; derivedAxis?: CalibrationAxis };
 
 export function resolveCalibration(
@@ -98,9 +130,8 @@ export function resolveCalibration(
 ): ResolvedCalibration | undefined {
   const { unit, x, y } = assertCalibrationInput(input);
   if (!x && !y) return;
-  const matrix = preparationMatrix(frame.source, frame.input);
+  const { matrix, width, height } = preparedSpan(frame);
   const crop = frame.input.crop;
-  const [, , width, height] = polygonBounds(cropRing(crop).map((p) => project(matrix, p)));
   if (!positive(width) || !positive(height)) throw new Error('Calibration axis has no span');
 
   const axisScale = (axis: CalibrationAxisInput, index: 0 | 1, frameSpan: number) => {

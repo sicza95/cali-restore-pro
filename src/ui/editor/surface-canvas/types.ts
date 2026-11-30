@@ -1,8 +1,14 @@
+import type { JSX } from 'solid-js';
 import type { Language } from '../../../platform/i18n/language';
-import type { PlanarSurface, Preparation } from '../../../platform/projects/planar-types';
+import type {
+  CalibrationAxis,
+  PlanarSurface,
+  Preparation,
+} from '../../../platform/projects/planar-types';
 import type { DrawingReview } from '../drawing-review/createDrawingReview';
 import type { DrawingTools } from '../drawing-review/createDrawingTools';
 import type { SurfaceCanvasInsets } from './camera';
+import type { MeasureLine } from './measure-geometry';
 
 export type SurfaceCanvasImage = ImageBitmap | HTMLImageElement;
 
@@ -25,6 +31,15 @@ export type SurfaceCanvasProps = {
     input: Preparation;
     edit: (input: Preparation) => boolean;
     focused?: number;
+  };
+  /** Measure mode: scale lines in source pixels, drawn and edited on the canvas. */
+  measure?: {
+    lines: readonly MeasureLine[];
+    selected?: CalibrationAxis;
+    onSelect: (axis?: CalibrationAxis) => void;
+    onLine: (line: MeasureLine, created: boolean) => void;
+    /** The inline length field of a line, placed beside it by the canvas. */
+    field: (axis: CalibrationAxis) => JSX.Element;
   };
   language?: Language;
   describedBy?: string;

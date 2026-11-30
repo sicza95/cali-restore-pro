@@ -1,4 +1,4 @@
-import { createEffect, createMemo, createSignal, on, onCleanup, onMount } from 'solid-js';
+import { createEffect, createMemo, createSignal, on, onCleanup, onMount, Show } from 'solid-js';
 import { cropRing } from '../../../platform/projects/planar-crop';
 import { polygonBounds } from '../../../platform/projects/planar-matrix';
 import { samePreparation } from '../../../platform/projects/planar-preparation';
@@ -11,9 +11,12 @@ import type { Point } from '../drawing-review/types';
 import { boundsCenter, fitCamera, prepareFrame, refitCamera } from './camera';
 import type { Camera } from './camera';
 import { alignCropCamera, animateCrop, createCropCanvas } from './createCropCanvas';
+import { createMeasureCanvas } from './createMeasureCanvas';
+import { MeasureFields } from './MeasureFields';
 import { cropPreview } from './crop-geometry';
 import { paintCrop } from './paint-crop';
 import { paintImage } from './paint-image';
+import { measureLines, paintMeasure } from './paint-measure';
 import { committedMasks, paintMasks, visibleMaskLayers } from './paint-masks';
 import { beginFrame, cropPath } from './paint-path';
 import { paintTransient, pendingFootprints, projectDrafts } from './paint-transient';
@@ -80,6 +83,12 @@ export function SurfaceCanvas(props: SurfaceCanvasProps) {
     show,
     onChange: (input) => props.crop?.edit(input),
   });
+  const measureCanvas = createMeasureCanvas({
+    camera,
+    lines: () => props.measure?.lines ?? [],
+    onSelect: (axis) => props.measure?.onSelect(axis),
+    onLine: (line, created) => props.measure?.onLine(line, created),
+  });
   const ready = () => !!props.image && !!frame();
   const drawingMode = () => props.canDraw !== false && props.tools.brushing();
   const canDraw = () => ready() && drawingMode() && !props.model.blocked();
@@ -134,7 +143,13 @@ export function SurfaceCanvas(props: SurfaceCanvasProps) {
       preview,
       cursor: setCursor,
       crop: () => (cropInput() ? cropCanvas : undefined),
+      measure: () => (props.measure ? measureCanvas : undefined),
     });
+    const key = (event: KeyboardEvent) => {
+      const measure = props.measure;
+      if (event.target === ui && measure && measureCanvas.key(event, measure.selected)) return;
+      input.key(event);
+    };
     const events = {
       pointerdown: input.down,
       pointermove: input.move,
@@ -142,7 +157,7 @@ export function SurfaceCanvas(props: SurfaceCanvasProps) {
       pointercancel: input.interrupted,
       lostpointercapture: input.interrupted,
       pointerleave: input.leave,
-      keydown: input.key,
+      keydown: key,
     };
     for (const type in events)
       ui.addEventListener(type, events[type as keyof typeof events] as EventListener);
@@ -209,6 +224,11 @@ export function SurfaceCanvas(props: SurfaceCanvasProps) {
     const at = cursor();
     const brush = props.tools.brush();
     const active = canDraw();
+    const measure = props.measure;
+    const lines =
+      measure && view
+        ? measureLines(view, measure.lines, measure.selected, measureCanvas.preview())
+        : [];
     paintNextFrame(() => {
       const context = beginFrame(ui, size);
       if (!context || !view || !photo || !available) return;
@@ -226,6 +246,7 @@ export function SurfaceCanvas(props: SurfaceCanvasProps) {
           ? { point: at, width: live?.width ?? brush.width, erase }
           : undefined,
       );
+      paintMeasure(context, lines);
     });
   });
 
@@ -255,6 +276,7 @@ export function SurfaceCanvas(props: SurfaceCanvasProps) {
         classList={{
           'cr-surface-input-brush': canDraw(),
           'cr-surface-input-pan': ready() && (!!cropInput() || props.tools.tool() === 'hand'),
+          'cr-surface-input-measure': ready() && !!props.measure,
         }}
         data-control-id={control('view.canvas')}
         tabIndex={0}
@@ -262,6 +284,16 @@ export function SurfaceCanvas(props: SurfaceCanvasProps) {
         aria-describedby={props.describedBy}
         aria-keyshortcuts="Plus Equal Minus 0"
       />
+      <Show when={ready() && props.measure}>
+        {(measure) => (
+          <MeasureFields
+            camera={camera()}
+            lines={measure().lines}
+            hidden={measureCanvas.preview()?.axis}
+            field={measure().field}
+          />
+        )}
+      </Show>
     </div>
   );
 }

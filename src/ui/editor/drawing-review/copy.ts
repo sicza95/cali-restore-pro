@@ -18,6 +18,7 @@ const messages = {
   checkpointChange: ['Checkpoint restore', 'Ellenőrzőpont visszaállítása'],
   photoChange: ['Photo settings', 'Fotóbeállítások'],
   appliedFrame: ['Applied frame', 'Alkalmazott keret'],
+  appliedScale: ['Applied scale', 'Alkalmazott méretarány'],
   mode: ['Surface workspace', 'Felület munkaterülete'],
   photoMode: ['Photo setup', 'Fotó beállítása'],
   drawingMode: ['Drawing', 'Rajzolás'],
