@@ -10,24 +10,31 @@ const imageControl = (page: Page, key: string) => editor(page, `surface.editor.i
 const cropControl = (page: Page, key: string) => editor(page, `surface.editor.crop.${key}`);
 
 // Read the UI overlay: the photo and committed masks live on the other canvas.
-function cropCorner(page: Page) {
-  return page.locator('.cr-surface-input').evaluate((node: HTMLCanvasElement) => {
+function cropCorner(page: Page, near?: { x: number; y: number }) {
+  return page.locator('.cr-surface-input').evaluate((node: HTMLCanvasElement, target) => {
     const { x, y, width, height } = node.getBoundingClientRect();
-    const pixels = node.getContext('2d')!.getImageData(0, 0, node.width, node.height).data;
-    for (let row = 0; row < node.height; row++) {
-      for (let col = 0; col < node.width; col++) {
-        const index = (row * node.width + col) * 4;
+    const scaleX = node.width / width;
+    const scaleY = node.height / height;
+    const radius = 8;
+    const left = target ? Math.floor((target.x - x - radius) * scaleX) : 0;
+    const top = target ? Math.floor((target.y - y - radius) * scaleY) : 0;
+    const columns = target ? Math.ceil(2 * radius * scaleX) : node.width;
+    const rows = target ? Math.ceil(2 * radius * scaleY) : node.height;
+    const pixels = node.getContext('2d')!.getImageData(left, top, columns, rows).data;
+    for (let row = 0; row < rows; row++) {
+      for (let col = 0; col < columns; col++) {
+        const index = (row * columns + col) * 4;
         if (
           pixels[index]! > 245 &&
           pixels[index + 1]! > 245 &&
           pixels[index + 2]! > 245 &&
           pixels[index + 3]! > 245
         ) {
-          return { x: x + (col * width) / node.width, y: y + (row * height) / node.height };
+          return { x: x + (left + col) / scaleX, y: y + (top + row) / scaleY };
         }
       }
     }
-  });
+  }, near);
 }
 
 async function chooseImage(page: Page, action: string, name: string, buffer = orientedJpeg) {
@@ -148,9 +155,11 @@ for (const viewport of viewports) {
     page,
   }, info) => {
     test.setTimeout(90_000);
+    const pageErrors: string[] = [];
+    page.on('pageerror', (error) => pageErrors.push(error.message));
     await page.setViewportSize(viewport);
     await signedIn(page);
-    await page.goto(await editorPath(page));
+    await page.goto(await editorPath(page, 'crop'));
     const crop = editor(page, 'surface.editor.mode.crop');
     const history = editor(page, 'surface.editor.panel.history');
     const undo = editor(page, 'surface.draw.history.undo');
@@ -163,7 +172,8 @@ for (const viewport of viewports) {
     await page.mouse.down();
     await page.mouse.move(original.x + 64, original.y + 42, { steps: 8 });
     await page.mouse.up();
-    await expect.poll(async () => (await cropCorner(page))?.x).toBeGreaterThan(original.x + 30);
+    const moved = { x: original.x + 64, y: original.y + 42 };
+    await expect.poll(() => cropCorner(page, moved)).toBeDefined();
     await page.screenshot({ path: info.outputPath(`crop-frame-${viewport.name}.png`) });
 
     const rotation = cropControl(page, 'rotation.slider');
@@ -194,10 +204,12 @@ for (const viewport of viewports) {
     await crop.click();
     await expect(rotation).toHaveValue('0');
     await expect(cropControl(page, 'perspectiveX.slider')).toBeEnabled();
-    // The frame is checked at fit zoom, where it was first measured: on CI the camera kept the
-    // applied frame's zoom after undo now and then (issue 175).
     await editor(page, 'surface.draw.view.fit').click();
-    await expect.poll(async () => (await cropCorner(page))?.x).toBeCloseTo(original.x, 0);
+    await expect.poll(() => cropCorner(page)).toEqual(original);
+    await page.locator('.cr-surface-input').screenshot({
+      path: info.outputPath(`crop-after-undo-fit-${viewport.name}.png`),
+    });
+    expect(pageErrors).toEqual([]);
   });
 
   test(`dedicated surface editor (${viewport.name})`, async ({ page }, info) => {

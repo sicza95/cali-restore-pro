@@ -251,12 +251,13 @@ export function createSurfacePointer(options: PointerOptions) {
       if (navigating) crop()?.finish();
       navigating = false;
     }
-    if (gesture?.id !== event.pointerId) return;
-    if (gesture.kind === 'crop' || gesture.kind === 'pan') crop()?.finish();
-    if (gesture.kind === 'measure') measure()?.finish();
-    if (gesture.kind === 'sketch') sketch()?.finish();
-    if (gesture.kind === 'ink' && options.canDraw()) {
-      const { stroke } = gesture;
+    const completed = gesture;
+    if (completed?.id !== event.pointerId) return;
+    if (completed.kind === 'crop' || completed.kind === 'pan') crop()?.finish();
+    if (completed.kind === 'measure') measure()?.finish();
+    if (completed.kind === 'sketch') sketch()?.finish();
+    if (completed.kind === 'ink' && options.canDraw()) {
+      const { stroke } = completed;
       ink(stroke, event, true);
       void tools().stroke(stroke.points, stroke.width);
     }

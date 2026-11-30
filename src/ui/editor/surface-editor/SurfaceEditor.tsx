@@ -1,4 +1,4 @@
-import { createUniqueId, untrack } from 'solid-js';
+import { createEffect, createUniqueId, on, untrack } from 'solid-js';
 import { surfaceEditorCopy } from './copy';
 import { EditorDrawer } from './EditorDrawer';
 import { observeEditorInsets } from './insets';
@@ -17,10 +17,11 @@ export function SurfaceEditor(props: SurfaceEditorProps) {
   let contextual!: HTMLDivElement;
   let bottom!: HTMLDivElement;
   let rail!: HTMLDivElement;
-  observeEditorInsets(
+  const remeasure = observeEditorInsets(
     () => ({ bar, panel, contextual, bottom, rail }),
     (insets) => untrack(() => props.onInsets(insets)),
   );
+  createEffect(on(() => [props.mode, props.panel], remeasure, { defer: true }));
 
   return (
     <section

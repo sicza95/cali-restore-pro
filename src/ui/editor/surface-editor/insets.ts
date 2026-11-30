@@ -23,6 +23,7 @@ export function observeEditorInsets(
   },
   report: (insets: Insets) => void,
 ) {
+  let remeasure = () => {};
   onMount(() => {
     const { bar, panel, contextual, bottom, rail } = elements();
     const portrait = matchMedia(portraitQuery);
@@ -56,9 +57,12 @@ export function observeEditorInsets(
     observer.observe(rail);
     portrait.addEventListener('change', measure);
     measure();
+    remeasure = measure;
     onCleanup(() => {
       observer.disconnect();
       portrait.removeEventListener('change', measure);
     });
   });
+  /** Mode and panel changes can move the insets before ResizeObserver reports (issue 175). */
+  return () => remeasure();
 }

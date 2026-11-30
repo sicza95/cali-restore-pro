@@ -21,7 +21,14 @@ export async function signedIn(page: Page) {
 /** A saved project with one surface whose mapping image has a measured assessment. */
 export async function editorPath(
   page: Page,
-  fixture: 'measured' | 'empty' | 'impact' | 'layers' | 'layer-moves' | 'layer-style' = 'measured',
+  fixture:
+    | 'measured'
+    | 'empty'
+    | 'impact'
+    | 'layers'
+    | 'layer-moves'
+    | 'layer-style'
+    | 'crop' = 'measured',
 ) {
   await page.goto('/projects');
   return page.evaluate(
@@ -46,12 +53,53 @@ export async function editorPath(
           await localProjects(vault).save(project);
           return path;
         }
-        const image = await vault
-          .files()
-          .stage(
-            project.id,
-            new File([new Uint8Array(jpeg)], 'synthetic.jpg', { type: 'image/jpeg' }),
-          );
+        let file = new File([new Uint8Array(jpeg)], 'synthetic.jpg', { type: 'image/jpeg' });
+        let workingImage: import('../src/platform/images/types').WorkingImage | undefined;
+        if (fixture === 'crop') {
+          // Seed a saved working image so the crop flow can run on WebKit without OffscreenCanvas.
+          const canvas = document.createElement('canvas');
+          canvas.width = 200;
+          canvas.height = 100;
+          const context = canvas.getContext('2d')!;
+          context.fillStyle = '#316783';
+          context.fillRect(0, 0, canvas.width, canvas.height);
+          const blob = await new Promise<Blob>((resolve, reject) => {
+            canvas.toBlob((image) => {
+              if (image) resolve(image);
+              else reject(new Error('Crop fixture PNG encoding failed'));
+            }, 'image/png');
+          });
+          file = new File([blob], 'synthetic.png', { type: 'image/png' });
+          const size = { width: canvas.width, height: canvas.height };
+          workingImage = {
+            manifest: {
+              version: 1,
+              format: 'png',
+              embeddedPreview: false,
+              pixels: size,
+              proxy: size,
+              levels: [],
+            },
+            parts: [blob],
+          };
+        }
+        const image = await vault.files().stage(project.id, file);
+        if (workingImage) {
+          const { readVault } = (await load(
+            '/src/platform/vault/store.ts',
+          )) as typeof import('../src/platform/vault/store');
+          const { localFiles } = (await load(
+            '/src/platform/vault/file-store.ts',
+          )) as typeof import('../src/platform/vault/file-store');
+          const { imageCipher } = (await load(
+            '/src/platform/vault/image-cache.ts',
+          )) as typeof import('../src/platform/vault/image-cache');
+          const row = (await readVault(owner))!;
+          const signal = vault.accessSignal();
+          const cipher = await imageCipher(row.remembered!, owner, project.id, image.id);
+          const parts = await cipher.sealParts(workingImage, signal);
+          await localFiles(owner, row.stamp).writeImage(image.id, project.id, parts, signal);
+        }
         surface.images = [{ id: image.id, role: 'mapping' }];
         const measured = measuredAssessments(image.id);
         surface.assessments = [measured.current];

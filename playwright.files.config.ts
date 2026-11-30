@@ -59,7 +59,7 @@ export default defineConfig({
     'admin-references.browser.ts',
   ],
   outputDir: 'test-results/encrypted-files',
-  use: { baseURL: devOrigin, channel: process.env.CI ? undefined : 'chrome' },
+  use: { baseURL: devOrigin, channel: browsers.length || process.env.CI ? undefined : 'chrome' },
   webServer: [
     {
       command: `node node_modules/vite/bin/vite.js --config vite.app.config.ts --host 127.0.0.1 --port ${filesPorts.dev} --strictPort`,
