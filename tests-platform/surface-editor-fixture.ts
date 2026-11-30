@@ -21,7 +21,7 @@ export async function signedIn(page: Page) {
 /** A saved project with one surface whose mapping image has a measured assessment. */
 export async function editorPath(
   page: Page,
-  fixture: 'measured' | 'empty' | 'impact' = 'measured',
+  fixture: 'measured' | 'empty' | 'impact' | 'layers' = 'measured',
 ) {
   await page.goto('/projects');
   return page.evaluate(
@@ -55,6 +55,22 @@ export async function editorPath(
         surface.images = [{ id: image.id, role: 'mapping' }];
         const measured = measuredAssessments(image.id);
         surface.assessments = [measured.current];
+        if (fixture === 'layers') {
+          const { commitDrawing } = (await load(
+            '/src/platform/projects/drawing-state.ts',
+          )) as typeof import('../src/platform/projects/drawing-state');
+          const { rect } = (await load(
+            '/src/platform/projects/planar-transform.ts',
+          )) as typeof import('../src/platform/projects/planar-transform');
+          surface.assessments = [
+            commitDrawing(
+              measured.current,
+              measured.current.drawing!.map((row) =>
+                row.kind === 'master' ? { ...row, base: [rect([0, 0, 100, 100])] } : row,
+              ),
+            ),
+          ];
+        }
         if (fixture === 'impact') {
           surface.checkpoints = [measured.checkpoint];
           surface.cover = { assetId: image.id };

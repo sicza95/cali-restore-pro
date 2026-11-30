@@ -17,7 +17,7 @@ export function commitDrawing(state: PlanarSurface, drawing: DrawingLayer[]): Pl
   const parent = (id: number) => (id ? key(id) : undefined);
   return {
     ...replaceMasks(state, {
-      master: masks.get(1),
+      master: drawing.find((row) => row.id === 1)?.applies === false ? undefined : masks.get(1),
       categories: drawing
         .filter((item) => item.kind === 'folder')
         .map((item) => ({
@@ -65,6 +65,7 @@ export function assertDrawing(layers: DrawingLayer[]) {
       (row.kind === 'master') !== (row.id === 1) ||
       !['master', 'damage', 'phase', 'folder'].includes(row.kind) ||
       !validLayerPurpose(row) ||
+      (row.applies !== undefined && (row.kind !== 'master' || typeof row.applies !== 'boolean')) ||
       (row.parent !== 0 &&
         !layers.some((parent) => parent.id === row.parent && parent.kind === 'folder')) ||
       typeof row.name !== 'string' ||

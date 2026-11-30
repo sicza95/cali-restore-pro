@@ -44,11 +44,12 @@ export function measurePlanar(state: PlanarSurface, projectRevision: number) {
         : mask,
     ),
   );
-  const [denominator, unique, ...areas] = coveredAreas(
+  const [cropArea, denominator, unique, ...areas] = coveredAreas(
     [transform([boundary]), ...masks],
     ([crop, master, ...layers]) => {
       const assessed = !!crop && !!master;
       return [
+        !!crop,
         assessed,
         assessed && layers.some((filled, i) => filled && purposes[i] === 'condition'),
         ...layers.map((filled) => assessed && filled),
@@ -65,15 +66,15 @@ export function measurePlanar(state: PlanarSurface, projectRevision: number) {
   const resolved = current && axes ? resolveCalibration(state.frame, axes) : undefined;
   const scale = resolved?.scale;
   const areaStatus = scale ? 'valid' : axes?.x || axes?.y ? 'invalid' : 'unavailable';
-  const coverage = (pixels2: number): Coverage => {
+  const coverage = (pixels2: number, total = denominator!): Coverage => {
     const areaM2 = scale ? pixels2 * scale[0] * scale[1] : null;
     if (areaM2 !== null && !Number.isFinite(areaM2))
       throw new Error('Physical area exceeds numeric range');
     return {
       pixels2,
       areaM2: { status: areaStatus, value: areaM2 },
-      percent: denominator
-        ? { status: 'valid', value: (pixels2 / denominator) * 100 }
+      percent: total
+        ? { status: 'valid', value: (pixels2 / total) * 100 }
         : { status: 'unavailable', value: null },
     };
   };
@@ -91,6 +92,7 @@ export function measurePlanar(state: PlanarSurface, projectRevision: number) {
     ...(resolved?.derivedAxis && { derivedCalibrationAxis: resolved.derivedAxis }),
     source: state.source,
     assessed: coverage(denominator!),
+    master: coverage(state.master ? denominator! : 0, cropArea),
     damage: coverage(unique!),
     layers: state.layers.map((layer, i) => ({ id: layer.id, ...coverage(areas[i]!) })),
     categories: folders.map(({ id, condition }) => ({ id, ...condition })),

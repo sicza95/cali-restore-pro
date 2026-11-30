@@ -7,6 +7,7 @@ import {
 import type { HistoryEntry, SurfaceJournal } from '../../../platform/projects/surface-journal';
 import { createEffect, createMemo, createSignal, on } from 'solid-js';
 import { commitDrawing } from '../../../platform/projects/drawing-state';
+import { layerPurpose } from '../../../platform/projects/layer-purpose';
 import { sourceTolerance } from '../../../platform/projects/planar-detail';
 import type { PlanarSurface, Ring } from '../../../platform/projects/planar-types';
 import { masterId, newLayer } from './constants';
@@ -57,13 +58,20 @@ export function createDrawingReview(options: {
   const draft = () => drafts()[selected()];
   const busy = () =>
     saving() || options.busy() || !options.journal() || !!options.journal()?.conflict;
+  function visibleLayer() {
+    let current = layer();
+    while (current.visible && current.parent) {
+      current = layers().find((row) => row.id === current.parent)!;
+    }
+    return current.visible;
+  }
   /** True when the selected layer cannot take marks at all; a save in progress only delays them. */
   const drawBlocked = () =>
     !options.journal() ||
     !!options.journal()?.conflict ||
     !options.region() ||
     layer().locked ||
-    !layer().visible ||
+    !visibleLayer() ||
     layer().kind === 'folder';
   const blocked = () => busy() || drawBlocked();
 
@@ -167,12 +175,21 @@ export function createDrawingReview(options: {
       return { journal: { ...journal, drafts } };
     });
   }
-  async function add(kind: LayerKind, from?: Layer) {
+  async function add(kind: LayerKind, from?: Layer, options?: Pick<Layer, 'name' | 'workPhase'>) {
     const current = layer();
     const id = nextId();
     const parent = from ? from.parent : current.kind === 'folder' ? current.id : current.parent;
     const rows = parent ? changed(parent, { expanded: true }) : layers();
     const created = { ...newLayer(id, kind, parent), key: crypto.randomUUID() };
+    if (options) {
+      created.name = options.name;
+      if (options.workPhase) {
+        created.purpose = layerPurpose(created);
+        created.workPhase = options.workPhase;
+      } else if (kind === 'damage') {
+        created.purpose = 'condition';
+      }
+    }
     if (
       await persistRows(
         [
@@ -192,8 +209,11 @@ export function createDrawingReview(options: {
         ],
         created,
       )
-    )
+    ) {
       select(id);
+      return true;
+    }
+    return false;
   }
   async function remove() {
     const current = layer();

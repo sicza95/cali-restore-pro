@@ -30,6 +30,7 @@ export type Layer = LayerPurposeFields & {
   name: string;
   parent: number;
   visible: boolean;
+  applies?: boolean;
   locked: boolean;
   expanded: boolean;
   opacity: number;

@@ -11,9 +11,10 @@ export function visibleMaskLayers(layers: Layer[]) {
     children.set(layer.parent, siblings);
   }
   const ordered = (parent: number): Layer[] =>
-    (children.get(parent) ?? []).flatMap((layer) =>
-      layer.kind === 'folder' ? ordered(layer.id) : layer.visible ? [layer] : [],
-    );
+    (children.get(parent) ?? []).flatMap((layer) => {
+      if (!layer.visible) return [];
+      return layer.kind === 'folder' ? ordered(layer.id) : [layer];
+    });
   return ordered(0);
 }
 

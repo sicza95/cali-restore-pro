@@ -1,0 +1,8 @@
+import { control } from '../../../editor/drawing-review/constants';
+import { surfaceEditorControl } from '../../../editor/surface-editor/constants';
+
+/** Controls the legacy drawing workspace does not have are registered for the dedicated editor. */
+const editorOnly = new Set(['addCancel', 'addName', 'addOpen', 'clear', 'purpose', 'workPhase']);
+
+export const layerControl = (id: string) =>
+  editorOnly.has(id) ? surfaceEditorControl(`layers.${id}`) : control(`layer.${id}`);

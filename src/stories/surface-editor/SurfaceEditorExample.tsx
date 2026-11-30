@@ -1,16 +1,17 @@
 import { createSignal, untrack } from 'solid-js';
-import { LayerPanel, SurfaceEditor } from '../../ui';
-import type { EditorLayer, LayerId, SaveState } from '../../ui';
+import { SurfaceEditor } from '../../ui';
+import type { SaveState } from '../../ui';
 import { drawingCopy } from '../../ui/editor/drawing-review/copy';
-import { workspaceCopy } from '../../ui/editor/drawing-review/workspace-copy';
 import { modeButtons } from '../../ui/editor/surface-editor/constants';
 import { surfaceEditorCopy } from '../../ui/editor/surface-editor/copy';
 import { ImageMode } from '../../ui/editor/surface-editor/image-mode/ImageMode';
+import { LayersPanel } from '../../ui/projects/surface-editor/layers/LayersPanel';
 import type {
   Insets,
   SurfaceEditorMode,
   SurfaceEditorPanel,
 } from '../../ui/editor/surface-editor/types';
+import { createStoryLayers } from './createStoryLayers';
 import './styles.css';
 
 const modes = modeButtons.map(({ id }) => id);
@@ -43,26 +44,7 @@ export function SurfaceEditorExample(props: {
   const [drawer, setDrawer] = createSignal(!!untrack(() => props.initialDrawer));
   const [insets, setInsets] = createSignal<Insets>({ top: 0, right: 0, bottom: 0, left: 0 });
   const [zoom, setZoom] = createSignal(100);
-  const [active, setActive] = createSignal<LayerId>('2');
-  const [layerVisible, setLayerVisible] = createSignal(true);
-  const layers = (): EditorLayer[] => [
-    {
-      id: '1',
-      name: draw().master,
-      kind: 'master',
-      visible: true,
-      locked: false,
-      swatch: { color: '#72d9e4', fill: 'none' },
-    },
-    {
-      id: '2',
-      name: draw().phase,
-      kind: 'phase',
-      visible: layerVisible(),
-      locked: false,
-      swatch: { color: '#8ad5b0', fill: 'solid' },
-    },
-  ];
+  const layers = createStoryLayers();
   const [stroke, setStroke] = createSignal(true);
   return (
     <div id="surface-editor-story">
@@ -73,25 +55,24 @@ export function SurfaceEditorExample(props: {
         enabledModes={image() ? modes : ['image']}
         undo={{
           label: `${draw().undo} · ${draw().stroke} · ${draw().phase}`,
-          disabled: !image() || !stroke(),
-          onUndo: () => setStroke(false),
+          disabled: !image() || (panel() === 'layers' ? !layers.model.canStep(false) : !stroke()),
+          onUndo: () => (panel() === 'layers' ? void layers.model.step(false) : setStroke(false)),
         }}
         redo={{
           label: `${draw().redo} · ${draw().stroke} · ${draw().phase}`,
-          disabled: !image() || stroke(),
-          onRedo: () => setStroke(true),
+          disabled: !image() || (panel() === 'layers' ? !layers.model.canStep(true) : stroke()),
+          onRedo: () => (panel() === 'layers' ? void layers.model.step(true) : setStroke(true)),
         }}
         panel={panel()}
         onPanel={setPanel}
         layersPanel={
-          <LayerPanel
-            copy={workspaceCopy(lang())}
-            empty={!image()}
-            tree
-            layers={layers()}
-            active={active()}
-            onSelect={setActive}
-            onToggleVisible={(id) => id === '2' && setLayerVisible((value) => !value)}
+          <LayersPanel
+            model={layers.model}
+            copy={draw()}
+            language={lang()}
+            state={image() ? layers.state() : undefined}
+            workPhases={layers.workPhases()}
+            unit="m"
           />
         }
         historyPanel={

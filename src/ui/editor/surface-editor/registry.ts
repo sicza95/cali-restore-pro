@@ -111,6 +111,14 @@ export const surfaceEditorControls = registerPlatformControls(
       ['apply', 'Apply the path (Enter)'],
       ['discard', 'Discard the path (Escape)'],
     ].map(([id, action]) => [`pen.${id}`, `pen.${id}`, action!, 'Pen mode'] as const),
+    ...[
+      ['purpose', 'Choose treatment or condition for a new layer'],
+      ['workPhase', 'Choose a new or existing project work phase'],
+      ['addName', 'Enter the new layer or folder name'],
+      ['addOpen', 'Open the new layer or folder form'],
+      ['addCancel', 'Close the new layer or folder form'],
+      ['clear', 'Clear saved geometry from an unlocked mask'],
+    ].map(([id, action]) => [`layers.${id}`, `layers.${id}`, action!, 'Layers panel'] as const),
     ...cropAdjustments.flatMap(({ key }) =>
       (['slider', 'number', 'reset'] as const).map(
         (kind) =>

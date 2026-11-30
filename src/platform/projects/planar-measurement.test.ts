@@ -44,6 +44,18 @@ describe('measurePlanar', () => {
     expect(result.damage.percent.value).toBeCloseTo(37.5, 9);
   });
 
+  it('measures the master mask against the crop rather than its own assessed area', () => {
+    expect(result.master.percent.value).toBe(0);
+    const master = [rect([0, 0, 50, 100])];
+    const measured = measurePlanar({ ...state, master }, 7);
+    expect(measured.master.percent.value).toBeCloseTo(25, 9);
+    expect(measured.master.areaM2.value).toBeCloseTo(0.5, 9);
+    expect(measured.layers[0]!.percent.value).toBeCloseTo(100, 9);
+    expect(
+      measurePlanar({ ...state, master, calibration: undefined }, 7).master.areaM2.value,
+    ).toBeNull();
+  });
+
   it('measures each layer and category', () => {
     const layers = Object.fromEntries(result.layers.map((l) => [l.id, l.areaM2.value]));
     expect(layers['damage-a']).toBeCloseTo(0.5, 9);

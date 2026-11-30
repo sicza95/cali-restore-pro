@@ -204,9 +204,10 @@ export function SurfaceEditorPage(props: SurfaceWorkspaceProps & { synced: boole
           <SurfaceLayersPanel
             model={model}
             copy={draw()}
-            ready={!!state()}
+            state={state()}
             language={props.language}
-            vault={props.vault}
+            workPhases={props.project.workPhases}
+            unit={measure.unit()}
           />
         }
         historyPanel={<SurfaceHistoryPanel model={model} copy={draw()} ready={!!state()} />}

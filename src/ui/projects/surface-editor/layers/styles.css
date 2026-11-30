@@ -1,0 +1,227 @@
+.surface-layers,
+.surface-layers-empty {
+  margin: 0;
+  padding: var(--cr-space-3);
+}
+
+.surface-layers {
+  min-inline-size: 0;
+  border: 0;
+  color: var(--cr-ink);
+  display: grid;
+  gap: var(--cr-space-3);
+}
+
+.surface-layers-heading,
+.surface-layer-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--cr-space-1);
+}
+
+.surface-layers-heading h2 {
+  margin: 0;
+  font-size: 1rem;
+}
+
+.surface-layers button,
+.surface-layer-fields input,
+.surface-layer-fields select {
+  min-block-size: var(--cr-touch);
+  border: 1px solid var(--cr-border);
+  border-radius: var(--cr-radius);
+  background: var(--cr-raised);
+  color: var(--cr-ink);
+  font: inherit;
+}
+
+.surface-layers button {
+  min-inline-size: var(--cr-touch);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--cr-space-2);
+  padding: 0 var(--cr-space-2);
+}
+
+.surface-layers button:not(:disabled):hover {
+  background: var(--cr-hover);
+}
+
+.surface-layers button[aria-pressed='false'] {
+  color: var(--cr-muted);
+}
+
+.surface-layers :is(button, input, select):focus-visible {
+  outline: var(--cr-focus-width) solid var(--cr-accent);
+  outline-offset: -2px;
+}
+
+.surface-layer-list {
+  min-inline-size: 0;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: var(--cr-space-2);
+}
+
+.surface-layer-list .surface-layer-list {
+  margin: var(--cr-space-2);
+  padding-inline-start: var(--cr-space-1);
+  border-inline-start: 1px solid var(--cr-border);
+}
+
+.surface-layer {
+  min-inline-size: 0;
+  border: 1px solid var(--cr-border);
+  border-radius: var(--cr-panel-radius);
+}
+
+.surface-layer[data-master='true'] {
+  border-color: var(--cr-positive);
+}
+
+.surface-layer[data-active='true']:not([data-master='true']) {
+  border-color: var(--cr-accent);
+}
+
+.surface-layer-row {
+  display: flex;
+  align-items: center;
+  min-inline-size: 0;
+  background: var(--cr-surface);
+  border-radius: var(--cr-panel-radius);
+}
+
+.surface-layer-row:has([aria-expanded='true']) {
+  border-end-start-radius: 0;
+  border-end-end-radius: 0;
+}
+
+.surface-layer-row button {
+  border: 0;
+  background: transparent;
+}
+
+.surface-layer-row .surface-layer-select {
+  flex: 1;
+  justify-content: flex-start;
+  min-inline-size: 0;
+  color: var(--cr-ink);
+  font-weight: 650;
+}
+
+.surface-layer-name {
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.surface-layer-swatch {
+  flex: 0 0 9px;
+  block-size: 9px;
+  border-radius: 50%;
+}
+
+.surface-layer-grip {
+  color: var(--cr-muted);
+}
+
+.surface-layer-detail,
+.surface-layer-fields {
+  display: grid;
+  gap: var(--cr-space-2);
+  min-inline-size: 0;
+}
+
+.surface-layer-detail {
+  padding: var(--cr-space-2);
+}
+
+.surface-layer-fields label,
+.surface-layer-quantities dt {
+  font-size: 0.8125rem;
+  color: var(--cr-muted);
+}
+
+.surface-layer-fields label {
+  display: grid;
+  gap: var(--cr-space-1);
+}
+
+.surface-layer-fields :is(input, select) {
+  inline-size: 100%;
+  min-inline-size: 0;
+  padding-inline: var(--cr-space-2);
+}
+
+.surface-layer-name-field,
+.surface-layer-opacity {
+  display: grid;
+  align-items: center;
+  gap: var(--cr-space-2);
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+
+.surface-layer-color,
+.surface-layer-opacity span {
+  min-block-size: var(--cr-touch);
+  display: flex;
+  align-items: center;
+  gap: var(--cr-space-2);
+  border: 1px solid var(--cr-border);
+  border-radius: var(--cr-radius);
+  background: var(--cr-raised);
+  color: var(--cr-ink);
+  padding-inline: var(--cr-space-2);
+}
+
+.surface-layer-color input {
+  inline-size: var(--cr-touch);
+  border: 0;
+  padding: var(--cr-space-1);
+  background: transparent;
+}
+
+.surface-layer-opacity input {
+  accent-color: var(--cr-accent);
+  padding: 0;
+  margin: 0;
+}
+
+.surface-layer-quantities dl {
+  display: grid;
+  grid-template-columns: 2fr 3fr;
+  gap: var(--cr-space-2);
+  margin: 0;
+}
+
+.surface-layer-quantities dl > div {
+  min-inline-size: 0;
+  padding: var(--cr-space-2);
+  border-radius: var(--cr-radius);
+  background: var(--cr-surface);
+  overflow-wrap: anywhere;
+}
+
+.surface-layer-quantities dd,
+.surface-layer-quantities h3 {
+  margin: 0;
+  font-size: 0.875rem;
+  font-weight: 650;
+}
+
+@media (orientation: portrait) and (min-width: 740px) {
+  .surface-layer-detail > .surface-layer-fields {
+    grid-template-columns: 1.4fr 1fr 1fr;
+    align-items: start;
+  }
+
+  .surface-layer:not([data-master='true']) > .surface-layer-detail > .surface-layer-actions {
+    justify-content: flex-start;
+    gap: var(--cr-space-2);
+  }
+}
