@@ -194,6 +194,9 @@ for (const viewport of viewports) {
     await crop.click();
     await expect(rotation).toHaveValue('0');
     await expect(cropControl(page, 'perspectiveX.slider')).toBeEnabled();
+    // The frame is checked at fit zoom, where it was first measured: on CI the camera kept the
+    // applied frame's zoom after undo now and then (issue 175).
+    await editor(page, 'surface.draw.view.fit').click();
     await expect.poll(async () => (await cropCorner(page))?.x).toBeCloseTo(original.x, 0);
   });
 
