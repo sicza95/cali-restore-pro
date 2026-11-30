@@ -35,10 +35,12 @@ const notes = (page: Page, name: string) => row(page, name).locator('.field-help
 export async function expectUnclipped(inner: Locator, outer: Locator, step: string, text = false) {
   // Visibility is checked inside the current page's scroller as well as local panels.
   // Offscreen content must be brought into view before testing ancestor clipping.
-  await inner.scrollIntoViewIfNeeded();
   const container = await outer.elementHandle();
-  const measure = () =>
-    inner.evaluate(
+  // Photos loading above can push the row out of the scroller again, so each poll scrolls first
+  // (issue 174: the check failed under load with the note scrolled out of `account-content`).
+  const measure = async () => {
+    await inner.scrollIntoViewIfNeeded();
+    return inner.evaluate(
       (element, { container, text }) => {
         type Box = { left: number; right: number; top: number; bottom: number };
         const range = document.createRange();
@@ -73,6 +75,7 @@ export async function expectUnclipped(inner: Locator, outer: Locator, step: stri
       },
       { container, text },
     );
+  };
   await expect.poll(measure, { message: step }).toEqual([]);
 }
 
