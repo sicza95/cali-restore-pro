@@ -10,7 +10,7 @@ export const surfaceEditorControls = registerPlatformControls(
     helpKey: 'editor',
     unavailable: {
       failure: 'Keep navigation available and surface the recovery or save error',
-      empty: 'Offer the existing mapping image upload and disable image-dependent modes',
+      empty: 'Offer a mapping image upload and disable image-dependent modes',
       locked: 'Unmount the editor with the project workspace when the vault locks',
     },
   },
@@ -20,7 +20,42 @@ export const surfaceEditorControls = registerPlatformControls(
     ['drawer.close', 'closeMenu', 'Close the navigation drawer', 'Open drawer'],
     ['drawer.back', 'back', 'Return to the surface page', 'Open drawer'],
     ['drawer.surface', 'surfaces', 'Open a sibling surface in the editor', 'Open drawer'],
-    ['image.upload', 'uploadImage', 'Go to the surface image upload', 'Missing mapping image'],
+    ['image.file', 'mapping', 'Select an original image file', 'Image mode'],
+    [
+      'image.upload',
+      'uploadImage',
+      'Import the mapping image and open Crop/Rectify',
+      'Missing mapping image',
+    ],
+    [
+      'image.replace',
+      'replace',
+      'Select a replacement mapping image for review',
+      'Mapping image exists',
+    ],
+    ['image.delete', 'remove', 'Review removal of the mapping image', 'Mapping image exists'],
+    [
+      'image.confirm',
+      'replaceConfirm',
+      'Apply the reviewed mapping image change',
+      'Impact review complete',
+    ],
+    ['image.cancel', 'cancel', 'Cancel the mapping image change', 'Confirmation open'],
+    ['image.close', 'close', 'Close mapping image confirmation', 'Confirmation open'],
+    ['image.import.cancel', 'cancel', 'Cancel image import', 'Import in progress'],
+    ['image.reference.upload', 'addReference', 'Import a reference image', 'Image mode'],
+    [
+      'image.reference.more',
+      'more',
+      'Open actions for the reference image',
+      'Reference image exists',
+    ],
+    [
+      'image.reference.align',
+      'align',
+      'Open manual and automatic alignment for the reference',
+      'Mapping and reference images exist',
+    ],
     ...modeButtons.map(
       ({ id }) =>
         [

@@ -81,7 +81,9 @@ function parseJournal(text: string) {
 export const hasDrafts = (journal: SurfaceJournal) => journal.drafts.length > 0;
 
 /** `hasDrafts` for a stored journal, with or without a head that matches the assessment. */
-export const storedDrafts = (text: string | undefined) => !!text && hasDrafts(parseJournal(text));
+export const storedDraftCount = (text: string | undefined) =>
+  text ? parseJournal(text).drafts.length : 0;
+export const storedDrafts = (text: string | undefined) => storedDraftCount(text) > 0;
 
 async function matchesHead(
   head: string,

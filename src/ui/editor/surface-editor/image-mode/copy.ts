@@ -1,0 +1,53 @@
+import { defineCopy } from '../../../../platform/i18n/define';
+
+export const imageModeCopy = defineCopy({
+  en: {
+    mapping: 'Mapping image',
+    references: 'Reference images',
+    noReferences: 'No reference images.',
+    addReference: 'Add reference image',
+    replace: 'Replace mapping image',
+    remove: 'Delete mapping image',
+    replaceConfirm: 'Replace image',
+    removeConfirm: 'Delete image',
+    more: (name: string) => `Actions for ${name}`,
+    align: 'Align to mapping image',
+    alignNeedsMapping: 'Add a mapping image to align this reference.',
+    impactHelp:
+      'This removes the following from the surface. Geometry stays tied to its original image.',
+    masks: 'Masks',
+    drafts: 'Drawing drafts',
+    checkpoints: 'Checkpoints',
+    reviewImpact: 'Checking what will be removed…',
+    failed: 'Could not complete the image change. Reopen the editor and try again.',
+    importing: 'Importing image',
+    cancel: 'Cancel',
+    close: 'Close',
+    unavailable: 'Image unavailable',
+  },
+  hu: {
+    mapping: 'Térképezési kép',
+    references: 'Referenciaképek',
+    noReferences: 'Nincsenek referenciaképek.',
+    addReference: 'Referenciakép hozzáadása',
+    replace: 'Térképezési kép cseréje',
+    remove: 'Térképezési kép törlése',
+    replaceConfirm: 'Kép cseréje',
+    removeConfirm: 'Kép törlése',
+    more: (name: string) => `${name} műveletei`,
+    align: 'Illesztés a térképezési képhez',
+    alignNeedsMapping: 'Az illesztéshez adjon hozzá egy térképezési képet.',
+    impactHelp: 'A következő elemek törlődnek a felületről. A geometria az eredeti képhez kötődik.',
+    masks: 'Maszkok',
+    drafts: 'Rajzvázlatok',
+    checkpoints: 'Ellenőrzőpontok',
+    reviewImpact: 'A törlendő elemek ellenőrzése…',
+    failed: 'A képmódosítás sikertelen. Nyissa meg újra a szerkesztőt, és próbálkozzon ismét.',
+    importing: 'Kép importálása',
+    cancel: 'Mégse',
+    close: 'Bezárás',
+    unavailable: 'A kép nem érhető el',
+  },
+});
+
+export type ImageModeCopy = (typeof imageModeCopy)['en'];

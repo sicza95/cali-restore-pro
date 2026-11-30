@@ -252,3 +252,5 @@ The server and release slices of Bin B08 (#146) add the following evidence.
 - **Scale.** The numbers in [perf budgets](perf-budgets.md#bin-catalog-at-10000-entries-synthetic-no-budget) are synthetic measurements, not budgets.
 
 The rollback rehearsal was repeated on a build with migration 0039 ([evidence](../evidence/bin-b08-rollback.md#rehearsal-with-migration-0039)). Real deployment and canary verification continue in #53; physical iPad qualification stays with #49.
+
+Dedicated editor Image mode (#160) covers the empty upload, single mapping image, and reference list at both iPad dimensions. The Storybook states use sample data. `tests-platform/surface-editor.browser.ts` uses the local encrypted vault with synthetic images to verify the upload-to-Crop/Rectify transition, mode gating, replacement and deletion confirmation, persistence after reload, and entry to the existing manual and automatic alignment tools. It captures all three Image mode states in both orientations. `src/platform/projects/mapping-image.test.ts` covers impact counts, checkpoint dependencies, and source isolation. Physical iPad and Safari remain under #49.

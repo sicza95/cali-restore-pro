@@ -24,7 +24,7 @@ import type { SurfaceZoomRequest } from '../editor/surface-canvas/types';
 import { workspaceCopy } from '../editor/drawing-review/workspace-copy';
 import { drawingSaveState, editorLayers } from '../editor/drawing-review/workspace-props';
 import { LayerPanel } from '../editor/layer-panel/LayerPanel';
-import { modeButtons, surfaceEditorControl } from '../editor/surface-editor/constants';
+import { modeButtons } from '../editor/surface-editor/constants';
 import { surfaceEditorCopy } from '../editor/surface-editor/copy';
 import { SurfaceEditor } from '../editor/surface-editor/SurfaceEditor';
 import type { Insets, SurfaceEditorMode, SurfaceEditorPanel } from '../editor/surface-editor/types';
@@ -33,6 +33,7 @@ import { createSurfaceWorkspaceData } from './createSurfaceWorkspaceData';
 import { createWorkingBitmap } from './createWorkingBitmap';
 import type { SurfaceWorkspaceProps } from './surface-workspace-types';
 import { SurfaceRecoveryNotice } from './SurfaceRecoveryNotice';
+import { SurfaceImageMode } from './SurfaceImageMode';
 import { surfaceCopy } from './surface-copy';
 import '../components.css';
 import '../editor/drawing-review/styles.css';
@@ -42,7 +43,8 @@ const allModes = modeButtons.map(({ id }) => id);
 const imageOnly = ['image'] as const;
 
 export function SurfaceEditorPage(props: SurfaceWorkspaceProps & { synced: boolean }) {
-  const { reference, assessment, recovery } = createSurfaceWorkspaceData(props);
+  const data = createSurfaceWorkspaceData(props);
+  const { reference, assessment, recovery } = data;
   const c = () => surfaceEditorCopy[props.language];
   const draw = createMemo(() => drawingCopy(props.language));
   const back = () => projectHref(props.project.id, props.surface.id);
@@ -126,7 +128,7 @@ export function SurfaceEditorPage(props: SurfaceWorkspaceProps & { synced: boole
       event.altKey ||
       (!event.ctrlKey && !event.metaKey) ||
       (event.target instanceof HTMLElement &&
-        event.target.closest('input, select, textarea, [contenteditable]'))
+        event.target.closest('input, select, textarea, dialog, [contenteditable]'))
     )
       return;
     const key = event.key.toUpperCase();
@@ -141,7 +143,10 @@ export function SurfaceEditorPage(props: SurfaceWorkspaceProps & { synced: boole
       <SurfaceEditor
         language={props.language}
         mode={mode()}
-        onMode={setMode}
+        onMode={(next) => {
+          if (next === 'image') setPanel(undefined);
+          setMode(next);
+        }}
         enabledModes={reference() ? allModes : imageOnly}
         undo={{
           label: historyLabel(model, draw(), false),
@@ -195,6 +200,10 @@ export function SurfaceEditorPage(props: SurfaceWorkspaceProps & { synced: boole
             <DrawingHistory model={model} copy={draw()} />
           </fieldset>
         }
+        imagePanel={() => (
+          <SurfaceImageMode {...props} data={data} onCrop={() => setMode('crop')} />
+        )}
+        emptyImage={!props.surface.images.length}
         saveState={saveState()}
         drawerOpen={drawerOpen()}
         onDrawer={setDrawerOpen}
@@ -226,21 +235,7 @@ export function SurfaceEditorPage(props: SurfaceWorkspaceProps & { synced: boole
         }
         onInsets={setInsets}
       >
-        <Show
-          when={reference()}
-          fallback={
-            <>
-              <p>{c().uploadImageHelp}</p>
-              <a
-                class="surface-editor-link"
-                href={`${back()}#surface-originals`}
-                data-control-id={surfaceEditorControl('image.upload')}
-              >
-                {c().uploadImage}
-              </a>
-            </>
-          }
-        >
+        <Show when={reference() && mode() !== 'image'}>
           <Show
             when={recovery.failed() || recovery.journal()?.conflict}
             fallback={

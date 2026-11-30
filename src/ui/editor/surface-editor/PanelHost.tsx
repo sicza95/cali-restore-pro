@@ -9,6 +9,8 @@ export function PanelHost(props: {
   copy: SurfaceEditorCopy;
   layers: JSX.Element;
   history: JSX.Element;
+  image?: () => JSX.Element;
+  emptyImage?: boolean;
   inert: boolean;
   panelRef: (element: HTMLElement) => void;
 }) {
@@ -17,12 +19,14 @@ export function PanelHost(props: {
       id={props.id}
       ref={props.panelRef}
       class="surface-editor-panel cr-glass"
-      aria-label={props.panel && props.copy.panel[props.panel]}
-      hidden={!props.panel}
+      aria-label={props.panel ? props.copy.panel[props.panel] : props.copy.mode.image}
+      hidden={!props.panel && !props.image}
+      data-empty-image={!props.panel && props.image && props.emptyImage ? '' : undefined}
       inert={props.inert}
     >
       <Show when={props.panel === 'layers'}>{props.layers}</Show>
       <Show when={props.panel === 'history'}>{props.history}</Show>
+      <Show when={!props.panel && props.image}>{(render) => render()()}</Show>
     </aside>
   );
 }

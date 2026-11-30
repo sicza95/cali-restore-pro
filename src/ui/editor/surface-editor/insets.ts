@@ -23,8 +23,8 @@ export function observeEditorInsets(
       const box = panel.getBoundingClientRect();
       const next = editorInsets(
         bar.getBoundingClientRect().height,
-        box.width,
-        box.height,
+        panel.hasAttribute('data-empty-image') ? 0 : box.width,
+        panel.hasAttribute('data-empty-image') ? 0 : box.height,
         portrait.matches,
       );
       if (

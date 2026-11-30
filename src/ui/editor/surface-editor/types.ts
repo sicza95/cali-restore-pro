@@ -36,6 +36,8 @@ export type SurfaceEditorProps = {
   onPanel: (panel: SurfaceEditorPanel | undefined) => void;
   layersPanel: JSX.Element;
   historyPanel: JSX.Element;
+  imagePanel?: () => JSX.Element;
+  emptyImage?: boolean;
   saveState: SaveState;
   drawerOpen: boolean;
   onDrawer: (open: boolean) => void;

@@ -1,7 +1,5 @@
-import type { PendingAttachment } from '../../platform/vault/project-store';
-import { createMemo, createResource, createSignal, For, Show } from 'solid-js';
-import type { Attachment } from '../../platform/projects/types';
-import { changeSurfaceImages } from '../../platform/projects/surface-attachments';
+import { createMemo, createResource, createSignal, For, Show, untrack } from 'solid-js';
+import { mappingImage } from '../../platform/projects/mapping-image';
 import type { PlanarSurface } from '../../platform/projects/planar-types';
 import { SurfaceMeasurements } from './SurfaceMeasurements';
 import { createSurfaceWorkspaceData } from './createSurfaceWorkspaceData';
@@ -31,7 +29,12 @@ export function SurfaceWorkspace(props: SurfaceWorkspaceProps) {
   const c = () => projectCopy[props.language];
   const view = () => surfaceCopy[props.language];
   const draw = createMemo(() => drawingCopy(props.language));
-  const [selected, setSelected] = createSignal<string>();
+  const requestedReference = new URLSearchParams(location.search).get('align');
+  const initialReference = untrack(() => {
+    if (requestedReference === mappingImage(props.surface)?.id) return;
+    return props.surface.images.find(({ id }) => id === requestedReference)?.id;
+  });
+  const [selected, setSelected] = createSignal(initialReference);
   const [mode, setMode] = createSignal<'photo' | 'drawing' | 'checkpoint'>('photo');
   const [checkpointStarted, setCheckpointStarted] = createSignal(false);
   const drawing = () => mode() === 'drawing';
@@ -48,7 +51,7 @@ export function SurfaceWorkspace(props: SurfaceWorkspaceProps) {
       images().findIndex((image) => image.id === selected()),
     );
   const photo = () => images()[index()];
-  const { reference, assessment, saveSurface, withAssessment, recovery } =
+  const { reference, assessment, saveSurface, withAssessment, recovery, saveImages } =
     createSurfaceWorkspaceData(props);
   const role = () =>
     photo()?.role === 'reference'
@@ -88,23 +91,6 @@ export function SurfaceWorkspace(props: SurfaceWorkspaceProps) {
       state,
       (next, write) => saveSurface({ ...withAssessment(next), checkpoints }, undefined, write),
     );
-  // Under the caller's save guard; the open journal is replaced by the carried one (#67).
-  const saveImages = async (images: Attachment[], attachment?: PendingAttachment) => {
-    const documents = props.vault.projects();
-    const { changes, journals } = await changeSurfaceImages(
-      (ref) => documents.readJournal(ref),
-      { project: props.project.id, surface: props.surface.id },
-      props.surface,
-      images,
-    );
-    await saveSurface(
-      changes,
-      attachment,
-      journals.map(({ write }) => write),
-    );
-    for (const { write, journal } of journals)
-      recovery.carried(write.ref.source, write.expected + 1, journal);
-  };
   // Photo setup and drawing: one compact picker row, so the canvas starts near the top.
   const compact = () => mode() !== 'checkpoint';
   return (
@@ -255,6 +241,7 @@ export function SurfaceWorkspace(props: SurfaceWorkspaceProps) {
               project={props.project.id}
               photo={key.split('/')[0] || undefined}
               role={role()}
+              openAlignment={!!initialReference && photo()?.id === initialReference}
               reference={reference()?.id}
               copy={view()}
               unit={imperial() ? 'in' : 'cm'}

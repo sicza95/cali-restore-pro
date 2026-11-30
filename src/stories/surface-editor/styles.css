@@ -6,6 +6,12 @@
   background-size: 24px 24px;
 }
 
+.surface-editor-story-photo {
+  background-image: url('/photos/painted-plaster.png');
+  background-repeat: no-repeat;
+  background-size: contain;
+}
+
 .surface-editor-story-history {
   margin: 16px;
   padding-inline-start: 24px;

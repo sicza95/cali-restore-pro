@@ -30,3 +30,7 @@ export const PortraitOpaque: Story = {
 };
 export const LandscapeEmptyImage: Story = { args: { initialEmpty: true } };
 export const PortraitEmptyImage: Story = { ...LandscapeEmptyImage, globals: portrait };
+export const LandscapeSingleImage: Story = { args: { initialImage: 'single' } };
+export const PortraitSingleImage: Story = { ...LandscapeSingleImage, globals: portrait };
+export const LandscapeReferenceImages: Story = { args: { initialImage: 'references' } };
+export const PortraitReferenceImages: Story = { ...LandscapeReferenceImages, globals: portrait };

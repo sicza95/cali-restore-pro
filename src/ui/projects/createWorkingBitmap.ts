@@ -1,4 +1,4 @@
-import { createEffect, createSignal, on, onCleanup, untrack } from 'solid-js';
+import { createEffect, createMemo, createSignal, on, onCleanup, untrack } from 'solid-js';
 import type { LocalVault } from '../../platform/vault/vault';
 
 /**
@@ -11,6 +11,7 @@ export function createWorkingBitmap(
   id: () => string | undefined,
 ) {
   const [bitmap, setBitmap] = createSignal<ImageBitmap>();
+  const source = createMemo(id);
   const access = untrack(() => vault.accessSignal());
   let controller: AbortController | undefined;
   const release = () => {
@@ -25,7 +26,7 @@ export function createWorkingBitmap(
     release();
   });
   createEffect(
-    on(id, (current) => {
+    on(source, (current) => {
       release();
       if (!current || access.aborted) return;
       const request = new AbortController();

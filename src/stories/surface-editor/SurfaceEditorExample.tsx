@@ -3,8 +3,9 @@ import { LayerPanel, SurfaceEditor } from '../../ui';
 import type { EditorLayer, LayerId, SaveState } from '../../ui';
 import { drawingCopy } from '../../ui/editor/drawing-review/copy';
 import { workspaceCopy } from '../../ui/editor/drawing-review/workspace-copy';
-import { modeButtons, surfaceEditorControl } from '../../ui/editor/surface-editor/constants';
+import { modeButtons } from '../../ui/editor/surface-editor/constants';
 import { surfaceEditorCopy } from '../../ui/editor/surface-editor/copy';
+import { ImageMode } from '../../ui/editor/surface-editor/image-mode/ImageMode';
 import type {
   Insets,
   SurfaceEditorMode,
@@ -19,6 +20,7 @@ export function SurfaceEditorExample(props: {
   initialDrawer?: boolean;
   initialPanel?: SurfaceEditorPanel;
   initialEmpty?: boolean;
+  initialImage?: 'single' | 'references';
   saveState?: SaveState;
 }) {
   const lang = () => props.language ?? 'en';
@@ -27,7 +29,15 @@ export function SurfaceEditorExample(props: {
   const surfaces = () => ['1', '2'].map((id) => ({ id, name: `${c().surfaces} · ${id}` }));
   const [surface, setSurface] = createSignal('1');
   const [mode, setMode] = createSignal<SurfaceEditorMode>(
-    untrack(() => props.initialEmpty) ? 'image' : 'brush',
+    untrack(() => props.initialEmpty || props.initialImage) ? 'image' : 'brush',
+  );
+  const [image, setImage] = createSignal(
+    untrack(() => (props.initialEmpty ? undefined : 'North wall.jpg')),
+  );
+  const [references, setReferences] = createSignal(
+    untrack(() =>
+      props.initialImage === 'references' ? ['Side view.jpg', 'Upper detail.jpg'] : [],
+    ),
   );
   const [panel, setPanel] = createSignal(untrack(() => props.initialPanel));
   const [drawer, setDrawer] = createSignal(!!untrack(() => props.initialDrawer));
@@ -60,15 +70,15 @@ export function SurfaceEditorExample(props: {
         language={lang()}
         mode={mode()}
         onMode={setMode}
-        enabledModes={props.initialEmpty ? ['image'] : modes}
+        enabledModes={image() ? modes : ['image']}
         undo={{
           label: `${draw().undo} · ${draw().stroke} · ${draw().phase}`,
-          disabled: !!props.initialEmpty || !stroke(),
+          disabled: !image() || !stroke(),
           onUndo: () => setStroke(false),
         }}
         redo={{
           label: `${draw().redo} · ${draw().stroke} · ${draw().phase}`,
-          disabled: !!props.initialEmpty || stroke(),
+          disabled: !image() || stroke(),
           onRedo: () => setStroke(true),
         }}
         panel={panel()}
@@ -76,7 +86,7 @@ export function SurfaceEditorExample(props: {
         layersPanel={
           <LayerPanel
             copy={workspaceCopy(lang())}
-            empty={props.initialEmpty}
+            empty={!image()}
             tree
             layers={layers()}
             active={active()}
@@ -89,6 +99,25 @@ export function SurfaceEditorExample(props: {
             <li>{stroke() ? `${draw().stroke} · ${draw().phase}` : draw().historyEmpty}</li>
           </ul>
         }
+        imagePanel={() => (
+          <ImageMode
+            language={lang()}
+            mapping={image()}
+            references={references()}
+            fileName={(id) => Promise.resolve(id)}
+            onMapping={(file) => {
+              setImage(file.name);
+              setMode('crop');
+            }}
+            onReference={(file) =>
+              setReferences((current) => [...new Set([...current, file.name])])
+            }
+            onDelete={() => setImage(undefined)}
+            onCancelImport={() => undefined}
+            alignHref={() => '#surface-editor-story'}
+          />
+        )}
+        emptyImage={!image() && !references().length}
         saveState={props.saveState ?? 'saved'}
         drawerOpen={drawer()}
         onDrawer={setDrawer}
@@ -111,7 +140,10 @@ export function SurfaceEditorExample(props: {
         canvas={
           <div
             data-surface-canvas
-            classList={{ 'surface-editor-story-canvas': !props.initialEmpty }}
+            classList={{
+              'surface-editor-story-canvas': !!image(),
+              'surface-editor-story-photo': !!image() && !!props.initialImage,
+            }}
             style={{
               'background-position': `${(insets().left - insets().right) / 2}px ${(insets().top - insets().bottom) / 2}px`,
             }}
@@ -119,18 +151,7 @@ export function SurfaceEditorExample(props: {
         }
         onInsets={setInsets}
       >
-        {props.initialEmpty && (
-          <>
-            <p>{c().uploadImageHelp}</p>
-            <a
-              class="surface-editor-link"
-              href="#surface-editor-story"
-              data-control-id={surfaceEditorControl('image.upload')}
-            >
-              {c().uploadImage}
-            </a>
-          </>
-        )}
+        {mode() === 'crop' && <p role="status">{c().modeUnavailable}</p>}
       </SurfaceEditor>
     </div>
   );

@@ -43,6 +43,8 @@ export function SurfaceEditor(props: SurfaceEditorProps) {
           copy={copy()}
           layers={props.layersPanel}
           history={props.historyPanel}
+          image={props.mode === 'image' ? props.imagePanel : undefined}
+          emptyImage={props.emptyImage}
           inert={props.drawerOpen}
           panelRef={(element) => (panel = element)}
         />

@@ -1,0 +1,130 @@
+.surface-image-mode,
+.surface-image-dialog {
+  color: var(--cr-ink);
+}
+
+.surface-image-mode {
+  display: grid;
+  gap: 18px;
+  padding: 16px;
+}
+
+.surface-image-mode section + section {
+  padding-block-start: 16px;
+  border-block-start: 1px solid var(--cr-rule);
+}
+
+.surface-image-mode h2 {
+  margin: 0;
+  font-size: 1rem;
+}
+
+.surface-image-mode p {
+  margin-block: 8px 12px;
+}
+
+.surface-image-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.surface-image-mode :is(button, summary, a),
+.surface-image-dialog button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-inline-size: var(--cr-touch);
+  min-block-size: var(--cr-touch);
+  padding: 6px 10px;
+  border: 1px solid var(--cr-border);
+  border-radius: var(--cr-radius);
+  background: var(--cr-surface);
+  color: var(--cr-ink);
+  font: inherit;
+  cursor: pointer;
+}
+
+.surface-image-mode :is(button, summary, a):hover,
+.surface-image-dialog button:hover {
+  background: var(--cr-hover);
+}
+
+.surface-image-mode .surface-image-primary {
+  border-color: var(--cr-accent);
+  font-weight: 650;
+}
+
+.surface-image-mode .surface-image-danger,
+.surface-image-dialog .surface-image-danger {
+  color: var(--cr-negative);
+}
+
+.surface-image-mode button:disabled,
+.surface-image-dialog button:disabled {
+  cursor: default;
+  opacity: 0.5;
+}
+
+.surface-image-mode :is(a, button, summary):focus-visible,
+.surface-image-dialog button:focus-visible {
+  outline: var(--cr-focus-width) solid var(--cr-accent);
+  outline-offset: -2px;
+}
+
+.surface-image-name {
+  overflow-wrap: anywhere;
+}
+
+.surface-image-list {
+  display: grid;
+  gap: 6px;
+  padding: 0;
+  list-style: none;
+}
+
+.surface-image-list li {
+  position: relative;
+}
+
+.surface-image-list li > span {
+  display: block;
+  padding-block: 12px;
+  padding-inline-end: calc(var(--cr-touch) + 8px);
+}
+
+.surface-image-list details {
+  display: grid;
+  justify-items: end;
+}
+
+.surface-image-list summary {
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline-end: 0;
+}
+
+.surface-image-list summary::-webkit-details-marker {
+  display: none;
+}
+
+.surface-image-list :is(details > a, details > p) {
+  margin-block: 6px 0;
+}
+
+.surface-image-dialog {
+  inline-size: min(28rem, calc(100% - 32px));
+}
+
+.surface-image-impact {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 8px 16px;
+}
+
+.surface-image-impact dd {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}

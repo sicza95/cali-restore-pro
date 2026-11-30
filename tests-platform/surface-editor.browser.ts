@@ -1,3 +1,4 @@
+import { readFile } from 'node:fs/promises';
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
 import { orientedJpeg } from './fixtures/images';
@@ -21,10 +22,10 @@ async function signedIn(page: Page) {
 }
 
 /** A saved project with one surface whose mapping image has a measured assessment. */
-async function editorPath(page: Page) {
+async function editorPath(page: Page, fixture: 'measured' | 'empty' | 'impact' = 'measured') {
   await page.goto('/projects');
   return page.evaluate(
-    async ({ owner, jpeg }) => {
+    async ({ owner, jpeg, fixture }) => {
       const load = (path: string): Promise<unknown> => import(path);
       const { LocalVault } = (await load(
         '/src/platform/vault/vault.ts',
@@ -40,6 +41,11 @@ async function editorPath(page: Page) {
         await vault.openWithoutKey();
         const project = newProject('Editor fixture', 'Wall', 'North face', 'EUR');
         const surface = project.objects[0]!.surfaces[0]!;
+        const path = `/projects/${project.id}/surfaces/${surface.id}/edit`;
+        if (fixture === 'empty') {
+          await localProjects(vault).save(project);
+          return path;
+        }
         const image = await vault
           .files()
           .stage(
@@ -47,16 +53,172 @@ async function editorPath(page: Page) {
             new File([new Uint8Array(jpeg)], 'synthetic.jpg', { type: 'image/jpeg' }),
           );
         surface.images = [{ id: image.id, role: 'mapping' }];
-        surface.assessments = [measuredAssessments(image.id).current];
+        const measured = measuredAssessments(image.id);
+        surface.assessments = [measured.current];
+        if (fixture === 'impact') {
+          surface.checkpoints = [measured.checkpoint];
+          surface.cover = { assetId: image.id };
+          project.objects[0]!.cover = { assetId: image.id };
+          project.cover = { assetId: image.id };
+        }
         const saved = await localProjects(vault).save(project);
-        return `/projects/${saved.id}/surfaces/${surface.id}/edit`;
+        if (fixture === 'impact') {
+          const { emptyJournal, journalHead, journalText } = (await load(
+            '/src/platform/projects/surface-journal.ts',
+          )) as typeof import('../src/platform/projects/surface-journal');
+          const assessment = saved.objects[0]!.surfaces[0]!.assessments![0];
+          await vault.projects().saveJournal(
+            {
+              ref: { project: project.id, surface: surface.id, source: image.id },
+              expected: 0,
+              text: journalText({
+                ...emptyJournal(),
+                head: await journalHead(assessment),
+                drafts: [
+                  {
+                    layer: 2,
+                    undone: [],
+                    pending: [
+                      {
+                        id: 1,
+                        action: 'stroke',
+                        points: [{ at: [20, 20] }],
+                        closed: false,
+                        operation: 'add',
+                        width: 2,
+                        region: [],
+                      },
+                    ],
+                  },
+                ],
+              }),
+            },
+            saved.revision,
+          );
+        }
+        return path;
       } finally {
         vault.close();
       }
     },
-    { owner, jpeg: Array.from(orientedJpeg) },
+    { owner, jpeg: Array.from(orientedJpeg), fixture },
   );
 }
+
+const imageControl = (page: Page, key: string) => editor(page, `surface.editor.image.${key}`);
+
+async function chooseImage(page: Page, action: string, name: string, buffer = orientedJpeg) {
+  const [picker] = await Promise.all([
+    page.waitForEvent('filechooser'),
+    imageControl(page, action).click(),
+  ]);
+  await picker.setFiles({
+    name,
+    mimeType: name.endsWith('.png') ? 'image/png' : 'image/jpeg',
+    buffer,
+  });
+}
+
+async function expectImageTools(page: Page, enabled: boolean) {
+  for (const mode of ['crop', 'measure', 'brush', 'pen']) {
+    const button = editor(page, `surface.editor.mode.${mode}`);
+    if (enabled) await expect(button).toBeEnabled();
+    else await expect(button).toBeDisabled();
+  }
+}
+
+for (const viewport of viewports) {
+  test(`Image mode states and reference alignment (${viewport.name})`, async ({ page }, info) => {
+    test.setTimeout(90_000);
+    await page.setViewportSize(viewport);
+    await signedIn(page);
+    const path = await editorPath(page, 'empty');
+    await page.goto(path);
+    await expectImageTools(page, false);
+    await expect(imageControl(page, 'upload')).toBeVisible();
+    await page.screenshot({ path: info.outputPath(`image-empty-${viewport.name}.png`) });
+
+    const sample = await readFile(new URL('../public/photos/painted-plaster.png', import.meta.url));
+    await chooseImage(page, 'upload', 'painted-plaster.png', sample);
+    await expect(editor(page, 'surface.editor.mode.crop')).toHaveAttribute('aria-pressed', 'true');
+    await expect(page).toHaveURL(path);
+    await expectImageTools(page, true);
+    await editor(page, 'surface.editor.mode.image').click();
+    await expect(page.getByText('painted-plaster.png', { exact: true })).toBeVisible();
+    await expect(page.getByText('No reference images.')).toBeVisible();
+    const painted = () =>
+      page.locator('.cr-surface-render').evaluate((element: HTMLCanvasElement) => {
+        const pixels = element
+          .getContext('2d')!
+          .getImageData(0, 0, element.width, element.height).data;
+        return pixels.some((value, index) => index % 4 === 3 && value > 0);
+      });
+    await expect.poll(painted).toBe(true);
+    await page.screenshot({ path: info.outputPath(`image-single-${viewport.name}.png`) });
+
+    await chooseImage(page, 'reference.upload', 'reference.jpg');
+    await expect(page.getByText('reference.jpg', { exact: true })).toBeVisible();
+    const menu = imageControl(page, 'reference.more');
+    await expect(menu).toHaveAccessibleName('Actions for reference.jpg');
+    for (const control of [imageControl(page, 'replace'), imageControl(page, 'delete'), menu]) {
+      const box = (await control.boundingBox())!;
+      expect(box.height).toBeGreaterThanOrEqual(touchTarget);
+      expect(box.width).toBeGreaterThanOrEqual(touchTarget);
+    }
+    await menu.focus();
+    await page.keyboard.press('Enter');
+    await expect(imageControl(page, 'reference.align')).toBeVisible();
+    await expect.poll(painted).toBe(true);
+    await page.screenshot({ path: info.outputPath(`image-references-${viewport.name}.png`) });
+    await page.keyboard.press('Escape');
+    await expect(imageControl(page, 'reference.align')).toBeHidden();
+    await expect(menu).toBeFocused();
+    await menu.click();
+    await imageControl(page, 'reference.align').click();
+    await expect(page).toHaveURL(/\?align=/);
+    await expect(editor(page, 'surface.review.align')).toHaveAttribute('aria-pressed', 'true');
+    await expect(editor(page, 'surface.review.auto')).toBeEnabled();
+    await expect(editor(page, 'surface.review.manualPairs')).toBeVisible();
+  });
+}
+
+test('a reviewed mapping replacement clears the old geometry and deletion re-enables upload', async ({
+  page,
+}) => {
+  test.setTimeout(90_000);
+  await page.setViewportSize(viewports[0]);
+  await signedIn(page);
+  const path = await editorPath(page, 'impact');
+  await page.goto(path);
+  const imageMode = editor(page, 'surface.editor.mode.image');
+  await imageMode.click();
+  await expect(page.getByText('synthetic.jpg')).toBeVisible();
+  const confirm = imageControl(page, 'confirm');
+  const counts = page.getByRole('dialog').locator('dd');
+  const remove = imageControl(page, 'delete');
+  await remove.click();
+  await expect(counts).toHaveText(['3', '1', '1']);
+  await page.keyboard.press('Escape');
+  await expect(confirm).toBeHidden();
+  await expect(remove).toBeFocused();
+  await expect(page.getByText('synthetic.jpg')).toBeVisible();
+
+  await chooseImage(page, 'replace', 'replacement.jpg');
+  await expect(counts).toHaveText(['3', '1', '1']);
+  await confirm.click();
+  await expect(editor(page, 'surface.editor.mode.crop')).toHaveAttribute('aria-pressed', 'true');
+  await page.reload();
+  await imageMode.click();
+  await expect(page.getByText('replacement.jpg')).toBeVisible();
+  await expect(page.getByText('synthetic.jpg')).toHaveCount(0);
+  await remove.click();
+  await expect(counts).toHaveText(['0', '0', '0']);
+  await confirm.click();
+  await expect(imageControl(page, 'upload')).toBeVisible();
+  await page.reload();
+  await expect(imageControl(page, 'upload')).toBeVisible();
+  await expectImageTools(page, false);
+});
 
 const editor = (page: Page, id: string) => page.locator(`[data-control-id="${id}"]`);
 

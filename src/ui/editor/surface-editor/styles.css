@@ -273,6 +273,16 @@
   }
 }
 
+.surface-editor-panel[data-empty-image] {
+  z-index: 1;
+  grid-area: 1 / 1 / 2 / 2;
+  place-self: center;
+  inline-size: min(100%, 30rem);
+  block-size: auto;
+  border-radius: var(--cr-panel-radius);
+  text-align: center;
+}
+
 @keyframes surface-editor-bar-in {
   from {
     opacity: 0;

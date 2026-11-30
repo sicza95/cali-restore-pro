@@ -1,4 +1,5 @@
 import {
+  createEffect,
   createMemo,
   createResource,
   createSignal,
@@ -38,6 +39,7 @@ export function SurfaceReviewAdapter(props: {
   reference?: string;
   copy: SurfaceCopy;
   role?: 'main' | 'detail' | 'reference';
+  openAlignment?: boolean;
   unit: 'cm' | 'in';
   state?: PlanarSurface;
   busy: boolean;
@@ -92,7 +94,7 @@ export function SurfaceReviewAdapter(props: {
   const toolButtons: Partial<Record<ReviewTool, HTMLButtonElement>> = {};
   const unavailable = (key: ReviewTool) => {
     if (!size()) return props.photo ? props.copy.previewUnavailable : props.copy.empty;
-    if (key === 'align' && (props.role !== 'detail' || !props.reference))
+    if (key === 'align' && (props.role === 'main' || !props.reference))
       return props.copy.alignmentUnavailable;
     if (key === 'calibrate' && props.role !== 'main') return props.copy.calibrationUnavailable;
     return '';
@@ -108,6 +110,14 @@ export function SurfaceReviewAdapter(props: {
     setOriginal(false);
     setCompare(false);
     setTool(key);
+  }
+  if (untrack(() => props.openAlignment)) {
+    let opened = false;
+    createEffect(() => {
+      if (opened || unavailable('align')) return;
+      opened = true;
+      untrack(() => select('align'));
+    });
   }
   function close() {
     const key = tool();
