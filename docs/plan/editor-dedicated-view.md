@@ -87,3 +87,27 @@ The owner accepted the layer purpose model, the glass amendment and the defaults
 - **Reference image mapping** reuses today's manual and automatic alignment inside the new frame. A redesign is later work.
 - **Keyboard:** B brush, E eraser, P pen, Enter applies, Esc discards, Delete removes the selection. All canvas edits have DOM or number equivalents, and layers have a Move menu.
 - **Reduced motion:** chrome, blur, flip and rotate animations become short fades.
+
+## Rendering spike results (#158, 30 November 2026)
+
+Spec: `tests-platform/editor-perf.browser.ts` in the `#50` perf profile (`npm run test:perf`, results in `perf-results/editor.json`). It opens the dedicated editor at device pixel ratio 2 over a synthetic 4K (3840 × 2160) and 8K (8192 × 4096) mapping image, opens the glass History panel over the canvas, throttles the CPU 6× (CDP `Emulation.setCPUThrottlingRate`), and records the `requestAnimationFrame` interval during a 90-point brush stroke and six two-finger pinches (CDP touch events). Windows 11, i7-12800H, Chrome 158, Vite dev server.
+
+| Image | Viewport   | Idle p95 | Stroke p95 | Pinch p95 | Commit after stroke |
+| ----- | ---------- | -------- | ---------- | --------- | ------------------- |
+| 4K    | 1194 × 834 | 18.4 ms  | 53.4 ms    | 89.5 ms   | 685 ms              |
+| 4K    | 834 × 1194 | 18.3 ms  | 52.6 ms    | 88.5 ms   | 644 ms              |
+| 8K    | 1194 × 834 | 18.3 ms  | 53.1 ms    | 89.0 ms   | 438 ms              |
+| 8K    | 834 × 1194 | 18.7 ms  | 71.1 ms    | 106 ms    | 414 ms              |
+
+**The 20 ms gate is not met.** Before the fixes below, the same run measured 88 ms (stroke) and 107 ms (pinch) at 4K landscape. Follow-up: #171.
+
+What the spike established:
+
+- **Budget held:** both canvases together use 30.4 MiB at DPR 2 in both orientations (cap 32 MiB). The working image proxy is at most 1536 px wide, so 4K and 8K cost the same.
+- **Not the cost:** glass. With the panel opaque, and with DPR 1, the numbers did not change. An opaque or DPR 1 fallback would not help, so neither is switched on automatically.
+- **The cost is main-thread work per frame.** A control page that clears and redraws a full DPR 2 canvas on every pointer event stays at 18 ms under the same throttle; one DOM text change per frame raises its pinch p95 to 36 ms. Chrome's own commit, paint and compositor work is about 20 ms a frame under the throttle once anything in the DOM changes, and the editor's JavaScript (pointer handling, camera, both canvas paints) adds about 22 ms.
+- **Fixed in the spike:** the live brush preview strokes the centre line with round joins instead of filling a disk and strip per sample (about 35 ms a frame); token colours are read once per theme instead of by `getComputedStyle` every frame; the zoom readout updates at most every 200 ms with one cached `Intl.NumberFormat` (it changed text and `aria-label` 240 times in a pinch); the pointer handler caches the canvas origin instead of forcing a layout on every move.
+- **Measurement traps:** reading the render canvas with `getImageData` moves it off the GPU and made every frame cost about 0.9 s, so the spec reads a 1 px copy. A sampling CPU profile (`Profiler.start`) weakens the CPU throttle and made frames look like 18 ms; the spec's `EDITOR_PERF_TRACE` knob writes timeline traces instead.
+- **Remaining:** the stroke commit stalls frames for 260–370 ms (polygon union and journal write), and the vault and sync loops run IndexedDB work during gestures.
+
+Fallback until #171 lands: none is switched on, because opaque panels and DPR 1 were measured and do not help. The candidates in #171 are compositor-only transforms of the last rendered frame during pan and pinch (repaint when the gesture settles), rendering both canvases from a worker through `OffscreenCanvas`, and deferring background vault work while a gesture is active. Physical iPad numbers (#49) decide whether the 6× desktop gate is too strict: a current iPad is faster than a 6×-throttled i7.

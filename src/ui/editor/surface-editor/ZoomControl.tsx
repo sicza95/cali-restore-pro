@@ -1,8 +1,11 @@
+import { createEffect, createMemo, createSignal, on, onCleanup, untrack } from 'solid-js';
 import type { Language } from '../../../platform/i18n/language';
 import { Icon } from '../../icon/Icon';
 import { control } from '../drawing-review/constants';
 import type { SurfaceEditorCopy } from './copy';
 import type { SurfaceEditorZoom } from './types';
+
+const readoutInterval = 200;
 
 export function ZoomControl(props: {
   zoom: SurfaceEditorZoom;
@@ -10,8 +13,30 @@ export function ZoomControl(props: {
   language: Language;
   inert: boolean;
 }) {
-  const percent = () =>
-    new Intl.NumberFormat(props.language, { style: 'percent' }).format(props.zoom.percent / 100);
+  // One formatter per language: building one per zoom step was the hottest call in a pinch (issue 158).
+  const format = createMemo(() => new Intl.NumberFormat(props.language, { style: 'percent' }));
+  // A pinch changes the zoom every frame. Each text change costs a layout and a paint, so the
+  // readout follows at most every 200 ms, showing the first and the last value of a burst.
+  const [shown, show] = createSignal(untrack(() => props.zoom.percent));
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const settle = () => {
+    timer = undefined;
+    if (shown() !== props.zoom.percent) {
+      show(props.zoom.percent);
+      timer = setTimeout(settle, readoutInterval);
+    }
+  };
+  createEffect(
+    on(
+      () => props.zoom.percent,
+      () => {
+        if (!timer) settle();
+      },
+      { defer: true },
+    ),
+  );
+  onCleanup(() => clearTimeout(timer));
+  const percent = () => format().format(shown() / 100);
   return (
     <div
       class="surface-editor-zoom cr-glass"

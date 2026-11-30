@@ -46,9 +46,18 @@ export function createSurfacePointer(options: PointerOptions) {
   let gesture: Gesture | undefined;
   let navigating = false;
 
+  // Reading the canvas rect on every move forces a layout after each DOM update (issue 158), so the
+  // origin is cached until the canvas resizes or the page scrolls.
+  let origin: { left: number; top: number } | undefined;
+  const moved = () => (origin = undefined);
+  const resized = new ResizeObserver(moved);
+  resized.observe(canvas);
+  window.addEventListener('resize', moved);
+  window.addEventListener('scroll', moved, { capture: true, passive: true });
+
   function local(event: { clientX: number; clientY: number }): Point {
-    const { left, top } = canvas.getBoundingClientRect();
-    return { x: event.clientX - left, y: event.clientY - top };
+    origin ??= canvas.getBoundingClientRect();
+    return { x: event.clientX - origin.left, y: event.clientY - origin.top };
   }
 
   function point(event: PointerEvent) {
@@ -254,6 +263,9 @@ export function createSurfacePointer(options: PointerOptions) {
     zoom,
     dispose: () => {
       canvas.removeEventListener('wheel', wheel);
+      resized.disconnect();
+      window.removeEventListener('resize', moved);
+      window.removeEventListener('scroll', moved, { capture: true });
       cancel();
     },
   };

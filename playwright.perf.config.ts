@@ -5,7 +5,7 @@ import { devOrigin, filesPorts } from './tests-platform/files-origins';
 // no retries, so a run measures one browser with nothing else on the page.
 export default defineConfig({
   testDir: 'tests-platform',
-  testMatch: ['perf-profile.browser.ts'],
+  testMatch: ['perf-profile.browser.ts', 'editor-perf.browser.ts'],
   workers: 1,
   retries: 0,
   reporter: 'list',

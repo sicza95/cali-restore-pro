@@ -67,6 +67,10 @@ The `Desktop perf profile (report only)` job in `.github/workflows/ci.yml` follo
 - **A raw mask cannot be exported at 8K.** `assertRawMask` caps the area at 32 Mpx, and 8192 × 4096 (33.5 Mpx) and 7680 × 4320 (33.2 Mpx) are over it. The profile exports 8000 × 4000, the largest 2:1 size under the cap.
 - **The main-thread JS heap peaks at about 245 MB during the import of a 13.8 MB JPEG** and returns to about 7 MB. It is the dominant peak of the flow and the first number to check on a device.
 
+## Surface editor under a 6× CPU throttle (#158)
+
+`tests-platform/editor-perf.browser.ts` runs in the same profile and writes `perf-results/editor.json`: the dedicated editor at DPR 2 over a 4K and an 8K image in both iPad orientations, with a brush stroke and a two-finger pinch under a 6× CPU throttle. The owner's gate until #49 is a p95 frame interval of at most 20 ms. CI runs the 8K case only. Results, causes and the follow-up are in [editor-dedicated-view.md](editor-dedicated-view.md#rendering-spike-results-158-30-november-2026). Knobs for diagnosis: `EDITOR_PERF_THROTTLE`, `EDITOR_PERF_DPR`, `EDITOR_PERF_IMAGES`, `EDITOR_PERF_VIEWPORTS`, `EDITOR_PERF_GLASS=opaque` and `EDITOR_PERF_TRACE=<prefix>`. Do not profile with a sampling CPU profile: it weakens the throttle.
+
 ## Bin catalog at 10,000 entries (synthetic, no budget)
 
 Issue #146, Bin B08. These are measurements, not budgets. They use synthetic in-memory entries, and no tighter budget is set until a device has been measured. Measured on 2026-11-29 on the same Windows laptop, in Playwright Chromium 158 against the Storybook dev server, in three runs while other test suites were running on the machine. Expect noise.

@@ -124,12 +124,13 @@ jobs:
           retention-days: 7
 
   # Report-only (#50): desktop Chromium profile of an 8K import, a zoom/pan/draw loop and an
-  # export. Never blocks a merge; the budgets are provisional until iPad numbers exist (#49).
+  # export, plus the surface editor stroke and pinch under a 6x CPU throttle (#158, 8K only here).
+  # Never blocks a merge; the budgets are provisional until iPad numbers exist (#49).
   # Method and budgets: docs/plan/perf-budgets.md.
   perf:
     name: Desktop perf profile (report only)
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     continue-on-error: true
     steps:
       - uses: actions/checkout@v7.0.1
@@ -140,6 +141,8 @@ jobs:
       - run: npm ci
       - run: npx playwright install --with-deps chromium
       - run: npm run test:perf
+        env:
+          EDITOR_PERF_IMAGES: 8K
       - name: Compare with budgets and baseline (warnings only)
         if: always()
         run: npm run perf:compare
@@ -148,7 +151,9 @@ jobs:
         uses: actions/upload-artifact@v7.0.2
         with:
           name: perf-profile
-          path: perf-results/profile.json
+          path: |
+            perf-results/profile.json
+            perf-results/editor.json
           retention-days: 14
 
   e2e:
