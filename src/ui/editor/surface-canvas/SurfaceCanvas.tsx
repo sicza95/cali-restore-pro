@@ -103,7 +103,7 @@ export function SurfaceCanvas(props: SurfaceCanvasProps) {
   });
   const ready = () => !!props.image && !!frame();
   const drawingMode = () => props.canDraw !== false && props.tools.brushing();
-  const canDraw = () => ready() && drawingMode() && !props.model.blocked();
+  const canDraw = () => ready() && drawingMode() && !props.model.drawBlocked();
   const layers = createMemo(() => visibleMaskLayers(props.model.layers()));
   const masks = createMemo(() => {
     const state = props.state;

@@ -62,8 +62,23 @@ export function createDrawingTools(review: DrawingReview, notify: (notice: 'chan
     if (review.layer().marks.length) activate('nodes');
     return true;
   }
-  async function stroke(points: Point[], width = brush().width) {
+  // Strokes are applied in order; one that ends while the previous is still saving waits for it
+  // instead of being dropped (issue 173). Brush or eraser is decided when the stroke ends.
+  let queue: Promise<unknown> = Promise.resolve();
+  async function idle() {
+    const until = Date.now() + 10_000;
+    while (review.busy() && Date.now() < until) await new Promise((done) => setTimeout(done, 25));
+  }
+  function stroke(points: Point[], width = brush().width) {
     const erase = tool() === 'eraser';
+    const run = queue.then(async () => {
+      await idle();
+      await acceptStroke(points, width, erase);
+    });
+    queue = run.catch(() => undefined);
+    return run;
+  }
+  async function acceptStroke(points: Point[], width: number, erase: boolean) {
     const action = erase ? 'erase' : 'stroke';
     if (
       await review.accept(

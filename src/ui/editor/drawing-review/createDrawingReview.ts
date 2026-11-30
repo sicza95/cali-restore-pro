@@ -57,8 +57,15 @@ export function createDrawingReview(options: {
   const draft = () => drafts()[selected()];
   const busy = () =>
     saving() || options.busy() || !options.journal() || !!options.journal()?.conflict;
-  const blocked = () =>
-    busy() || !options.region() || layer().locked || !layer().visible || layer().kind === 'folder';
+  /** True when the selected layer cannot take marks at all; a save in progress only delays them. */
+  const drawBlocked = () =>
+    !options.journal() ||
+    !!options.journal()?.conflict ||
+    !options.region() ||
+    layer().locked ||
+    !layer().visible ||
+    layer().kind === 'folder';
+  const blocked = () => busy() || drawBlocked();
 
   createEffect(
     on([layers, drafts, past, future], ([rows, pending, earlier, later]) => {
@@ -332,6 +339,7 @@ export function createDrawingReview(options: {
     drafts,
     draft,
     blocked,
+    drawBlocked,
     accept,
     commitDraft,
     discardDraft,
