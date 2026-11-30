@@ -1,0 +1,129 @@
+.brush-rail {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 4px;
+  color: var(--cr-ink);
+  border-radius: var(--cr-panel-radius);
+}
+
+.brush-rail button,
+.brush-bar button,
+.brush-settings summary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-inline-size: var(--cr-touch);
+  min-block-size: var(--cr-touch);
+  padding-inline: 9px;
+  border: 0;
+  border-radius: var(--cr-radius);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.brush-rail button[aria-pressed='true'],
+.brush-rail button:enabled:hover,
+.brush-bar button:enabled:hover,
+.brush-settings summary:hover,
+.brush-settings[open] summary {
+  background: var(--cr-selected);
+  color: var(--cr-accent);
+}
+
+.brush-rail button:disabled,
+.brush-bar button:disabled {
+  opacity: 0.55;
+}
+
+.brush-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 8px;
+  color: var(--cr-ink);
+  border-radius: var(--cr-panel-radius);
+}
+
+.brush-size-label {
+  white-space: nowrap;
+}
+
+.brush-size-range {
+  color: var(--cr-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.brush-bar .brush-size-slider {
+  flex: 1 1 8rem;
+  min-inline-size: 6rem;
+  max-inline-size: 20rem;
+  min-block-size: var(--cr-touch);
+  accent-color: var(--cr-accent);
+}
+
+/* Fields stay opaque on the glass bar (ADR 0012). */
+.brush-bar .brush-size-number,
+.brush-settings-panel input[type='number'] {
+  flex: none;
+  inline-size: 5.5em;
+  min-block-size: var(--cr-touch);
+  padding-inline: 8px;
+  background: var(--cr-surface);
+  color: var(--cr-ink);
+  border: 1px solid var(--cr-border);
+  border-radius: var(--cr-radius);
+  font: inherit;
+}
+
+.brush-settings {
+  position: relative;
+}
+
+.brush-settings summary {
+  list-style: none;
+}
+
+.brush-settings summary::-webkit-details-marker {
+  display: none;
+}
+
+.brush-settings-panel {
+  position: absolute;
+  inset-block-start: calc(100% + 8px);
+  inset-inline-end: 0;
+  z-index: 2;
+  display: grid;
+  gap: 4px;
+  min-inline-size: 16rem;
+  padding: 8px 12px;
+  border-radius: var(--cr-panel-radius);
+  box-shadow: var(--cr-shadow-floating);
+}
+
+.brush-settings-panel label {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-block-size: var(--cr-touch);
+}
+
+.brush-settings-panel input[type='checkbox'] {
+  inline-size: 22px;
+  block-size: 22px;
+  accent-color: var(--cr-accent);
+}
+
+.brush-draft-actions {
+  display: flex;
+  gap: 4px;
+  margin-inline-start: auto;
+}
+
+.brush-bar .brush-apply {
+  background: var(--cr-primary);
+  color: var(--cr-primary-ink);
+}

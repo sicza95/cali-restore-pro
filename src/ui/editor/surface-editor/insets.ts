@@ -2,6 +2,8 @@ import { onCleanup, onMount } from 'solid-js';
 import { portraitQuery } from './constants';
 import type { Insets } from './types';
 
+const railMargin = 12;
+
 export function editorInsets(
   top: number,
   right: number,
@@ -17,11 +19,12 @@ export function observeEditorInsets(
     panel: HTMLElement;
     contextual: HTMLElement;
     bottom: HTMLElement;
+    rail: HTMLElement;
   },
   report: (insets: Insets) => void,
 ) {
   onMount(() => {
-    const { bar, panel, contextual, bottom } = elements();
+    const { bar, panel, contextual, bottom, rail } = elements();
     const portrait = matchMedia(portraitQuery);
     let previous: Insets | undefined;
     const measure = () => {
@@ -33,10 +36,13 @@ export function observeEditorInsets(
         portrait.matches,
       );
       next.bottom += bottom.offsetHeight;
+      // The tool rail floats at the left edge with a margin on each side.
+      next.left = rail.hidden ? 0 : rail.offsetWidth + 2 * railMargin;
       if (
         previous?.top === next.top &&
         previous.right === next.right &&
-        previous.bottom === next.bottom
+        previous.bottom === next.bottom &&
+        previous.left === next.left
       )
         return;
       previous = next;
@@ -47,6 +53,7 @@ export function observeEditorInsets(
     observer.observe(panel);
     observer.observe(contextual);
     observer.observe(bottom);
+    observer.observe(rail);
     portrait.addEventListener('change', measure);
     measure();
     onCleanup(() => {

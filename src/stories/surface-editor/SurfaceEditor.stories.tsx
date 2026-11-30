@@ -1,4 +1,5 @@
 import type { Meta, StoryObj } from 'storybook-solidjs-vite';
+import { BrushEditorExample } from './BrushEditorExample';
 import { CropEditorExample } from './CropEditorExample';
 import { MeasureEditorExample } from './MeasureEditorExample';
 import { SurfaceEditorExample } from './SurfaceEditorExample';
@@ -40,3 +41,5 @@ export const LandscapeCrop: Story = { render: () => <CropEditorExample /> };
 export const PortraitCrop: Story = { ...LandscapeCrop, globals: portrait };
 export const LandscapeMeasure: Story = { render: () => <MeasureEditorExample selected /> };
 export const PortraitMeasure: Story = { ...LandscapeMeasure, globals: portrait };
+export const LandscapeBrush: Story = { render: () => <BrushEditorExample /> };
+export const PortraitBrush: Story = { ...LandscapeBrush, globals: portrait };

@@ -82,6 +82,15 @@ export const surfaceEditorControls = registerPlatformControls(
       ['length.x', 'Type the length of the horizontal scale line'],
       ['length.y', 'Type the length of the vertical scale line'],
     ].map(([id, action]) => [`measure.${id}`, `measure.${id}`, action!, 'Measure mode'] as const),
+    ...[
+      ['tool.brush', 'Pick the brush (B)'],
+      ['tool.eraser', 'Pick the eraser (E)'],
+      ['size.slider', 'Set the active tool size with a slider'],
+      ['size.number', 'Type the active tool size'],
+      ['settings', 'Open brush pressure, smoothing, outline and finger options'],
+      ['apply', 'Apply the brush draft (Enter)'],
+      ['discard', 'Discard the brush draft (Escape)'],
+    ].map(([id, action]) => [`brush.${id}`, `brush.${id}`, action!, 'Brush mode'] as const),
     ...cropAdjustments.flatMap(({ key }) =>
       (['slider', 'number', 'reset'] as const).map(
         (kind) =>

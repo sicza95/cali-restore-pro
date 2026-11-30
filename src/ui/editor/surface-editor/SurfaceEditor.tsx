@@ -16,8 +16,9 @@ export function SurfaceEditor(props: SurfaceEditorProps) {
   let panel!: HTMLElement;
   let contextual!: HTMLDivElement;
   let bottom!: HTMLDivElement;
+  let rail!: HTMLDivElement;
   observeEditorInsets(
-    () => ({ bar, panel, contextual, bottom }),
+    () => ({ bar, panel, contextual, bottom, rail }),
     (insets) => untrack(() => props.onInsets(insets)),
   );
 
@@ -65,6 +66,14 @@ export function SurfaceEditor(props: SurfaceEditorProps) {
           hidden={!props.bottomPanel}
         >
           {props.bottomPanel}
+        </div>
+        <div
+          class="surface-editor-rail"
+          ref={(element) => (rail = element)}
+          inert={props.drawerOpen}
+          hidden={!props.leftRail}
+        >
+          {props.leftRail}
         </div>
         <div class="surface-editor-content" inert={props.drawerOpen}>
           {props.children}

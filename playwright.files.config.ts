@@ -31,6 +31,7 @@ export default defineConfig({
     'projects.browser.ts',
     'surface-editor.browser.ts',
     'surface-editor-measure.browser.ts',
+    'surface-editor-brush.browser.ts',
     'project-browser.browser.ts',
     'bin.browser.ts',
     'bin-states.browser.ts',

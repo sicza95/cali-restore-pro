@@ -48,6 +48,8 @@ export type SurfaceEditorProps = {
   contextualBar?: JSX.Element;
   bottomPanel?: JSX.Element;
   onInsets: (insets: Insets) => void;
+  /** Mode tools floating at the left edge, such as Brush and Eraser. */
+  leftRail?: JSX.Element;
   /** Empty states and notices in the visible area over the canvas. */
   children?: JSX.Element;
 };

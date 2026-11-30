@@ -162,6 +162,13 @@
   background: var(--cr-surface);
 }
 
+.surface-editor-rail {
+  grid-area: 1 / 1 / 2 / 2;
+  place-self: center start;
+  margin: 12px;
+  pointer-events: auto;
+}
+
 .surface-editor-zoom {
   grid-area: 1 / 1 / 2 / 2;
   place-self: end;

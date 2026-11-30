@@ -1,4 +1,13 @@
-import { createEffect, createMemo, createSignal, createUniqueId, Show, untrack } from 'solid-js';
+import {
+  createEffect,
+  createMemo,
+  createSignal,
+  createUniqueId,
+  Match,
+  Show,
+  Switch,
+  untrack,
+} from 'solid-js';
 import { drawingFrame } from '../../platform/projects/drawing-region';
 import type { Units } from '../../platform/projects/types';
 import { drawingCopy } from '../editor/drawing-review/copy';
@@ -10,6 +19,8 @@ import { SurfaceCanvas } from '../editor/surface-canvas/SurfaceCanvas';
 import type { SurfaceZoomRequest } from '../editor/surface-canvas/types';
 import { modeButtons } from '../editor/surface-editor/constants';
 import { surfaceEditorCopy } from '../editor/surface-editor/copy';
+import { BrushBar, BrushRail } from '../editor/surface-editor/brush-mode/BrushControls';
+import { createBrushMode } from '../editor/surface-editor/brush-mode/createBrushMode';
 import { CropActions, CropAdjustments } from '../editor/surface-editor/crop-mode/CropControls';
 import { CropLeaveDialog } from '../editor/surface-editor/crop-mode/CropLeaveDialog';
 import { cropCopy } from '../editor/surface-editor/crop-mode/copy';
@@ -26,6 +37,7 @@ import { projectHref, surfaceEditorHref } from '../router/routes';
 import { createSurfaceWorkspaceData } from './createSurfaceWorkspaceData';
 import { createWorkingBitmap } from './createWorkingBitmap';
 import { createCropMode } from './surface-editor/createCropMode';
+import { createEditorKeys } from './surface-editor/createEditorKeys';
 import { createEditorSurface } from './surface-editor/createEditorSurface';
 import { SurfaceHistoryPanel, SurfaceLayersPanel } from './surface-editor/SurfaceEditorPanels';
 import type { SurfaceWorkspaceProps } from './surface-workspace-types';
@@ -38,8 +50,6 @@ import './surface-styles.css';
 
 const allModes = modeButtons.map(({ id }) => id);
 const imageOnly = ['image'] as const;
-const typing = (target: EventTarget | null) =>
-  target instanceof HTMLElement && !!target.closest('input, select, textarea, [contenteditable]');
 
 export function SurfaceEditorPage(props: SurfaceWorkspaceProps & { synced: boolean }) {
   const data = createSurfaceWorkspaceData(props);
@@ -110,9 +120,10 @@ export function SurfaceEditorPage(props: SurfaceWorkspaceProps & { synced: boole
     });
   }
   const tools = createDrawingTools(model, () => undefined);
+  const brush = createBrushMode(tools);
   // Brush/Eraser mode drives the brush tools; other modes keep the canvas navigable only.
   createEffect(() => {
-    if (mode() === 'brush' && !tools.brushing()) tools.activate('brush');
+    if (mode() === 'brush' && !tools.brushing()) brush.select('brush');
   });
   const image = createWorkingBitmap(
     untrack(() => props.vault),
@@ -142,33 +153,19 @@ export function SurfaceEditorPage(props: SurfaceWorkspaceProps & { synced: boole
   const undoDisabled = () => blocked() || !model.canStep(false);
   const redoDisabled = () => blocked() || !model.canStep(true);
 
-  /** Delete removes the selected scale line and Escape drops a line that has no length yet. */
-  function measureKey(event: KeyboardEvent) {
-    if (mode() !== 'measure' || typing(event.target)) return false;
-    if ((event.key === 'Delete' || event.key === 'Backspace') && measure.selected()) {
-      event.preventDefault();
-      void measure.remove();
-      return true;
-    }
-    if (event.key === 'Escape' && (measure.pending() || measure.selected())) {
-      event.preventDefault();
-      measure.discard();
-      return true;
-    }
-    return false;
-  }
-  function shortcut(event: KeyboardEvent) {
-    if (event.defaultPrevented || drawerOpen() || crop.leaving()) return;
-    if (crop.key(event) || measureKey(event)) return;
-    if (event.altKey || (!event.ctrlKey && !event.metaKey)) return;
-    if (event.target instanceof HTMLElement && event.target.closest('dialog')) return;
-    if (typing(event.target)) return;
-    const key = event.key.toUpperCase();
-    if (key !== 'Z' && key !== 'Y') return;
-    event.preventDefault();
-    const redo = key === 'Y' || event.shiftKey;
-    if (!(redo ? redoDisabled() : undoDisabled())) void model.step(redo);
-  }
+  const shortcut = createEditorKeys({
+    mode,
+    blocked: () => drawerOpen() || !!crop.leaving(),
+    crop,
+    measure,
+    model,
+    canStep: (redo) => !(redo ? redoDisabled() : undoDisabled()),
+    canBrush: () => !!reference() && !!state(),
+    brush: (tool) => {
+      selectMode('brush');
+      if (mode() === 'brush') brush.select(tool);
+    },
+  });
   const measuring = () => mode() === 'measure' && !!state();
 
   return (
@@ -203,36 +200,49 @@ export function SurfaceEditorPage(props: SurfaceWorkspaceProps & { synced: boole
         imagePanel={() => (
           <SurfaceImageMode {...props} data={data} onCrop={() => setMode('crop')} />
         )}
-        contextualBar={
-          <Show
-            when={crop.source()}
-            fallback={
-              <Show when={measuring()}>
-                <MeasureBar
-                  language={props.language}
-                  draft={measure}
-                  system={system()}
-                  inherited={inherited()}
-                  onSystem={(next) => void setSystem(next)}
-                  helpId={helpId}
-                />
-              </Show>
-            }
-          >
-            {(source) => (
-              <CropActions
-                language={props.language}
-                input={crop.input()!}
-                source={source()}
-                edit={crop.draft.edit}
-                busy={crop.draft.busy()}
-                panelOpen={crop.adjustments()}
-                togglePanel={() => crop.setAdjustments(true)}
-                apply={() => void crop.finish('apply')}
-                discard={() => void crop.finish('discard')}
-              />
-            )}
+        leftRail={
+          <Show when={mode() === 'brush' && state()}>
+            <BrushRail language={props.language} brush={brush} disabled={model.busy()} />
           </Show>
+        }
+        contextualBar={
+          <Switch>
+            <Match when={measuring()}>
+              <MeasureBar
+                language={props.language}
+                draft={measure}
+                system={system()}
+                inherited={inherited()}
+                onSystem={(next) => void setSystem(next)}
+                helpId={helpId}
+              />
+            </Match>
+            <Match when={mode() === 'brush' && state()}>
+              <BrushBar
+                language={props.language}
+                brush={brush}
+                tools={tools}
+                model={model}
+                drawCopy={draw()}
+                disabled={model.busy()}
+              />
+            </Match>
+            <Match when={crop.source()}>
+              {(source) => (
+                <CropActions
+                  language={props.language}
+                  input={crop.input()!}
+                  source={source()}
+                  edit={crop.draft.edit}
+                  busy={crop.draft.busy()}
+                  panelOpen={crop.adjustments()}
+                  togglePanel={() => crop.setAdjustments(true)}
+                  apply={() => void crop.finish('apply')}
+                  discard={() => void crop.finish('discard')}
+                />
+              )}
+            </Match>
+          </Switch>
         }
         bottomPanel={
           <Show when={crop.adjustments() && crop.source()}>
