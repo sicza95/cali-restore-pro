@@ -19,13 +19,22 @@ test('legacy preparation, calibration and layer identities survive an editor sav
   await openDetails(page);
   await drawingControl(page, 'brush.dot').click();
   await expect(undo).toHaveAccessibleName(/Brush stroke · Pigment loss/);
+  // Crop edits wait for the previous save, so let each step finish first.
+  const settled = () =>
+    expect(page.locator('.surface-editor-bar .cr-save')).not.toHaveAttribute(
+      'data-state',
+      /saving|draft/,
+    );
+  await settled();
   await control('mode.crop').click();
   await control('crop.flip').click();
   await control('crop.apply').click();
-  await expect(undo).toHaveAccessibleName(/Applied frame/);
+  // Applying a frame re-prepares the photo, which takes several seconds on slow runners.
+  await expect(undo).toHaveAccessibleName(/Applied frame/, { timeout: 30_000 });
   await undo.click();
   await expect(undo).toHaveAccessibleName(/Brush stroke · Pigment loss/);
   await expect(redo).toHaveAccessibleName(/Applied frame/);
+  await settled();
 
   await page.reload();
   await control('mode.measure').click();

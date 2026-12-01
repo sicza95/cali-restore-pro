@@ -101,6 +101,11 @@ test('the dedicated editor registers its keyboard-reachable controls', async ({ 
   await app('measure.length.y').fill('8');
   await app('measure.length.y').press('Enter');
   await expect(draw('history.undo')).toHaveAccessibleName(/Applied scale/);
+  // The first scale already set this label, so wait for the second one to save before undoing.
+  await expect(page.locator('.surface-editor-bar .cr-save')).not.toHaveAttribute(
+    'data-state',
+    /saving|draft/,
+  );
   await draw('history.undo').press('Enter');
   await expect(draw('history.redo')).toBeEnabled();
   await record();
@@ -143,8 +148,14 @@ test('the dedicated editor registers its keyboard-reachable controls', async ({ 
   await page.keyboard.press('Escape');
   await page.getByRole('button', { name: 'Layer properties · Folder' }).press('Enter');
   await record();
-  await draw('layer.expand').press('Enter');
-  await draw('layer.expand').press('Enter');
+  // Collapse and expand the folder, letting each toggle save before the next.
+  for (let toggle = 0; toggle < 2; toggle++) {
+    await draw('layer.expand').press('Enter');
+    await expect(page.locator('.surface-editor-bar .cr-save')).not.toHaveAttribute(
+      'data-state',
+      /saving|draft/,
+    );
+  }
   await page.getByRole('button', { name: 'Layer properties · Second condition' }).press('Enter');
 
   await activate('mode.pen');
