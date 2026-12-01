@@ -112,3 +112,33 @@ What the spike established:
 - **Remaining:** the stroke commit stalls frames for 260–370 ms (polygon union and journal write), and the vault and sync loops run IndexedDB work during gestures.
 
 Fallback until #171 lands: none is switched on, because opaque panels and DPR 1 were measured and do not help. The candidates in #171 are compositor-only transforms of the last rendered frame during pan and pinch (repaint when the gesture settles), rendering both canvases from a worker through `OffscreenCanvas`, and deferring background vault work while a gesture is active. Physical iPad numbers (#49) decide whether the 6× desktop gate is too strict: a current iPad is faster than a 6×-throttled i7.
+
+### Rendering follow-up (issue 171, 30 November 2026)
+
+The follow-up uses the issue 158 setup with Chrome 158.0.8127.37 on Windows 11, synthetic images, mocked sign-in, and local IndexedDB saves. Each image and viewport starts with a fresh project and journal. The save timing now starts before pointer release and ends one frame after Undo is enabled, which captures stalls missed by the earlier timing window.
+
+| 4K, 1194 × 834                                                     | Idle p95 (ms) | Stroke p95 (ms) | Pinch p95 (ms) | Release to saved (ms) | Worst release frame (ms) |
+| ------------------------------------------------------------------ | ------------: | --------------: | -------------: | --------------------: | -----------------------: |
+| Baseline, corrected release window                                 |          18.3 |           108.2 |          144.2 |                  3354 |                   2321.8 |
+| Compositor pan and pinch                                           |          18.3 |            72.1 |          160.8 |                  3552 |                   2359.5 |
+| Plus background vault and sync deferral                            |          35.1 |            89.4 |          143.8 |                  3993 |                   2446.2 |
+| Direct transfer to a single OffscreenCanvas worker, prototype      |          18.3 |            52.1 |          177.7 |                  3439 |                   2125.0 |
+| Native canvases with coalesced brush updates and less pointer work |          18.5 |            53.6 |          142.8 |                  1770 |                    837.1 |
+| Plus a worker for commit geometry, prototype                       |          18.6 |            54.1 |          143.3 |                  2191 |                    517.4 |
+
+- **Compositor navigation.** Pan and pinch transform both last-painted layers together, with an exact repaint when the gesture ends and bounded refreshes when it reveals clipped photo pixels. Crop, Measure, and Pen keep exact paints for screen-space controls. The diagnostic traces show 180 versus 63 pinch paints per canvas. Pinch layout time fell from 831.1 to 459.8 ms in the untraced runs while pinch frame p95 rose from 144.2 to 160.8 ms.
+- **Background deferral.** Scheduled vault retries and sync-status polling wait during pointer gestures. Foreground saves can finish. The 35.1 ms idle control confounds the measured effect of deferral on gesture p95.
+- **Pointer batching.** Brush cursor and preview updates share a batch, unchanged samples skip copying, and pinch uses the moved and stationary touch directly. With native canvases and 18.5 ms idle, stroke p95 was 53.6 ms and pinch p95 was 142.8 ms.
+- **OffscreenCanvas prototype.** A single worker painted both transferred canvases. Stroke p95 was 52.1 ms and pinch p95 rose to 177.7 ms. Transfer also removed the HTML canvas 2D context reads used by the visual regression suite. Production retains native canvases.
+- **Geometry worker prototype.** A worker created for the stroke ran the polygon union before the normal journal save. The worst release frame fell by 319.7 ms and total time to save increased by 421 ms versus the native pointer pass. The worker stayed experimental.
+
+Three isolated matrices completed. The table uses the first measurement for each case whose idle frame p95 matched the roughly 18 ms issue 158 control. The first run supplied both 4K rows and 8K portrait. The second supplied 8K landscape. Each case used 30.4 MiB across both canvas backing stores at DPR 2.
+
+| Image | Viewport   | Idle p95 (ms) | Stroke p95 (ms) | Pinch p95 (ms) | Release to saved (ms) | Worst release frame (ms) | 20 ms gate |
+| ----- | ---------- | ------------: | --------------: | -------------: | --------------------: | -----------------------: | ---------- |
+| 4K    | 1194 × 834 |          18.4 |            71.0 |          143.5 |                  4256 |                   2925.1 | Miss       |
+| 4K    | 834 × 1194 |          18.2 |            53.5 |          143.0 |                  2806 |                   1924.0 | Miss       |
+| 8K    | 1194 × 834 |          18.5 |            53.0 |          142.9 |                  2927 |                   1585.6 | Miss       |
+| 8K    | 834 × 1194 |          18.5 |            36.2 |          150.6 |                  3738 |                   2664.6 | Miss       |
+
+**All four cases missed the 20 ms gate.** Issue 158 measured about 53–71 ms for stroke and 88–106 ms for pinch with the same idle control. Stroke timing varied between repeats and pinch was slower in every case than in issue 158. The fresh issue 171 baseline already measured 144.2 ms for pinch. The traces show that pointer dispatch and browser style, paint, and compositor work still consume time across the gesture despite fewer canvas paints. Stroke release still combines polygon union with journal validation and writes.

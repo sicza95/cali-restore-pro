@@ -10,6 +10,7 @@ import { drawingCopy } from '../drawing-review/copy';
 import type { Point } from '../drawing-review/types';
 import { boundsCenter, fitCamera, prepareFrame, refitCamera } from './camera';
 import type { Camera } from './camera';
+import { cameraPresentation } from './camera-presentation';
 import { alignCropCamera, animateCrop, createCropCanvas } from './createCropCanvas';
 import { createMeasureCanvas } from './createMeasureCanvas';
 import { createSketchCanvas } from './createSketchCanvas';
@@ -40,8 +41,10 @@ function paintNextFrame(paint: FrameRequestCallback) {
 
 export function SurfaceCanvas(props: SurfaceCanvasProps) {
   let root!: HTMLDivElement;
+  let canvasLayer!: HTMLDivElement;
   let render!: HTMLCanvasElement;
   let ui!: HTMLCanvasElement;
+  let presentation: ReturnType<typeof cameraPresentation> | undefined;
   const resolution = createCanvasViewport(() => root);
   const frame = createMemo(() => props.state?.frame, undefined, { equals: sameFrame });
   const cropInput = () => props.crop?.input;
@@ -141,16 +144,25 @@ export function SurfaceCanvas(props: SurfaceCanvasProps) {
   createEffect(on(zoomPercent, (percent) => props.onZoom?.(percent)));
 
   onMount(() => {
+    presentation = cameraPresentation(
+      () => canvasLayer,
+      camera,
+      show,
+      () => !cropInput() && !props.measure && !props.sketch,
+    );
     const input = createSurfacePointer({
       canvas: ui,
+      surface: root,
       model: () => props.model,
       tools: () => props.tools,
-      camera,
+      camera: presentation.current,
       source,
       drawingMode,
       canDraw,
       ready,
       show,
+      moveCamera: presentation.move,
+      finishCamera: presentation.finish,
       fit: () => show(fit()),
       preview,
       cursor: setCursor,
@@ -174,10 +186,10 @@ export function SurfaceCanvas(props: SurfaceCanvasProps) {
       keydown: key,
     };
     for (const type in events)
-      ui.addEventListener(type, events[type as keyof typeof events] as EventListener);
+      root.addEventListener(type, events[type as keyof typeof events] as EventListener);
     onCleanup(() => {
       for (const type in events)
-        ui.removeEventListener(type, events[type as keyof typeof events] as EventListener);
+        root.removeEventListener(type, events[type as keyof typeof events] as EventListener);
       input.dispose();
     });
     createEffect(
@@ -209,6 +221,7 @@ export function SurfaceCanvas(props: SurfaceCanvasProps) {
     const committed = crop ? [] : masks();
     paintNextFrame(() => {
       const context = beginFrame(render, size);
+      presentation?.present(view);
       if (!context || !view || !photo || !image) return;
       context.save();
       context.clip(cropPath(view));
@@ -280,33 +293,40 @@ export function SurfaceCanvas(props: SurfaceCanvasProps) {
       }}
       class="cr-surface-canvas"
     >
-      <canvas
+      <div
         ref={(node) => {
-          render = node;
+          canvasLayer = node;
         }}
-        aria-hidden="true"
-        width={1}
-        height={1}
-        class="cr-surface-render"
-      />
-      <canvas
-        ref={(node) => {
-          ui = node;
-        }}
-        width={1}
-        height={1}
-        class="cr-surface-input"
-        classList={{
-          'cr-surface-input-brush': canDraw(),
-          'cr-surface-input-pan': ready() && (!!cropInput() || props.tools.tool() === 'hand'),
-          'cr-surface-input-measure': ready() && (!!props.measure || !!props.sketch),
-        }}
-        data-control-id={control('view.canvas')}
-        tabIndex={0}
-        aria-label={drawingCopy(props.language ?? 'en').reference}
-        aria-describedby={props.describedBy}
-        aria-keyshortcuts="Plus Equal Minus 0"
-      />
+        class="cr-surface-canvas-layer"
+      >
+        <canvas
+          ref={(node) => {
+            render = node;
+          }}
+          aria-hidden="true"
+          width={1}
+          height={1}
+          class="cr-surface-render"
+        />
+        <canvas
+          ref={(node) => {
+            ui = node;
+          }}
+          width={1}
+          height={1}
+          class="cr-surface-input"
+          classList={{
+            'cr-surface-input-brush': canDraw(),
+            'cr-surface-input-pan': ready() && (!!cropInput() || props.tools.tool() === 'hand'),
+            'cr-surface-input-measure': ready() && (!!props.measure || !!props.sketch),
+          }}
+          data-control-id={control('view.canvas')}
+          tabIndex={0}
+          aria-label={drawingCopy(props.language ?? 'en').reference}
+          aria-describedby={props.describedBy}
+          aria-keyshortcuts="Plus Equal Minus 0"
+        />
+      </div>
       <Show when={ready() && props.measure}>
         {(measure) => (
           <MeasureFields

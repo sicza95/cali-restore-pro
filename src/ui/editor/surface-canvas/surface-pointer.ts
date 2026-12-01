@@ -1,5 +1,7 @@
+import { batch } from 'solid-js';
 import { project } from '../../../platform/projects/planar-matrix';
 import type { Point as Pixel, SourceFrame } from '../../../platform/projects/planar-types';
+import { deferVaultBackgroundWork } from '../../../platform/vault/background-work';
 import { appendBrushSample, brushPressure } from '../drawing-review/brush-samples';
 import type { BrushStroke } from '../drawing-review/brush-samples';
 import {
@@ -13,7 +15,7 @@ import type { DrawingReview } from '../drawing-review/createDrawingReview';
 import type { DrawingTools } from '../drawing-review/createDrawingTools';
 import { asPercent, insideRegion } from '../drawing-review/drawing-document';
 import { drawingGestureHistory } from '../drawing-review/drawing-gesture-history';
-import { center, distance } from '../drawing-review/drawing-viewport';
+import { distance } from '../drawing-review/drawing-viewport';
 import type { Point } from '../drawing-review/types';
 import { boundsCenter, panBy, zoomAt } from './camera';
 import type { Camera } from './camera';
@@ -28,6 +30,7 @@ type Gesture =
 
 type PointerOptions = {
   canvas: HTMLCanvasElement;
+  surface: HTMLDivElement;
   model: () => DrawingReview;
   tools: () => DrawingTools;
   camera: () => Camera | undefined;
@@ -36,6 +39,8 @@ type PointerOptions = {
   canDraw: () => boolean;
   ready: () => boolean;
   show: (camera: Camera) => void;
+  moveCamera: (camera: Camera) => void;
+  finishCamera: () => void;
   fit: () => void;
   preview: (stroke?: BrushStroke) => void;
   cursor: (point?: Point) => void;
@@ -64,13 +69,15 @@ type PointerOptions = {
 const pixel = ({ x, y }: Point): Pixel => [x, y];
 
 export function createSurfacePointer(options: PointerOptions) {
-  const { canvas, camera, model, tools, show, preview, cursor } = options;
+  const { canvas, surface, camera, model, tools, show, preview, cursor, moveCamera, finishCamera } =
+    options;
   const crop = () => options.crop?.();
   const measure = () => options.measure?.();
   const sketch = () => options.sketch?.();
-  const navigate = (view: Camera) => {
+  const navigate = (view: Camera, move = false) => {
     const editor = crop();
     if (editor) editor.navigate(view);
+    else if (move) moveCamera(view);
     else show(view);
   };
   const history = drawingGestureHistory((redo) => {
@@ -80,27 +87,36 @@ export function createSurfacePointer(options: PointerOptions) {
   const touches = new Map<number, Point>();
   let gesture: Gesture | undefined;
   let navigating = false;
+  let resumeBackground: (() => void) | undefined;
+
+  function updateBackground() {
+    if (gesture || touches.size) resumeBackground ??= deferVaultBackgroundWork();
+    else {
+      resumeBackground?.();
+      resumeBackground = undefined;
+    }
+  }
 
   // Reading the canvas rect on every move forces a layout after each DOM update (issue 158), so the
   // origin is cached until the canvas resizes or the page scrolls.
   let origin: { left: number; top: number } | undefined;
   const moved = () => (origin = undefined);
   const resized = new ResizeObserver(moved);
-  resized.observe(canvas);
+  resized.observe(surface);
   window.addEventListener('resize', moved);
   window.addEventListener('scroll', moved, { capture: true, passive: true });
 
   function local(event: { clientX: number; clientY: number }): Point {
-    origin ??= canvas.getBoundingClientRect();
+    origin ??= surface.getBoundingClientRect();
     return { x: event.clientX - origin.left, y: event.clientY - origin.top };
   }
 
-  function point(event: PointerEvent) {
+  function point(position: Point) {
     const view = camera();
     const source = options.source();
     if (!view || !source) return;
     try {
-      const next = asPercent(project(view.cssToSource, pixel(local(event))), source);
+      const next = asPercent(project(view.cssToSource, pixel(position)), source);
       if (insideRegion(next, source, view.frame.crop) && model().contains(next)) return next;
     } catch {
       // The inverse can have a horizon off the prepared image.
@@ -118,11 +134,13 @@ export function createSurfacePointer(options: PointerOptions) {
     if (gesture) captured.push(gesture.id);
     touches.clear();
     navigating = false;
+    finishCamera();
     history.reset();
     crop()?.cancel();
     measure()?.cancel();
     sketch()?.cancel();
     clear();
+    updateBackground();
     for (const id of captured) if (canvas.hasPointerCapture(id)) canvas.releasePointerCapture(id);
   }
 
@@ -133,6 +151,7 @@ export function createSurfacePointer(options: PointerOptions) {
   }
 
   function down(event: PointerEvent) {
+    if (event.target !== canvas && event.target !== surface) return;
     if (!options.ready() || event.button !== 0 || !camera()) return;
     const { pointerId: id, pointerType } = event;
     const touch = pointerType === 'touch';
@@ -140,6 +159,7 @@ export function createSurfacePointer(options: PointerOptions) {
     if (touch) {
       if (gesture && !touches.has(gesture.id)) return;
       touches.set(id, position);
+      updateBackground();
       history.start(id, position, touches.size, event.timeStamp);
       capture(event);
       if (touches.size > 1) {
@@ -173,7 +193,7 @@ export function createSurfacePointer(options: PointerOptions) {
       cursor();
       gesture = { kind: 'pan', id, last: position };
     } else if (options.canDraw()) {
-      const next = point(event);
+      const next = point(position);
       if (next) {
         const sample = { ...next, pressure: brushPressure(brush, event) };
         const stroke = { points: [sample], width: brush.width };
@@ -183,23 +203,33 @@ export function createSurfacePointer(options: PointerOptions) {
       }
     }
     if (gesture && !touch) capture(event);
+    updateBackground();
   }
 
-  function pinch(view: Camera, event: PointerEvent, position: Point) {
-    const before = Array.from(touches.values()).slice(0, 2);
-    touches.set(event.pointerId, position);
+  function moveTouch(view: Camera, id: number, position: Point, before: Point) {
+    touches.set(id, position);
+    history.move(id, position);
     if (!navigating) return false;
-    const after = Array.from(touches.values()).slice(0, 2);
-    const factor =
-      before.length === 2
-        ? distance(after[0]!, after[1]!) / Math.max(1, distance(before[0]!, before[1]!))
-        : 1;
-    navigate(zoomAt(view, pixel(center(before)), factor, pixel(center(after))));
+    const ids = touches.keys();
+    const first = ids.next().value;
+    const second = ids.next().value;
+    if (second === undefined) {
+      navigate(panBy(view, [position.x - before.x, position.y - before.y]), true);
+    } else if (id === first || id === second) {
+      const other = touches.get(id === first ? second : first!)!;
+      const factor = distance(position, other) / Math.max(1, distance(before, other));
+      navigate(
+        zoomAt(view, [(before.x + other.x) / 2, (before.y + other.y) / 2], factor, [
+          (position.x + other.x) / 2,
+          (position.y + other.y) / 2,
+        ]),
+        true,
+      );
+    }
     return true;
   }
 
-  function ink(stroke: BrushStroke, event: PointerEvent, penUp = false) {
-    const next = point(event);
+  function ink(stroke: BrushStroke, event: PointerEvent, next: Point | undefined, penUp = false) {
     const source = options.source();
     if (next && source) appendBrushSample(stroke, next, source, tools().brush(), event, penUp);
   }
@@ -209,10 +239,8 @@ export function createSurfacePointer(options: PointerOptions) {
     if (!view || !options.ready()) return;
     const id = event.pointerId;
     const position = local(event);
-    if (touches.has(id)) {
-      history.move(id, position);
-      if (pinch(view, event, position)) return;
-    }
+    const before = touches.get(id);
+    if (before && moveTouch(view, id, position, before)) return;
     if (gesture?.id === id && gesture.kind === 'crop') {
       crop()?.move(pixel(position));
       return;
@@ -226,20 +254,26 @@ export function createSurfacePointer(options: PointerOptions) {
       return;
     }
     if (gesture?.id === id && gesture.kind === 'pan') {
-      navigate(panBy(view, [position.x - gesture.last.x, position.y - gesture.last.y]));
+      navigate(panBy(view, [position.x - gesture.last.x, position.y - gesture.last.y]), true);
       gesture.last = position;
       return;
     }
     if (!options.canDraw() || (gesture && gesture.id !== id) || navigating) return;
-    if (event.pointerType !== 'touch' || gesture?.kind === 'ink') {
-      const next = point(event);
+    const current = gesture?.kind === 'ink' ? gesture.stroke : undefined;
+    if (event.pointerType === 'touch' && !current) return;
+    const next = point(position);
+    batch(() => {
       cursor(next && { ...next, pressure: brushPressure(tools().brush(), event) });
-    }
-    if (gesture?.kind !== 'ink') return;
-    const { stroke } = gesture;
-    const coalesced = event.getCoalescedEvents?.();
-    for (const sample of coalesced?.length ? coalesced : [event]) ink(stroke, sample);
-    preview({ ...stroke, points: stroke.points.slice() });
+      if (!current) return;
+      const coalesced = event.getCoalescedEvents?.();
+      const last = current.points.at(-1);
+      if (coalesced?.length) {
+        for (const sample of coalesced) ink(current, sample, point(local(sample)));
+      } else {
+        ink(current, event, next);
+      }
+      if (current.points.at(-1) !== last) preview({ ...current, points: current.points.slice() });
+    });
   }
 
   function up(event: PointerEvent) {
@@ -248,21 +282,29 @@ export function createSurfacePointer(options: PointerOptions) {
       history.finish(touches.size, event.timeStamp, false);
     }
     if (!touches.size) {
-      if (navigating) crop()?.finish();
+      if (navigating) {
+        crop()?.finish();
+        finishCamera();
+      }
       navigating = false;
     }
     const completed = gesture;
-    if (completed?.id !== event.pointerId) return;
+    if (completed?.id !== event.pointerId) {
+      updateBackground();
+      return;
+    }
     if (completed.kind === 'crop' || completed.kind === 'pan') crop()?.finish();
+    if (completed.kind === 'pan') finishCamera();
     if (completed.kind === 'measure') measure()?.finish();
     if (completed.kind === 'sketch') sketch()?.finish();
     if (completed.kind === 'ink' && options.canDraw()) {
       const { stroke } = completed;
-      ink(stroke, event, true);
+      ink(stroke, event, point(local(event)), true);
       void tools().stroke(stroke.points, stroke.width);
     }
     clear();
-    if (event.pointerType === 'mouse' && options.canDraw()) cursor(point(event));
+    updateBackground();
+    if (event.pointerType === 'mouse' && options.canDraw()) cursor(point(local(event)));
   }
 
   function interrupted(event: PointerEvent) {
@@ -270,6 +312,7 @@ export function createSurfacePointer(options: PointerOptions) {
   }
 
   function wheel(event: WheelEvent) {
+    if (event.target !== canvas && event.target !== surface) return;
     const view = camera();
     if (!view || !options.ready() || event.defaultPrevented) return;
     const action = wheelAction(event, view.zoom);
@@ -330,7 +373,7 @@ export function createSurfacePointer(options: PointerOptions) {
     }
   }
 
-  canvas.addEventListener('wheel', wheel, { passive: false });
+  surface.addEventListener('wheel', wheel, { passive: false });
   return {
     cancel,
     down,
@@ -343,7 +386,7 @@ export function createSurfacePointer(options: PointerOptions) {
     key,
     zoom,
     dispose: () => {
-      canvas.removeEventListener('wheel', wheel);
+      surface.removeEventListener('wheel', wheel);
       resized.disconnect();
       window.removeEventListener('resize', moved);
       window.removeEventListener('scroll', moved, { capture: true });

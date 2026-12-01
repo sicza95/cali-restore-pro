@@ -1,3 +1,5 @@
+import { vaultBackgroundWorkDeferred } from './background-work';
+
 // Background retry for queued revisions: runs while online, backs off from 1 s to 60 s while
 // writes keep failing, and stops with the vault's signal. `wake` asks an active runner for an
 // immediate pass; it does nothing while no runner is started.
@@ -25,9 +27,10 @@ export function retryRunner(
     async function run() {
       try {
         if (stopped || !navigator.onLine) return;
+        if (defer()) return;
         if (!(await pending())) return;
         const csrf = await getCsrf();
-        if (stopped) return;
+        if (stopped || defer()) return;
         if (await retry(csrf)) {
           if (!stopped) schedule?.(delay);
           delay = Math.min(delay * 2, 60_000);
@@ -41,6 +44,11 @@ export function retryRunner(
           delay = Math.min(delay * 2, 60_000);
         }
       }
+    }
+    function defer() {
+      if (!vaultBackgroundWorkDeferred()) return false;
+      schedule?.(250);
+      return true;
     }
     schedule = (ms) => {
       clearTimeout(timer);

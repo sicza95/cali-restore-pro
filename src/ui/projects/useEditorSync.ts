@@ -5,6 +5,7 @@ import { localBin } from '../../platform/projects/bin/local-bin';
 import { editorSync } from '../../platform/projects/editor-sync';
 import { itemStatus as browserStatus } from '../../platform/projects/browser/status';
 import type { SavedProject } from '../../platform/projects/types';
+import { vaultBackgroundWorkDeferred } from '../../platform/vault/background-work';
 import type { LocalVault } from '../../platform/vault/vault';
 
 export function useEditorSync(vault: LocalVault, csrf: () => string) {
@@ -37,16 +38,16 @@ export function useEditorSync(vault: LocalVault, csrf: () => string) {
     })());
   }
   onMount(() => {
-    const stop = sync.start(
-      async () => {
-        const token = csrf();
-        if (!token) throw new Error('Session token unavailable');
-        return token;
-      },
-      () => void refresh(),
-    );
-    const timer = window.setInterval(() => void refresh(), 1000);
-    void refresh();
+    const refreshBackground = () => {
+      if (!vaultBackgroundWorkDeferred()) void refresh();
+    };
+    const stop = sync.start(async () => {
+      const token = csrf();
+      if (!token) throw new Error('Session token unavailable');
+      return token;
+    }, refreshBackground);
+    const timer = window.setInterval(refreshBackground, 1000);
+    refreshBackground();
     onCleanup(() => {
       disposed = true;
       clearInterval(timer);

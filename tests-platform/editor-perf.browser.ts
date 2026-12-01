@@ -6,11 +6,11 @@ import { syntheticJpeg } from './perf/fixtures';
 import { installFrameRecorder, runPhase, startMetrics, type Phase } from './perf/measure';
 
 /**
- * Rendering spike for the dedicated surface editor (#158). Opens the full-viewport editor over a
+ * Rendering spike for the dedicated surface editor (issue 158). Opens the full-viewport editor over a
  * synthetic 4K and 8K mapping image at both iPad sizes and device pixel ratio 2, opens the glass
  * History panel over the canvas, and records the frame interval during a brush stroke and a
  * two-finger pinch with the CPU throttled 6x (CDP `Emulation.setCPUThrottlingRate`). The gate
- * until a physical iPad is measured (#49) is p95 <= 20 ms. Report-only, like the #50 profile:
+ * until a physical iPad is measured (issue 49) is p95 <= 20 ms. Report-only, like the issue 50 profile:
  * it asserts that the flow worked and writes perf-results/editor.json.
  */
 test.skip(({ browserName }) => browserName !== 'chromium', 'Profiling uses CDP (Chromium only)');
@@ -92,6 +92,7 @@ Page: ${await page.locator('body').innerText()}`);
   const cdp = await startMetrics(page);
   await installFrameRecorder(page);
   const undo = control(page, 'surface.draw.history.undo');
+  await expect(undo).toBeDisabled();
   const { width, height } = page.viewportSize()!;
   // Above the portrait bottom sheet and left of the landscape side panel.
   const box = { x: width * 0.15, y: height * 0.25, w: width * 0.4, h: height * 0.25 };
@@ -138,10 +139,15 @@ Page: ${await page.locator('body').innerText()}`);
           box.x + (box.w * step) / 90,
           box.y + box.h / 2 + Math.sin(step / 6) * (box.h / 2),
         );
-      await page.mouse.up();
     });
-    // The stroke is committed to the journal after pointer up: frames stall here, not while drawing.
-    const commit = await phase('commit', () => expect(undo).toBeEnabled({ timeout: 60_000 }));
+    // Include pointer release and an animation frame after the save so a synchronous stall
+    // between pointerup and the first post-save frame is captured.
+    const commit = await phase('commit', async () => {
+      await page.evaluate(() => new Promise(requestAnimationFrame));
+      await page.mouse.up();
+      await expect(undo).toBeEnabled({ timeout: 60_000 });
+      await page.evaluate(() => new Promise(requestAnimationFrame));
+    });
     const before = await zoomText();
     const pinchPhase = await phase('pinch', async () => {
       const center = { x: box.x + box.w / 2, y: box.y + box.h / 2 };
@@ -150,8 +156,8 @@ Page: ${await page.locator('body').innerText()}`);
         await pinch(page, center, 320, 120, 30);
       }
     });
+    await expect.poll(zoomText).not.toBe(before);
     const after = await zoomText();
-    expect(after).not.toBe(before);
     return {
       image: image.name,
       viewport: `${width}x${height}`,
@@ -181,9 +187,10 @@ test('surface editor stroke and pinch under a 6x CPU throttle', async ({ page })
     await page.setViewportSize(viewports[0]!);
     await page.goto('/projects');
     const jpeg = await syntheticJpeg(page, image);
-    const path = await editorWithImage(page, jpeg);
     for (const viewport of viewports) {
       await page.setViewportSize(viewport);
+      // Start each orientation with an empty journal and no committed brush masks.
+      const path = await editorWithImage(page, jpeg);
       runs.push(await measureEditor(page, image, path));
     }
   }

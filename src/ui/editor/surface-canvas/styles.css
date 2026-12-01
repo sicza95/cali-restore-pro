@@ -4,9 +4,18 @@
   block-size: 100%;
   overflow: hidden;
   background: var(--cr-canvas);
+  touch-action: none;
 }
 
-.cr-surface-canvas > canvas {
+.cr-surface-canvas-layer {
+  position: absolute;
+  inset: 0;
+  transform-origin: 0 0;
+  will-change: transform;
+  pointer-events: none;
+}
+
+.cr-surface-canvas-layer > canvas {
   display: block;
   position: absolute;
   inset: 0;
@@ -19,11 +28,15 @@
 }
 
 .cr-surface-input {
-  touch-action: none;
+  pointer-events: auto;
   -webkit-touch-callout: none;
 }
 
-.cr-surface-input:focus-visible {
+.cr-surface-canvas:has(.cr-surface-input:focus-visible)::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
   outline: var(--cr-focus-width) solid var(--cr-accent);
   outline-offset: calc(-1 * var(--cr-focus-width));
 }
