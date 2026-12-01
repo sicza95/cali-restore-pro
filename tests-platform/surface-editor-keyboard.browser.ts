@@ -35,6 +35,9 @@ async function tabStops(page: Page, seen: Set<string>) {
 }
 
 test.use({ actionTimeout: 10_000 });
+// Firefox and WebKit skip some controls in sequential Tab order by platform convention, so the
+// Tab walk that proves reachability runs in Chromium.
+test.skip(({ browserName }) => browserName !== 'chromium', 'Tab order differs by engine');
 
 test('the dedicated editor registers its keyboard-reachable controls', async ({ page }) => {
   test.setTimeout(180_000);
@@ -45,7 +48,17 @@ test('the dedicated editor registers its keyboard-reachable controls', async ({ 
   const draw = (key: string) => drawingControl(page, key);
   const seen = new Set<string>();
   const record = () => tabStops(page, seen);
-  const activate = (key: string) => app(key).press('Enter');
+  // Controls ignore input while a save runs, so every activation waits for the save state first.
+  const settled = () =>
+    expect(page.locator('.surface-editor-bar .cr-save')).not.toHaveAttribute(
+      'data-state',
+      'saving',
+      { timeout: 30_000 },
+    );
+  const activate = async (key: string) => {
+    if (await page.locator('.surface-editor-bar .cr-save').count()) await settled();
+    await app(key).press('Enter');
+  };
   await page.goto(path.replace(/\/edit$/, ''));
   await expect(app('open')).toBeVisible();
   await record();
