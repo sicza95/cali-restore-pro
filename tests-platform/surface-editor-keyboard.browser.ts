@@ -132,6 +132,11 @@ test('the dedicated editor registers its keyboard-reachable controls', async ({ 
   }
   await page.keyboard.press('Enter');
   await expect(move).toBeVisible();
+  // The menu offers Move out only once the move into the folder is saved.
+  await expect(page.locator('.surface-editor-bar .cr-save')).not.toHaveAttribute(
+    'data-state',
+    /saving|draft/,
+  );
   await move.press('ArrowUp');
   await expect(app('layers.moveOut')).toBeFocused();
   seen.add('surface.editor.layers.moveOut');
