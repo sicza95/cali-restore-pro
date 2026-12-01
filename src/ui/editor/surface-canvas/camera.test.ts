@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { polygonBounds, project } from '../../../platform/projects/planar-matrix';
 import { defaultPreparation } from '../../../platform/projects/planar-preparation';
 import type { PhotoPreparation, SourceFrame } from '../../../platform/projects/planar-types';
@@ -14,6 +14,7 @@ import {
 } from './camera';
 import { alignCropCamera } from './createCropCanvas';
 import { cropPreview } from './crop-geometry';
+import { createTouchNavigation } from './touch-navigation';
 
 const source: SourceFrame = { id: 'source', width: 1600, height: 1000, embeddedPreview: false };
 const frame: PhotoPreparation = { source, input: defaultPreparation(source), revision: 0 };
@@ -90,6 +91,48 @@ describe('surface camera', () => {
     const panned = panBy(zoomed, [1e5, -1e5]);
     expect(panned.center).toEqual([3200, -1450]);
     expect(zoomAt(panned, [550, 70], 0.01)).toEqual(fit);
+  });
+
+  it('flushes both queued touch samples before release and presents their final camera once', () => {
+    const fit = fitCamera(prepareFrame(frame), 800, 600);
+    const request = vi.fn(() => 23);
+    const cancel = vi.fn();
+    vi.stubGlobal('requestAnimationFrame', request);
+    vi.stubGlobal('cancelAnimationFrame', cancel);
+    try {
+      const touches = new Map([
+        [1, { x: 300, y: 300 }],
+        [2, { x: 500, y: 300 }],
+      ]);
+      const present = vi.fn();
+      const track = vi.fn();
+      const navigation = createTouchNavigation({
+        touches,
+        camera: () => fit,
+        local: ({ clientX: x, clientY: y }) => ({ x, y }),
+        track,
+        present,
+      });
+
+      navigation.enqueue({ pointerId: 1, clientX: 200, clientY: 300 });
+      navigation.enqueue({ pointerId: 2, clientX: 600, clientY: 300 });
+      expect(request).toHaveBeenCalledTimes(1);
+      expect(present).not.toHaveBeenCalled();
+
+      navigation.flush();
+      touches.delete(2);
+      navigation.flush();
+      const first = zoomAt(fit, [400, 300], 1.5, [350, 300]);
+      const final = zoomAt(first, [350, 300], 4 / 3, [400, 300]);
+      expect(cancel).toHaveBeenCalledWith(23);
+      expect(track.mock.calls).toEqual([
+        [1, { x: 200, y: 300 }],
+        [2, { x: 600, y: 300 }],
+      ]);
+      expect(present.mock.calls).toEqual([[final, false]]);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it('preserves the centered source point across an inset change at the same relative zoom', () => {

@@ -41,7 +41,7 @@ export function cameraPresentation(
     }
   }
 
-  function move(view: Camera) {
+  function move(view: Camera, inFrame = false) {
     const from = camera();
     if (!enabled() || !from || painted?.frame !== view.frame || painted.visible !== view.visible) {
       show(view);
@@ -50,7 +50,10 @@ export function cameraPresentation(
     if (view === current()) return;
     base = from;
     target = view;
-    if (!request) request = requestAnimationFrame(transform);
+    if (inFrame) {
+      if (request) cancelAnimationFrame(request);
+      transform();
+    } else if (!request) request = requestAnimationFrame(transform);
   }
 
   function finish() {

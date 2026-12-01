@@ -149,3 +149,33 @@ Three isolated matrices completed. The table uses the first measurement for each
 | 8K    | 834 × 1194 |          18.5 |            36.2 |          150.6 |                  3738 |                   2664.6 | Miss       |
 
 **All four cases missed the 20 ms gate.** Issue 158 measured about 53–71 ms for stroke and 88–106 ms for pinch with the same idle control. Stroke timing varied between repeats and pinch was slower in every case than in issue 158. The fresh issue 171 baseline already measured 144.2 ms for pinch. The traces show that pointer dispatch and browser style, paint, and compositor work still consume time across the gesture despite fewer canvas paints. Stroke release still combines polygon union with journal validation and writes.
+
+### Rendering follow-up 2 (issue 171, 1 December 2026)
+
+The issue 158 harness ran on Windows 11 with Chrome 158.0.8127.37, an Intel Core i7-12800H, 6× CPU throttling, DPR 2, and the glass History panel open. The baseline uses the first 8K results and a repeat of the 4K cases whose initial idle p95 was 33.4 ms. Idle p95 around 17 ms calibrated the untraced comparisons. Both canvases used 30.4 MiB of backing store in each orientation.
+
+| Image | Viewport   | Idle p95 (ms) | Stroke p95 (ms) | Pinch p95 (ms) | Release to saved (ms) | Worst release frame (ms) |
+| ----- | ---------- | ------------: | --------------: | -------------: | --------------------: | -----------------------: |
+| 4K    | 1194 × 834 |   16.8 → 16.8 |     66.6 → 66.6 |  166.7 → 116.8 |           3874 → 3952 |          2451.8 → 2518.4 |
+| 4K    | 834 × 1194 |   16.8 → 16.9 |     83.4 → 66.7 |  150.1 → 133.3 |           3498 → 2372 |          2151.7 → 1234.3 |
+| 8K    | 1194 × 834 |   16.9 → 16.9 |     66.7 → 83.2 |  166.5 → 100.2 |           1597 → 5408 |           734.0 → 2851.9 |
+| 8K    | 834 × 1194 |   16.9 → 16.9 |     50.2 → 66.6 |  150.3 → 100.2 |           3200 → 4293 |          2134.8 → 2735.3 |
+
+Each cell compares baseline → after. Three post-change cases were rerun because idle p95 in the full matrix reached 33.3–33.5 ms. **All four cases still miss the 20 ms gate.** Pinch improved by 16.8–66.3 ms. Stroke and save timings varied across runs. Physical iPad qualification in issue 49 is still open.
+
+Touch navigation now queues raw pointer moves, processes the samples in order once per animation frame and applies the camera transform in the same frame. Flushing before a finger is added or released preserves the anchor, bounds clamping and the final move. Crop, Measure, and Pen continue to update their screen-space controls in the pointer path.
+
+The baseline pinch trace recorded 360 pointer moves with 12,127 ms of inclusive dispatch time (29.8 ms median). It showed 224 inline transform invalidations, 230 paint artifact compositor updates, 52 exact image paints, and 50 layouts tied to zoom readout updates. The document and Zoom control accounted for the pinch paint events. History and the rail recorded zero. The trace after batching still recorded 360 pointer moves. Inclusive dispatch time fell to 2,012 ms (4.3 ms median), with 180 batched callbacks, 229 paint artifact compositor updates and 49 layouts. Both trace runs had elevated idle p95 (100.0 and 50.1 ms). The gate uses the untraced runs.
+
+The diagnostics below ran at 4K landscape.
+
+| Experiment                                                     | Idle p95 (ms) | Stroke p95 (ms) | Pinch p95 (ms) |
+| -------------------------------------------------------------- | ------------: | --------------: | -------------: |
+| Touch batching, first and repeat                               |     33.3–33.4 |       66.7–66.8 |    100.1–100.3 |
+| Zoom readout updated at release                                |          33.3 |            66.6 |          100.2 |
+| Live stroke batching                                           |          16.9 |            66.8 |          116.8 |
+| Canvas paint containment                                       |          16.8 |            66.8 |          116.9 |
+| Live stroke paints and pinch transforms disabled               |          16.8 |            50.1 |           83.4 |
+| Blank pointer-capture surface with the same input and recorder |          16.8 |            16.8 |           16.8 |
+
+Zoom readout deferral, live stroke batching, and paint containment produced no repeatable p95 improvement and were reverted. The disabled-rendering probe isolates the remaining editor work while the blank control shows that the input and recorder can stay within budget. The baseline release trace ran for 1,868.5 ms inside the inclusive pointerup dispatch slice, before the later IndexedDB callbacks. An offline grouped-union probe reduced a dense spiral from 53.8 to 10.4 ms at 4K and from 90.2 to 12.8 ms at 8K. It changed boundary coordinates in several samples and the 8K sine path stayed at about 8 ms. The existing polygon union and journal path remain in production.

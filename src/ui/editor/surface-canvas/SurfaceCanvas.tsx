@@ -164,12 +164,8 @@ export function SurfaceCanvas(props: SurfaceCanvasProps) {
   createEffect(on(zoomPercent, (percent) => props.onZoom?.(percent)));
 
   onMount(() => {
-    presentation = cameraPresentation(
-      () => canvasLayer,
-      camera,
-      show,
-      () => !cropInput() && !props.measure && !props.sketch,
-    );
+    const compositeNavigation = () => !cropInput() && !props.measure && !props.sketch;
+    presentation = cameraPresentation(() => canvasLayer, camera, show, compositeNavigation);
     const input = createSurfacePointer({
       canvas: ui,
       surface: root,
@@ -183,6 +179,7 @@ export function SurfaceCanvas(props: SurfaceCanvasProps) {
       ready,
       show,
       moveCamera: presentation.move,
+      compositeNavigation,
       finishCamera: presentation.finish,
       fit: () => show(fit()),
       preview,
