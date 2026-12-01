@@ -4,7 +4,7 @@
 
 Goal: working on a surface takes over the whole screen. The canvas fills the viewport, and glass panels float over it. One minimal top bar switches between Image, Crop/Rectify, Measure, Brush/Eraser and Pen/Shape, and toggles the Layers and History panels. Drawing a mask is what creates a work phase.
 
-Out of scope here: making the estimate, reports and outputs easier to find in a project. That is the next milestone. This one only guarantees what the next one needs: stable layer identity, committed quantities with provenance, and clear stale or unavailable states.
+The follow-up in issue 170 puts Estimate, Reports and Outputs on the project page and in the active project's sidebar. It uses the editor's stable layer identity, committed quantities with provenance, and stale or unavailable measurement states.
 
 ## Baseline before the refactor
 
@@ -25,7 +25,7 @@ Out of scope here: making the estimate, reports and outputs easier to find in a 
 - Every non-master layer has a purpose. **Treatment** is the default, and every treatment layer is a work phase. **Condition** is documentation only (salt damage, cracks, losses).
 - Treatment layers feed the estimate: one quantity per surface, keyed by surface, source and stable layer id. Overlapping treatments are each billed on their own area.
 - Condition layers keep today's damage role: affected-area union, categories, checkpoint coverage and difference, and the report.
-- Adding a layer offers the project's existing work phases (for example "Cleaning", already used on wall 1) or a new one. Layers that share a project phase roll up into one estimate line in the next milestone. A shared name alone never merges lines.
+- Adding a layer offers the project's existing work phases (for example "Cleaning", already used on wall 1) or a new one. Layers that share a project phase roll up into one estimate line across surfaces. A shared name alone never merges lines.
 - Folders group layers and show the clipped union of their descendants as a subtotal, per purpose.
 - Rename updates the default label and recolor updates the presentation. Delete retires the estimate line but keeps its pricing for undo. Issued estimate snapshots never change.
 - Migration: `damage` becomes condition and `phase` becomes treatment. Ids, ancestry, styles and checkpoint references are kept. Existing estimate scope links attach to the exact layer. Manual and historical scopes become legacy lines, and missing or ambiguous links are flagged for review. Running it twice changes nothing.
@@ -35,7 +35,8 @@ Out of scope here: making the estimate, reports and outputs easier to find in a 
 - Saved masks and drawing rows keep `kind` for the existing editor. Legacy rows derive their purpose from that field. Migrated rows store `purpose` explicitly, and treatment rows also store a `workPhase` id. The default creation option maps to treatment. Master and folder rows are structural.
 - `Project.workPhases` stores the id, name and optional versioned preset reference in the encrypted project document. Legacy treatment layers get deterministic phase ids from the surface, source and stable layer key. Explicit ids let layers share a record. Records survive layer removal for undo and checkpoints. Project reads migrate in memory and the next project save persists the migration.
 - Journal opening recognizes the original assessment hash and migrates undo and redo layer data. When a project save changes an assessment only by adding layer metadata, its accompanying journal head is updated in the same save.
-- Draft quantity lines are a read-time projection of committed surfaces and the separate saved estimate draft. A source-qualified scope resolves to the exact layer. A source-less scope resolves only when one layer matches within the surface. Manual and checkpoint scopes keep their original pricing in legacy lines. Existing estimate inputs and issued snapshots retain their saved format.
+- Draft quantity lines are a read-time projection of committed surfaces and the separate saved estimate draft. A source-qualified scope resolves to the exact layer. A source-less scope resolves only when one layer matches within the surface. Manual and checkpoint scopes keep their original pricing in legacy lines. If several old prices map to one phase, the first active price supplies the new line and the others stay archived for review. The next explicit estimate save persists the migrated draft. Existing issued snapshots keep their original inputs and results.
+- Object selection limits which contributions are included. A shared line that spans multiple selected objects has one price at project level. Removal of the last layer retires the line and restoring a layer brings back its saved pricing.
 
 ## Cross-cutting rules
 

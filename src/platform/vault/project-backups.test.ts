@@ -4,6 +4,9 @@ import { beforeEach, expect, it, vi } from 'vitest';
 import { backupRecords } from '../../../tests-platform/fixtures/backup-records';
 import { newProject } from '../projects/projects';
 import { calculate } from '../estimates/calculate';
+import { snapshot } from '../estimates/snapshots';
+import type { EstimateDocument } from '../estimates/types';
+import { treatmentLayerKey } from '../projects/layer-purpose';
 import { estimateRepository } from '../estimates/persistence';
 import type { LocalVault } from './vault';
 import { importCode, maxLocalDocument } from './crypto';
@@ -239,6 +242,49 @@ it('remaps photo references without changing issued identifiers or results', () 
   expect(JSON.parse(result.report!).settings.surfaces['surface-a'].references).toEqual([
     'new-photo',
   ]);
+});
+
+it('rebinds treatment contribution sources without changing issued pricing or result', () => {
+  const { estimate } = backupRecords('source', 'photo');
+  const row = estimate.draft.phases[0]!;
+  const { object, surface, scope: layer, area, unit } = row.quantity!;
+  row.treatment = {
+    workPhase: 'phase',
+    contributions: [
+      {
+        id: treatmentLayerKey(surface, 'photo', layer),
+        object,
+        surface,
+        source: 'photo',
+        layer,
+        name: row.name,
+        quantity: { area, unit, validity: 'valid', calibration: '1', revision: '7/photo/2/1' },
+      },
+    ],
+  };
+  row.quantity = undefined;
+  const issued = snapshot(estimate.draft, 1, true);
+  estimate.snapshots = [issued];
+  const { estimate: restored } = restoreDocuments(
+    { estimate: JSON.stringify(estimate) },
+    'source',
+    'copy',
+    new Map([['photo', 'new-photo']]),
+    7,
+  );
+  const next = JSON.parse(restored!) as EstimateDocument;
+  expect(next.draft.phases[0]!.treatment).toMatchObject({
+    workPhase: 'phase',
+    contributions: [
+      {
+        id: treatmentLayerKey(surface, 'new-photo', layer),
+        source: 'new-photo',
+        quantity: { revision: '1/new-photo/2/1' },
+      },
+    ],
+  });
+  expect(next.snapshots[0]!.result).toEqual(issued.result);
+  expect(calculate(next.snapshots[0]!.input)).toEqual(issued.result);
 });
 
 it('rejects unknown versions, malformed headers and oversized indexes', () => {

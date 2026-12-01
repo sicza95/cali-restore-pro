@@ -29,6 +29,7 @@ export async function editorPath(
     | 'layers'
     | 'layer-moves'
     | 'layer-style'
+    | 'estimate'
     | 'crop' = 'measured',
 ) {
   await page.goto('/projects');
@@ -38,7 +39,7 @@ export async function editorPath(
       const { LocalVault } = (await load(
         '/src/platform/vault/vault.ts',
       )) as typeof import('../src/platform/vault/vault');
-      const { newProject, localProjects } = (await load(
+      const { newProject, newSurface, localProjects } = (await load(
         '/src/platform/projects/projects.ts',
       )) as typeof import('../src/platform/projects/projects');
       const { measuredAssessments } = (await load(
@@ -104,6 +105,26 @@ export async function editorPath(
         surface.images = [{ id: image.id, role: 'mapping' }];
         const measured = measuredAssessments(image.id);
         surface.assessments = [measured.current];
+        if (fixture === 'estimate') {
+          const { commitDrawing } = (await load(
+            '/src/platform/projects/drawing-state.ts',
+          )) as typeof import('../src/platform/projects/drawing-state');
+          const withoutTreatment = (state: typeof measured.current) =>
+            commitDrawing(
+              state,
+              state.drawing!.filter(({ kind }) => kind !== 'phase'),
+            );
+          surface.assessments = [withoutTreatment(measured.current)];
+          const south = newSurface('South face');
+          const other = await vault
+            .files()
+            .stage(project.id, new File([file], 'south.jpg', { type: file.type }));
+          south.images = [{ id: other.id, role: 'mapping' }];
+          south.assessments = [withoutTreatment(measuredAssessments(other.id).current)];
+          project.objects[0]!.surfaces.push(south);
+          await localProjects(vault).save(project);
+          return path;
+        }
         if (fixture === 'legacy') {
           const state = measured.current;
           state.frame.input = {

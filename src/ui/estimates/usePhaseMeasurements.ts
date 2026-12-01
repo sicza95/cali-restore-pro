@@ -19,14 +19,17 @@ export function usePhaseMeasurements(
 ) {
   const bindings = createMemo(() =>
     JSON.stringify(
-      model.rows.map(({ id, surface, scope, scopeSource, assessment, archived }) => [
-        id,
-        surface,
-        scope,
-        scopeSource,
-        assessment ?? 'current',
-        archived,
-      ]),
+      model.rows
+        .filter(({ treatment }) => !treatment)
+        .map(({ id, surface, scope, scopeSource, assessment, archived, scopeReview }) => [
+          id,
+          surface,
+          scope,
+          scopeSource,
+          assessment ?? 'current',
+          archived,
+          scopeReview,
+        ]),
     ),
   );
   const [pending, setPending] = createSignal(false);
@@ -39,13 +42,16 @@ export function usePhaseMeasurements(
     const signal = AbortSignal.any([job.signal, access]);
     onCleanup(() => job.abort());
     const rows = untrack(() =>
-      model.active().map(({ id, scope, scopeSource, surface, assessment }) => ({
-        id,
-        scope,
-        scopeSource,
-        surface,
-        assessment,
-      })),
+      model
+        .active()
+        .filter(({ treatment, scopeReview }) => !treatment && !scopeReview)
+        .map(({ id, scope, scopeSource, surface, assessment }) => ({
+          id,
+          scope,
+          scopeSource,
+          surface,
+          assessment,
+        })),
     );
     const surfaces = untrack(
       () =>

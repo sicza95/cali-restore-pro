@@ -119,6 +119,8 @@ export function EstimateReview(props: {
             model={model}
             navigate={props.navigate}
             measuring={d.measuring()}
+            selected={d.selected()}
+            ready={d.ready()}
           />
           <Show when={model.current()}>
             {(phase) => (

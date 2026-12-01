@@ -157,7 +157,15 @@ export function ownedEstimateRows(
 ): BinEstimateRows {
   const { surfaces, objects } = owned(entity);
   return {
-    phases: draft.phases.filter(({ surface }) => surfaces.has(surface)),
+    phases: draft.phases.flatMap((phase) => {
+      if (!phase.treatment) return surfaces.has(phase.surface) ? [phase] : [];
+      const contributions = phase.treatment.contributions.filter(({ surface }) =>
+        surfaces.has(surface),
+      );
+      return contributions.length
+        ? [{ ...phase, treatment: { ...phase.treatment, contributions } }]
+        : [];
+    }),
     extras: draft.extras.filter(({ object }) => objects.has(object)),
     // A split owns only the captured surfaces. Regular trash keeps the original object row.
     objects: draft.objects.flatMap((row) => {

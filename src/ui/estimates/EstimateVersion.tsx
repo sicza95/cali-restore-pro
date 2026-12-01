@@ -42,11 +42,7 @@ export function EstimateVersion(props: { language: Language; saved: EstimateSnap
       </p>
       <ul>
         <For
-          each={item().phases.filter(
-            (p) =>
-              !p.archived &&
-              item().objects.some((o) => selected(o.id) && o.surfaces.includes(p.surface)),
-          )}
+          each={props.saved.result.phases.map(({ id }) => item().phases.find((p) => p.id === id)!)}
         >
           {(phase) => (
             <li>

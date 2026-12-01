@@ -8,28 +8,10 @@
   font-size: 1rem;
   font-weight: 650;
 }
-.project-review-nav,
 .review-breadcrumbs {
   display: flex;
   flex-wrap: wrap;
   gap: 4px 16px;
-}
-.project-review-nav a[aria-current='page'] {
-  font-weight: 700;
-  border-bottom-color: var(--cr-accent);
-  color: var(--cr-ink);
-}
-.project-review-nav {
-  border-bottom: 1px solid var(--cr-rule);
-  margin-block: 8px 16px;
-}
-.project-review-nav a {
-  border-bottom: 2px solid transparent;
-  text-decoration: none;
-  color: var(--cr-muted);
-}
-.project-review-nav a:hover {
-  color: var(--cr-ink);
 }
 .review-breadcrumbs a {
   color: var(--cr-muted);
@@ -56,7 +38,6 @@
 .estimate-review .project-back {
   overflow-wrap: anywhere;
 }
-.project-review-nav .project-back + .project-back,
 .review-breadcrumbs .project-back + .project-back {
   margin-inline-start: 0;
 }

@@ -9,8 +9,8 @@ import { createRouter, type Router } from '../router/createRouter';
  * provides them, and they last only as long as that screen: when it unmounts (vault locked,
  * signed out, another account) the names leave the shell too.
  */
-function createRecords() {
-  type Source = () => Readonly<Record<string, string>>;
+function createRecords<T>() {
+  type Source = () => Readonly<Record<string, T>>;
   const [sources, setSources] = createSignal<readonly Source[]>([]);
   const records = createMemo(() => Object.assign({}, ...sources().map((source) => source())));
   /** Call inside a component; the records go away when it is cleaned up. */
@@ -18,17 +18,25 @@ function createRecords() {
     setSources((list) => [...list, source]);
     onCleanup(() => setSources((list) => list.filter((entry) => entry !== source)));
   };
-  return [records as () => Readonly<Record<string, string>>, provide] as const;
+  return [records as Source, provide] as const;
 }
 
 function createNames() {
-  const [names, provideNames] = createRecords();
+  const [names, provideNames] = createRecords<string>();
   /**
    * The ID of the object a surface belongs to, keyed by surface ID: a surface URL does not name
    * its object, so the shell's trail links the object step from this. Same lifetime as `names`.
    */
-  const [surfaceObjects, provideSurfaceObjects] = createRecords();
-  return { names, provideNames, surfaceObjects, provideSurfaceObjects };
+  const [surfaceObjects, provideSurfaceObjects] = createRecords<string>();
+  const [reviewableProjects, provideReviewableProjects] = createRecords<boolean>();
+  return {
+    names,
+    provideNames,
+    surfaceObjects,
+    provideSurfaceObjects,
+    reviewableProjects,
+    provideReviewableProjects,
+  };
 }
 
 /** Account session, language, requests, the router and record names, shared by every screen. */

@@ -1,20 +1,13 @@
 import { assessmentLayerQuantity } from './assessment-quantity';
-import type { EstimateInput, Phase } from './types';
+import type { EstimateInput, Phase, TreatmentContribution } from './types';
 import { layerPurpose, treatmentLayerKey } from '../projects/layer-purpose';
 import { measurePlanar } from '../projects/planar-measurement';
 import { drawingNames, migrateProjectWorkPhases } from '../projects/work-phases';
 import type { SavedProject } from '../projects/types';
 
-export type TreatmentQuantityLine = {
+export type TreatmentQuantityLine = TreatmentContribution & {
   kind: 'treatment';
-  id: string;
-  object: string;
-  surface: string;
-  source: string;
-  layer: string;
   workPhase: string;
-  name: string;
-  quantity: ReturnType<typeof assessmentLayerQuantity>;
   phases: Phase[];
 };
 
@@ -78,6 +71,7 @@ export function deriveDraftQuantityLines(
   );
   const legacy: LegacyQuantityLine[] = [];
   for (const phase of draft?.phases ?? []) {
+    if (phase.treatment) continue;
     const row = { kind: 'legacy', id: phase.id, phase } as const;
     if (!phase.scope) legacy.push({ ...row, reason: 'manual' });
     else if (phase.assessment !== undefined && phase.assessment !== 'current') {
@@ -92,6 +86,8 @@ export function deriveDraftQuantityLines(
           (layer) => layer.id === phase.scope && layerPurpose(layer) === 'treatment',
         );
       legacy.push({ ...row, reason: 'historical', ...(found ? {} : { review: 'missing' }) });
+    } else if (phase.scopeReview === 'ambiguous') {
+      legacy.push({ ...row, reason: 'unresolved', review: 'ambiguous' });
     } else {
       const exact =
         phase.scopeSource === undefined

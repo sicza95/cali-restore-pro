@@ -75,6 +75,10 @@ export function ProjectWorkspace(props: { vault: LocalVault; language: Language 
   const [settingsFor, setSettingsFor] = createSignal<string>();
   const current = () => projects()?.rows.find((project) => project.id === route()?.project);
   const activeReview = () => current() && !current()?.archived && current()?.id;
+  app.provideReviewableProjects(() => {
+    const project = activeReview();
+    return project ? { [project]: true } : {};
+  });
   const activeSurface = () => {
     const project = current();
     if (!project || project.archived) return;

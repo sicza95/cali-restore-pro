@@ -69,6 +69,11 @@ export function SharedEstimateProjection(props: {
           </p>
         )}
       </For>
+      <Show when={projection()?.sharedWork !== undefined}>
+        <p>
+          {c().sharedWork} · {money(projection()!.sharedWork)}
+        </p>
+      </Show>
       <For each={projection() ? (['extras', 'beforeTax', 'taxTotal'] as const) : []}>
         {(key) => (
           <p>

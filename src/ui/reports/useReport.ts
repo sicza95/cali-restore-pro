@@ -1,6 +1,7 @@
 import { createSignal, onCleanup, onMount, untrack } from 'solid-js';
 import { createStore, reconcile, unwrap } from 'solid-js/store';
 import { estimateRepository } from '../../platform/estimates/persistence';
+import { estimateSnapshotInput } from '../../platform/estimates/snapshots';
 import type { EstimateSnapshot } from '../../platform/estimates/types';
 import { finalReportBlock, issueReport } from '../../platform/reports/issuance';
 import { coversEstimate, reportEstimate } from '../../platform/reports/estimate';
@@ -207,7 +208,9 @@ export function useReport(props: {
         if (!snapshot) draft.estimateState = 'unavailable';
         else if (!coversEstimate(snapshot, surfaces)) draft.estimateState = 'outsideScope';
         else {
-          const changed = JSON.stringify(snapshot.input) !== JSON.stringify(saved?.document.draft);
+          const changed =
+            JSON.stringify(snapshot.input) !==
+            JSON.stringify(estimateSnapshotInput(saved!.document.draft));
           draft.estimate = reportEstimate(
             { scope: 'estimate-full', snapshot },
             selection.finances,

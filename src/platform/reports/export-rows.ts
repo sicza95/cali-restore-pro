@@ -87,6 +87,7 @@ export function reportBlocks(draft: Draft): Block[] {
     const money = (label: string, amount: string | null) =>
       rows.push([c.finances, label, value(amount), summary.currency]);
     summary.objects.forEach(({ name, subtotal }) => money(name, subtotal));
+    if (summary.sharedWork !== undefined) money(e.sharedWork, summary.sharedWork);
     money(e.extras, summary.extras);
     summary.adjustments.forEach(({ amount }, index) =>
       money(e.adjustments + ' ' + (index + 1), amount),
@@ -100,7 +101,20 @@ export function reportBlocks(draft: Draft): Block[] {
     if (draft.workbook !== 'editable')
       for (const phase of detail?.phases ?? []) {
         const surface = draft.surfaces.find(({ id }) => id === phase.surface);
-        const heading = [surface?.object, surface?.name, phase.name].filter(Boolean).join(' / ');
+        const treatment = phase.treatmentSurfaces
+          ?.map((id) => {
+            const entry = draft.surfaces.find((row) => row.id === id);
+            return entry ? [entry.object, entry.name].join(' / ') : '';
+          })
+          .filter(Boolean)
+          .join(', ');
+        const heading = [
+          treatment || surface?.object,
+          treatment ? undefined : surface?.name,
+          phase.name,
+        ]
+          .filter(Boolean)
+          .join(' / ');
         const currency = summary.currency;
         const assessment =
           phase.assessment === 'current'

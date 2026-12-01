@@ -78,10 +78,9 @@ test('empty and partial assessments survive reopening and a draft estimate workb
   await phase('time').fill('3');
   await phase('rate').fill('12');
   await phase('material').fill('7');
-  await phase('newName').fill('Partial area');
-  await phase('add').click();
-  await phase('scopeSurface').selectOption({ label: 'Wall / Partial' });
-  await phase('mask').selectOption({ label: 'Cleaning scope' });
+  await phase('earlier').click();
+  await phase('phase').selectOption({ label: 'Cleaning scope' });
+  await expect(page.locator('[data-treatment-contribution]')).toContainText('Wall / Partial');
   await phase('time').fill('4');
   await phase('price').selectOption('area');
   await phase('rate').fill('10');
@@ -95,11 +94,11 @@ test('empty and partial assessments survive reopening and a draft estimate workb
   await page.reload();
   await step('phases');
   await expect(phase('phase').locator('option')).toHaveCount(2);
-  await phase('phase').selectOption({ label: 'Partial area' });
+  await phase('phase').selectOption({ label: 'Cleaning scope' });
   await expect(phase('time')).toHaveValue('4');
   await expect(phase('rate')).toHaveValue('10');
   await expect(phase('material')).toHaveValue('8');
-  await expect(phase('mask').locator('option:checked')).toHaveText('Cleaning scope');
+  await expect(page.locator('[data-treatment-contribution]')).toContainText('Area unavailable');
   await phase('phase').selectOption({ label: 'Manual empty' });
   await expect(phase('time')).toHaveValue('3');
   await expect(phase('rate')).toHaveValue('12');
@@ -117,7 +116,7 @@ test('empty and partial assessments survive reopening and a draft estimate workb
   await expect(dialog).toContainText('Draft estimate (not issued)');
   await expect(dialog).toContainText('Measurement unavailable for this version.');
   await expect(dialog).toContainText('Manual empty');
-  await expect(dialog).toContainText('Partial area');
+  await expect(dialog).toContainText('Cleaning scope');
   await expect(dialog).toContainText('50%');
   await expect(dialog).toContainText('€43.00');
   for (const viewport of [
@@ -132,7 +131,7 @@ test('empty and partial assessments survive reopening and a draft estimate workb
   const bytes = await readFile((await (await download).path())!, 'utf8');
   expect(bytes).toContain('Draft estimate (not issued)');
   expect(bytes).toContain('Manual empty');
-  expect(bytes).toContain('Partial area');
+  expect(bytes).toContain('Cleaning scope');
   expect(bytes).not.toContain('r="F3"'); // Missing area has no numeric cell.
   expect(bytes).toContain('r="L3"><v>10</v>');
   expect(bytes).toContain('r="M3"><v>8</v>');

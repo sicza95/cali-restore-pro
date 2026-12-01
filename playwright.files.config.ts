@@ -24,6 +24,7 @@ export default defineConfig({
   testMatch: [
     'estimates.browser.ts',
     'estimate-rows.browser.ts',
+    'project-treatment-estimate.browser.ts',
     'encrypted-files.browser.ts',
     'image-import.browser.ts',
     'original-pins.browser.ts',

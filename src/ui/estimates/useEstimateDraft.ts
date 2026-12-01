@@ -1,4 +1,5 @@
-import { createSignal, onMount } from 'solid-js';
+import { createEffect, createSignal, on, onMount } from 'solid-js';
+import { unwrap } from 'solid-js/store';
 import type { LocalVault } from '../../platform/vault/vault';
 import type { EstimateInput, EstimateSnapshot } from '../../platform/estimates/types';
 import { calculate } from '../../platform/estimates/calculate';
@@ -13,6 +14,7 @@ import { saveFailure } from './save-failure';
 import { usePhaseMeasurements } from './usePhaseMeasurements';
 import { resolveSettings } from '../../platform/projects/settings';
 import { useProjectDefaults } from '../organisations/defaults/useProjectDefaults';
+import { workPhaseLines } from '../../platform/estimates/work-phase-lines';
 
 /** The estimate being edited: inputs, live result, validity and saved versions. */
 export function useEstimateDraft(
@@ -42,15 +44,17 @@ export function useEstimateDraft(
   const [version, setVersion] = createSignal('');
   const scoped = () =>
     project().objects.filter((object) => selection() === 'whole' || objects().includes(object.id));
+  const selected = () => scoped().map(({ id }) => id);
   const selectedPhases = () =>
     model
       .active()
-      .filter(
-        (phase) =>
-          !phase.surface ||
-          scoped().some((object) =>
-            object.surfaces.some((surface) => surface.id === phase.surface),
-          ),
+      .filter((phase) =>
+        phase.treatment
+          ? phase.treatment.contributions.some(({ object }) => selected().includes(object))
+          : !phase.surface ||
+            scoped().some((object) =>
+              object.surfaces.some((surface) => surface.id === phase.surface),
+            ),
       );
   const selectedExtras = () =>
     extras().filter(
@@ -68,7 +72,8 @@ export function useEstimateDraft(
       name: o.name,
       surfaces: o.surfaces.map((s) => s.id),
     })),
-    selected: scoped().map((o) => o.id),
+    selected: selected(),
+    selection: selection(),
     phases: JSON.parse(
       JSON.stringify(
         model.rows.map((phase) =>
@@ -94,12 +99,14 @@ export function useEstimateDraft(
         estimateRepository(vault()).load(project().id),
         accountDefaults.ready(),
       ]);
+      model.replace(
+        workPhaseLines(project(), saved?.document.draft.phases ?? [], defaults().areaUnit.value),
+      );
       if (saved) {
         const draft = saved.document.draft;
-        model.replace(draft.phases);
         setExtras(draft.extras);
         setAdjustments(draft.adjustments);
-        setSelection('selected');
+        setSelection(draft.selection ?? 'selected');
         setObjects(draft.selected);
         setTaxed(draft.tax.enabled);
         setTax(draft.tax.rate);
@@ -118,6 +125,16 @@ export function useEstimateDraft(
       setStatus(copy().saveFailed);
     }
   });
+  createEffect(
+    on(
+      project,
+      (current) => {
+        if (ready())
+          model.replace(workPhaseLines(current, unwrap(model.rows), defaults().areaUnit.value));
+      },
+      { defer: true },
+    ),
+  );
   /** Which steps hold a field that blocks saving. */
   const complete = {
     objects: () => scoped().length > 0,
@@ -195,6 +212,8 @@ export function useEstimateDraft(
     currency,
     defaultCurrency: () => defaults().currency.value,
     scoped,
+    selected,
+    ready,
     result,
     complete,
     valid,

@@ -1,8 +1,13 @@
 import { calculate } from './calculate';
+import { selectTreatment } from './treatment-area';
 import type { EstimateInput, EstimateSnapshot } from './types';
 
+export function estimateSnapshotInput(input: EstimateInput): EstimateInput {
+  return { ...input, phases: input.phases.map((phase) => selectTreatment(phase, input.selected)) };
+}
+
 export function snapshot(input: EstimateInput, version: number, issued: boolean): EstimateSnapshot {
-  const copy = structuredClone(input);
+  const copy = structuredClone(estimateSnapshotInput(input));
   const result = calculate(copy);
   if (issued && !result.complete) throw new Error('Incomplete estimate');
   return {
@@ -32,6 +37,7 @@ export function summary(snapshot: EstimateSnapshot, currentRevision: number) {
     illustrative: result.illustrative,
     currency: input.currency,
     objects: result.objects.map(({ id, name, subtotal }) => ({ id, name, subtotal })),
+    ...(result.sharedWork === undefined ? {} : { sharedWork: result.sharedWork }),
     extras: result.extras,
     adjustments: result.adjustments.map(({ id, amount }) => ({ id, amount })),
     beforeTax: result.beforeTax,

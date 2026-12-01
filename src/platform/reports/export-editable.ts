@@ -52,8 +52,8 @@ export function estimateSheets(draft: Draft, estimate: WorkbookEstimate): Sheet[
         const effective = `IF(G${n}="time",IF(AND(ISNUMBER(F${n}),N${n}>0),F${n}/N${n},""),IF(J${n}>0,I${n}/J${n},""))`;
         const baseline = `IF(G${n}="time",IF(ISNUMBER(Q${n}),Q${n}*J${n},""),IF(I${n}>0,I${n},""))`;
         return [
-          row.object + 1,
-          estimate.objects[row.object]!,
+          row.object === null ? 0 : row.object + 1,
+          row.objectNames,
           row.surface,
           row.name,
           row.unit,
@@ -163,6 +163,17 @@ export function estimateSheets(draft: Draft, estimate: WorkbookEstimate): Sheet[
         const subtotal = `IF(COUNTIFS(${objectPhases},C${row},${phaseCosts},"")>0,"",ROUND(SUMIF(${objectPhases},C${row},${phaseCosts})+SUMIF(${range(extras, 'A')},C${row},${extraCosts}),${precision}))`;
         return [name, formula(subtotal, r.objects[i]!), i + 1];
       }),
+      ...(r.sharedWork === undefined
+        ? []
+        : [
+            [
+              e.sharedWork,
+              formula(
+                `IF(COUNTIFS(${range(phases, 'A')},0,${phaseCosts},"")>0,"",ROUND(SUMIF(${range(phases, 'A')},0,${phaseCosts}),${precision}))`,
+                r.sharedWork,
+              ),
+            ],
+          ]),
     ],
   };
   return [results, phases, extras, adjustments];

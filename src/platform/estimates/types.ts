@@ -15,6 +15,15 @@ export type Measurement = {
   unit: AreaUnit;
 };
 export type PresetReference = { id: string; version: number };
+export type TreatmentContribution = {
+  id: string;
+  object: string;
+  surface: string;
+  source: string;
+  layer: string;
+  name: string;
+  quantity: Pick<Measurement, 'validity' | 'area' | 'unit' | 'revision' | 'calibration'>;
+};
 export type Phase = {
   id: string;
   name: string;
@@ -25,6 +34,8 @@ export type Phase = {
   assessment?: string;
   measurement: 'missing' | 'stale' | 'ready';
   quantity?: Measurement;
+  treatment?: { workPhase: string; contributions: TreatmentContribution[] };
+  scopeReview?: 'missing' | 'ambiguous' | 'superseded';
   mode: 'time' | 'productivity';
   time: string;
   productivity: Partial<Record<AreaUnit, string>>;
@@ -54,6 +65,7 @@ export type EstimateInput = {
   priceCurrency: string;
   objects: { id: string; name: string; surfaces: string[] }[];
   selected: string[];
+  selection?: 'whole' | 'selected';
   phases: Phase[];
   extras: Extra[];
   adjustments: Adjustment[];
@@ -78,6 +90,7 @@ export type EstimateResult = {
   illustrative: boolean;
   phases: PhaseResult[];
   objects: { id: string; name: string; subtotal: string | null }[];
+  sharedWork?: string | null;
   extras: string;
   adjustments: { id: string; amount: string | null }[];
   hours: string | null;

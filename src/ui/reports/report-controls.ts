@@ -42,6 +42,7 @@ export const reviewRoutes = [
 ] as const satisfies readonly (keyof EstimateCopy)[];
 export type ReviewRoute = (typeof reviewRoutes)[number];
 export const routeControl = (key: ReviewRoute) => 'project.review.' + key;
+export const sidebarReviewControl = (key: ReviewRoute) => 'app.nav.project.' + key;
 
 export const reportControls: readonly ControlContract[] = [
   ...['surface', 'version', 'layer', 'download', 'cancel'].map((key): ControlContract => ({
@@ -78,23 +79,27 @@ export const reportControls: readonly ControlContract[] = [
       locked: 'Show vault gate',
     },
   },
-  ...reviewRoutes.map((key): ControlContract => ({
-    id: routeControl(key),
-    labelKey: key,
-    helpKey: 'routeNav',
-    command: 'Navigate to opaque project ' + key + ' route',
-    permission: 'Signed in and authorized account-local project',
-    prerequisite: 'Vault unlocked and project active',
-    valueSource: 'Project UUID and review route',
-    behavior: 'functional',
-    owner: 'M-08',
-    composition: 'Project detail and project review navigation',
-    unavailable: {
-      failure: 'Generic unavailable state',
-      empty: 'Omit without project',
-      locked: 'Show vault gate',
-    },
-  })),
+  ...reviewRoutes.flatMap((key): ControlContract[] =>
+    [false, true].map((sidebar) => ({
+      id: sidebar ? sidebarReviewControl(key) : routeControl(key),
+      labelKey: key,
+      helpKey: 'routeNav',
+      command: 'Navigate to opaque project ' + key + ' route',
+      permission: 'Signed in and authorized account-local project',
+      prerequisite: 'Vault unlocked and project active',
+      valueSource: 'Project UUID and review route',
+      behavior: 'functional',
+      owner: 'M-08',
+      composition: sidebar
+        ? 'Application sidebar in an open project'
+        : 'Project detail and project review navigation',
+      unavailable: {
+        failure: 'Generic unavailable state',
+        empty: 'Omit without project',
+        locked: 'Show vault gate',
+      },
+    })),
+  ),
   ...reportKeys.map((key): ControlContract => ({
     id: reportControl(key),
     labelKey: key,

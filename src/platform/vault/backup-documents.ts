@@ -1,9 +1,39 @@
-import type { EstimateDocument, EstimateInput } from '../estimates/types';
+import type { EstimateDocument, EstimateInput, Phase } from '../estimates/types';
+import { treatmentLayerKey } from '../projects/layer-purpose';
 import type { ReportDraft } from '../reports/types';
 import { maxLocalDocument } from './crypto';
 
 export type BackupDocuments = { estimate?: string; report?: string };
 export type DocumentShape = { kind: keyof BackupDocuments; bytes: number };
+
+export function rebindTreatment(
+  treatment: NonNullable<Phase['treatment']>,
+  file: (id: string) => string,
+  revision: (value: number) => number,
+  entity: (id: string) => string = (id) => id,
+) {
+  return {
+    ...treatment,
+    contributions: treatment.contributions.map((row) => {
+      const source = file(row.source);
+      const surface = entity(row.surface);
+      return {
+        ...row,
+        id: treatmentLayerKey(surface, source, row.layer),
+        object: entity(row.object),
+        surface,
+        source,
+        quantity: {
+          ...row.quantity,
+          revision: row.quantity.revision.replace(
+            /^\d+\/[^/]+(?=\/)/,
+            (prefix) => revision(Number(prefix.split('/')[0])) + '/' + source,
+          ),
+        },
+      };
+    }),
+  };
+}
 
 /** Separate authenticated frames keep the existing 1 MiB project index bound intact. */
 export function documentShapes(value: unknown): DocumentShape[] {
@@ -49,6 +79,9 @@ export function restoreDocuments(
         phases: value.phases.map((phase) => ({
           ...phase,
           ...(phase.scopeSource === undefined ? {} : { scopeSource: file(phase.scopeSource) }),
+          ...(phase.treatment
+            ? { treatment: rebindTreatment(phase.treatment, file, revision) }
+            : {}),
           ...(phase.quantity
             ? {
                 quantity: {

@@ -1,7 +1,7 @@
 import type { LocalVault } from '../vault/vault';
 import type { OptionalScope } from '../projects/sharing-scopes';
 import { estimateRepository } from './persistence';
-import { summary } from './snapshots';
+import { estimateSnapshotInput, summary } from './snapshots';
 import { calculate } from './calculate';
 import type { EstimateSnapshot } from './types';
 
@@ -20,7 +20,7 @@ export async function scopeContent(
     revision = projectRow?.revision;
   }
   const projection = summary(latest, revision ?? -1);
-  if (JSON.stringify(latest.input) !== JSON.stringify(saved!.document.draft))
+  if (JSON.stringify(latest.input) !== JSON.stringify(estimateSnapshotInput(saved!.document.draft)))
     projection.freshness = 'stale';
   return scope === 'estimate-summary'
     ? projection
@@ -70,7 +70,7 @@ export function parseEstimateScope(
     'total',
   ];
   if (
-    Object.keys(value).some((key) => !keys.includes(key)) ||
+    Object.keys(value).some((key) => key !== 'sharedWork' && !keys.includes(key)) ||
     keys.some((key) => !Object.hasOwn(value, key)) ||
     value.calculation !== 'restoration-v1' ||
     !['current', 'stale'].includes(String(value.freshness)) ||
@@ -90,7 +90,10 @@ export function parseEstimateScope(
   )
     throw new Error('Invalid summary provenance');
   const money = (v: unknown) => typeof v === 'string' && /^-?\d+(?:\.\d+)?$/.test(v);
-  if (![value.extras, value.beforeTax, value.taxTotal, value.total].every(money))
+  if (
+    ![value.extras, value.beforeTax, value.taxTotal, value.total].every(money) ||
+    (Object.hasOwn(value, 'sharedWork') && !money(value.sharedWork))
+  )
     throw new Error('Invalid summary money');
   for (const row of value.objects as Record<string, unknown>[]) {
     if (

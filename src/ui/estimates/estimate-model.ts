@@ -3,31 +3,13 @@ import { createStore } from 'solid-js/store';
 import { validDecimal } from '../project-review/fields';
 export type { Phase, Extra, Adjustment } from '../../platform/estimates/types';
 import type { Phase, Extra } from '../../platform/estimates/types';
+import { newPhase } from '../../platform/estimates/work-phase-lines';
 
 export const modes = ['time', 'productivity'] as const;
 export const methods = ['hourly', 'fixed', 'area'] as const;
 export const estimateUnits = ['m²', 'cm²', 'ft²', 'in²'] as const;
 export type EstimateUnit = (typeof estimateUnits)[number];
 export const smallestPositive = Number.MIN_VALUE;
-
-function newPhase(name: string, units: EstimateUnit): Phase {
-  return {
-    id: crypto.randomUUID(),
-    name,
-    archived: false,
-    surface: '',
-    scope: '',
-    measurement: 'missing',
-    mode: 'time',
-    time: '',
-    productivity: {},
-    multiplier: '1',
-    price: 'hourly',
-    rate: {},
-    material: '',
-    units,
-  };
-}
 
 export const phaseRateKey = (phase: Phase) => (phase.price === 'area' ? phase.units : phase.price);
 export const phaseEffort = (phase: Phase) =>
@@ -44,7 +26,7 @@ export function phaseValid(phase: Phase) {
   return (
     phase.factorDraft === undefined &&
     !!phase.name.trim() &&
-    !!phase.surface &&
+    (!!phase.surface || !!phase.treatment) &&
     validDecimal(phaseEffort(phase), phase.mode === 'time' ? 0 : smallestPositive) &&
     validDecimal(phase.multiplier, smallestPositive) &&
     validDecimal(phaseRate(phase)) &&
@@ -81,7 +63,7 @@ export function createPhases(defaultUnit: () => EstimateUnit) {
     select,
     update,
     move,
-    add: (name: string) => insert(newPhase(name, defaultUnit())),
+    add: (name: string) => insert(newPhase(crypto.randomUUID(), name, defaultUnit())),
     duplicate: (phase: Phase, name: string) =>
       insert({
         ...copyPhase(phase),
@@ -89,16 +71,17 @@ export function createPhases(defaultUnit: () => EstimateUnit) {
         name,
         scope: '',
         scopeSource: undefined,
+        scopeReview: undefined,
         quantity: undefined,
         measurement: 'missing',
       }),
     split: (phase: Phase, name: string) =>
-      insert({ ...newPhase(name, phase.units), surface: phase.surface }),
+      insert({ ...newPhase(crypto.randomUUID(), name, phase.units), surface: phase.surface }),
     combine: (phase: Phase, other: Phase, name: string) => {
       if (phase.surface !== other.surface || !phase.surface) return;
       update(phase.id, { archived: true });
       update(other.id, { archived: true });
-      insert({ ...newPhase(name, phase.units), surface: phase.surface });
+      insert({ ...newPhase(crypto.randomUUID(), name, phase.units), surface: phase.surface });
     },
   };
 }

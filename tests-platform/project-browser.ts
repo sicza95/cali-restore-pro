@@ -125,10 +125,9 @@ export async function openProjectSettings(page: Page) {
 /** The gear at the root: account defaults links, offline originals and the hosted trash. */
 export const openRootSettings = openProjectSettings;
 
-/** Opens a project's estimate (or other review) through the project settings dialog. */
+/** Opens a review from project navigation. */
 export async function openProjectReview(page: Page, review: 'estimates' | 'reports' | 'outputs') {
-  const dialog = await openProjectSettings(page);
-  await browserControl(dialog, 'project.review.' + review).click();
+  await browserControl(page.locator('.browser-content'), 'project.review.' + review).click();
   await expect(page).toHaveURL(new RegExp('/' + review + '$'));
 }
 

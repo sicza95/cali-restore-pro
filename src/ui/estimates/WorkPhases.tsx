@@ -6,17 +6,17 @@ import { phaseControl as id } from './estimate-controls';
 import { ReviewSelect } from '../project-review/fields';
 import { assessmentVersions, selectAssessment } from '../../platform/projects/assessment-selection';
 import { PhaseInputs } from './PhaseInputs';
+import { TreatmentLayers } from './TreatmentLayers';
+import { selectTreatment } from '../../platform/estimates/treatment-area';
+import { layerPurpose } from '../../platform/projects/layer-purpose';
 import type { Phase, PhaseModel } from './estimate-model';
 import type { Language } from '../account-access/types';
 
-function PhaseDetails(props: {
+function LegacyPhaseDetails(props: {
   copy: EstimateCopy;
-  language: Language;
   model: PhaseModel;
   phase: Phase;
   project: SavedProject;
-  currency: string;
-  measuring: boolean;
   navigate: (href: string) => void;
 }) {
   const c = () => props.copy;
@@ -41,19 +41,26 @@ function PhaseDetails(props: {
   const versions = () => (surface() ? assessmentVersions(surface()!) : ['current']);
   const state = () => surface() && selectAssessment(surface()!, assessment())?.state;
   const layers = () =>
-    state()?.layers.filter(
-      ({ kind, id }) =>
-        kind === 'phase' &&
-        !others().some(
-          (row) => row.scope === id && (!row.scopeSource || row.scopeSource === state()?.source.id),
-        ),
-    ) ?? [];
+    (assessment() === 'current'
+      ? []
+      : state()?.layers.filter(
+          (layer) =>
+            layerPurpose(layer) === 'treatment' &&
+            !others().some(
+              (row) =>
+                row.scope === layer.id &&
+                row.assessment === assessment() &&
+                (!row.scopeSource || row.scopeSource === state()?.source.id),
+            ),
+        )) ?? [];
   const layerName = (key: string) =>
     state()?.drawing?.find((row) => (row.key ?? String(row.id)) === key)?.name || key;
   const href = () => projectHref(props.project.id, p().surface);
   const update = (change: Partial<Phase>) => m.update(p().id, change);
   return (
     <>
+      <h3>{c().legacyLine}</h3>
+      <ScopeReview phase={p()} copy={c()} />
       <label>
         {c().name}
         <input
@@ -149,6 +156,7 @@ function PhaseDetails(props: {
               scope: '',
               scopeSource: undefined,
               assessment: undefined,
+              scopeReview: undefined,
               quantity: undefined,
               measurement: 'missing',
             })
@@ -166,7 +174,16 @@ function PhaseDetails(props: {
               : (surface()?.checkpoints?.find(({ id }) => id === key)?.name ??
                 c().missingCheckpoint)
           }
-          change={(assessment) => update({ assessment })}
+          change={(assessment) =>
+            update({
+              assessment,
+              scope: '',
+              scopeSource: undefined,
+              scopeReview: undefined,
+              quantity: undefined,
+              measurement: 'missing',
+            })
+          }
         />
         <ReviewSelect
           id={id('mask')}
@@ -186,6 +203,7 @@ function PhaseDetails(props: {
             update({
               scope,
               scopeSource: scope ? state()?.source.id : undefined,
+              scopeReview: undefined,
               quantity: undefined,
               measurement: 'missing',
             })
@@ -205,15 +223,20 @@ function PhaseDetails(props: {
         </Show>
       </div>
       <p class="review-note">{c().maskHelp}</p>
-      <PhaseInputs
-        copy={c()}
-        language={props.language}
-        phase={p()}
-        measuring={props.measuring}
-        currency={props.currency}
-        update={update}
-      />
     </>
+  );
+}
+
+function ScopeReview(props: { phase: Phase; copy: EstimateCopy }) {
+  const keys = {
+    missing: 'missingScope',
+    ambiguous: 'ambiguousScope',
+    superseded: 'supersededScope',
+  } as const;
+  return (
+    <Show when={props.phase.scopeReview}>
+      {(review) => <p class="review-note">{props.copy[keys[review()]]}</p>}
+    </Show>
   );
 }
 
@@ -224,6 +247,8 @@ export function WorkPhases(props: {
   /** The estimate's currency, resolved by the draft; never read from project.settings. */
   currency: string;
   measuring: boolean;
+  ready: boolean;
+  selected: string[];
   model: PhaseModel;
   navigate: (href: string) => void;
 }) {
@@ -237,7 +262,7 @@ export function WorkPhases(props: {
         class="review-fields"
         onSubmit={(e) => {
           e.preventDefault();
-          if (name().trim()) {
+          if (props.ready && name().trim()) {
             m.add(name().trim());
             setName('');
           }
@@ -248,15 +273,23 @@ export function WorkPhases(props: {
           <input
             data-control-id={id('newName')}
             maxlength="80"
+            disabled={!props.ready}
             value={name()}
             onInput={(e) => setName(e.currentTarget.value)}
           />
         </label>
-        <button data-control-id={id('add')} disabled={!name().trim()}>
+        <button data-control-id={id('add')} disabled={!props.ready || !name().trim()}>
           {c().add}
         </button>
       </form>
-      <Show when={m.current()} fallback={<p>{c().noPhases}</p>}>
+      <Show
+        when={m.current()}
+        fallback={
+          <Show when={props.ready}>
+            <p>{c().noPhases}</p>
+          </Show>
+        }
+      >
         <ReviewSelect
           id={id('phase')}
           label={c().phase}
@@ -271,18 +304,42 @@ export function WorkPhases(props: {
           change={m.select}
         />
         <Show when={m.current()?.id} keyed>
-          {(phaseId) => (
-            <PhaseDetails
-              phase={m.rows.find(({ id }) => id === phaseId)!}
-              model={m}
-              copy={c()}
-              language={props.language}
-              project={props.project}
-              currency={props.currency}
-              measuring={props.measuring}
-              navigate={props.navigate}
-            />
-          )}
+          {(phaseId) => {
+            const phase = () => m.rows.find(({ id }) => id === phaseId)!;
+            const scoped = () => selectTreatment(phase(), props.selected);
+            return (
+              <>
+                <Show
+                  when={phase().treatment}
+                  fallback={
+                    <LegacyPhaseDetails
+                      phase={phase()}
+                      model={m}
+                      copy={c()}
+                      project={props.project}
+                      navigate={props.navigate}
+                    />
+                  }
+                >
+                  <h3>{phase().name}</h3>
+                  <TreatmentLayers
+                    treatment={scoped().treatment!}
+                    project={props.project}
+                    copy={c()}
+                    language={props.language}
+                  />
+                </Show>
+                <PhaseInputs
+                  copy={c()}
+                  language={props.language}
+                  phase={scoped()}
+                  measuring={props.measuring && !phase().treatment}
+                  currency={props.currency}
+                  update={(next) => m.update(phaseId, next)}
+                />
+              </>
+            );
+          }}
         </Show>
       </Show>
       <Show when={m.rows.some((row) => row.archived)}>
@@ -292,35 +349,39 @@ export function WorkPhases(props: {
             {(phase) => (
               <li>
                 <span>{phase.name}</span>
-                <button
-                  type="button"
-                  data-control-id={id('restore')}
-                  onClick={() => {
-                    const taken = m
-                      .active()
-                      .some(
-                        (row) =>
-                          phase.scope &&
-                          row.surface === phase.surface &&
-                          row.scope === phase.scope &&
-                          row.scopeSource === phase.scopeSource,
-                      );
-                    m.update(phase.id, {
-                      archived: false,
-                      ...(taken
-                        ? {
-                            scope: '',
-                            scopeSource: undefined,
-                            quantity: undefined,
-                            measurement: 'missing' as const,
-                          }
-                        : {}),
-                    });
-                    m.select(phase.id);
-                  }}
-                >
-                  {c().restore}
-                </button>
+                <Show when={!phase.treatment} fallback={<span>{c().retiredTreatment}</span>}>
+                  <ScopeReview copy={c()} phase={phase} />
+                  <button
+                    type="button"
+                    data-control-id={id('restore')}
+                    onClick={() => {
+                      const taken = m
+                        .active()
+                        .some(
+                          (row) =>
+                            phase.scope &&
+                            row.surface === phase.surface &&
+                            row.scope === phase.scope &&
+                            row.scopeSource === phase.scopeSource,
+                        );
+                      m.update(phase.id, {
+                        archived: false,
+                        ...(phase.scopeReview === 'superseded' ? { scopeReview: undefined } : {}),
+                        ...(taken
+                          ? {
+                              scope: '',
+                              scopeSource: undefined,
+                              quantity: undefined,
+                              measurement: 'missing' as const,
+                            }
+                          : {}),
+                      });
+                      m.select(phase.id);
+                    }}
+                  >
+                    {c().restore}
+                  </button>
+                </Show>
               </li>
             )}
           </For>

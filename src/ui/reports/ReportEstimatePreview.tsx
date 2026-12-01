@@ -41,6 +41,10 @@ export function ReportEstimatePreview(props: { estimate: ReportEstimate; languag
             </>
           )}
         </For>
+        <Show when={summary().sharedWork !== undefined}>
+          <dt>{e().sharedWork}</dt>
+          <dd>{money(summary().sharedWork)}</dd>
+        </Show>
         <dt>{e().extras}</dt>
         <dd>{money(summary().extras)}</dd>
         <For each={summary().adjustments}>

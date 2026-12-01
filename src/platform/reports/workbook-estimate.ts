@@ -1,5 +1,6 @@
 import { nonnegative, decimal } from '../estimates/decimal';
 import { convertArea } from '../estimates/units';
+import { selectTreatment, treatmentArea } from '../estimates/treatment-area';
 import type { EstimateSnapshot } from '../estimates/types';
 import { coversEstimate } from './estimate';
 import type { PreviewSurface } from './types';
@@ -25,26 +26,41 @@ export function workbookEstimate(snapshot: EstimateSnapshot, surfaces: PreviewSu
     tax: input.tax.enabled ? number(input.tax.rate) : 0,
     objects: objects.map((object) => object.name),
     phases: result.phases.map((calculated) => {
-      const phase = input.phases.find(({ id }) => id === calculated.id)!;
-      const object = objects.findIndex(({ surfaces }) => surfaces.includes(phase.surface));
-      const surface = surfaces.find(({ id }) => id === phase.surface);
-      if (object < 0 || !surface || phase.archived) throw new Error('Phase scope');
+      const phase = selectTreatment(
+        input.phases.find(({ id }) => id === calculated.id)!,
+        input.selected,
+      );
+      const scope = phase.treatment
+        ? [...new Set(phase.treatment.contributions.map(({ surface }) => surface))]
+        : [phase.surface];
+      const owners = objects.filter(({ surfaces }) => scope.some((id) => surfaces.includes(id)));
+      const matched = surfaces.filter(({ id }) => scope.includes(id));
+      if (!owners.length || matched.length !== scope.length || phase.archived)
+        throw new Error('Phase scope');
+      const surface = matched[0]!;
       const quantity = phase.quantity;
+      const measured = phase.treatment
+        ? treatmentArea(phase.treatment.contributions)
+        : quantity?.area;
       const area =
-        calculated.issues.includes('area-unavailable') || !quantity?.area
+        calculated.issues.includes('area-unavailable') || measured == null
           ? null
-          : Number(convertArea(quantity.area, quantity.unit, phase.units).round(18));
+          : Number(
+              convertArea(measured, phase.treatment ? 'm²' : quantity!.unit, phase.units).round(18),
+            );
       return {
-        object,
-        surface: surface.name,
+        object: owners.length === 1 ? objects.indexOf(owners[0]!) : null,
+        objectNames: owners.map(({ name }) => name).join(' / '),
+        surface: matched.map(({ name }) => name).join(' / '),
         name: phase.name,
         unit: phase.units,
         area,
         assessment: surface.assessments?.find(({ id }) => id === quantity?.assessment)?.name,
-        currentAssessment:
-          quantity?.source === 'committed' &&
-          quantity.validity === 'valid' &&
-          (quantity.assessment ?? 'current') === 'current',
+        currentAssessment: phase.treatment
+          ? area !== null
+          : quantity?.source === 'committed' &&
+            quantity.validity === 'valid' &&
+            (quantity.assessment ?? 'current') === 'current',
         mode: phase.mode,
         time: phase.mode === 'time' ? number(phase.time) : null,
         productivity:
@@ -85,6 +101,7 @@ export function workbookEstimate(snapshot: EstimateSnapshot, surfaces: PreviewSu
     })),
     result: {
       objects: result.objects.map(({ subtotal }) => (subtotal === null ? null : number(subtotal))),
+      sharedWork: result.sharedWork == null ? result.sharedWork : number(result.sharedWork),
       extras: number(result.extras),
       hours: result.hours === null ? null : number(result.hours),
       subtotal: result.subtotal === null ? null : number(result.subtotal),

@@ -14,6 +14,7 @@ import { phaseControl as id } from './estimate-controls';
 import { ReviewNumber, ReviewSelect, validDecimal } from '../project-review/fields';
 import { changeFactor, changeUnit, convertArea } from '../../platform/estimates/units';
 import { calculatePhase } from '../../platform/estimates/calculate';
+import { treatmentArea } from '../../platform/estimates/treatment-area';
 import { formatArea, formatHours, formatNumber } from '../../platform/format/number';
 import type { Language } from '../account-access/types';
 
@@ -30,6 +31,20 @@ export function PhaseInputs(props: {
   const time = () => p().mode === 'time';
   const update = (value: Partial<Phase>) => props.update(value);
   const multiplier = () => p().factorDraft ?? p().multiplier;
+  const area = () => {
+    const phase = p();
+    if (props.measuring) return null;
+    if (phase.treatment) return treatmentArea(phase.treatment.contributions);
+    return phase.quantity?.validity === 'valid' ? phase.quantity.area : null;
+  };
+  const measurement = () =>
+    props.measuring
+      ? 'computing'
+      : p().measurement === 'stale'
+        ? 'stale'
+        : area() === null
+          ? 'missing'
+          : 'ready';
   const result = () => {
     try {
       return calculatePhase(
@@ -47,27 +62,27 @@ export function PhaseInputs(props: {
         <ReviewSelect
           id={id('measurement')}
           label={c().measurement}
-          value={props.measuring ? 'computing' : p().measurement}
+          value={measurement()}
           options={['computing', 'missing', 'stale', 'ready']}
           text={(key) => c()[key]}
           disabled
           change={() => undefined}
         />
-        <Show when={!props.measuring && p().quantity?.validity === 'valid'}>
+        <Show when={area() !== null}>
           <p class="review-note" data-measured-phase-area>
             {c().measuredArea} ·{' '}
             {formatArea(
-              convertArea(p().quantity!.area!, 'm²', p().units).round(18),
+              convertArea(
+                area()!,
+                p().treatment ? 'm²' : (p().quantity?.unit ?? 'm²'),
+                p().units,
+              ).round(18),
               p().units,
               props.language,
             )}
           </p>
         </Show>
-        <Show
-          when={
-            !props.measuring && p().measurement === 'stale' && p().quantity?.validity === 'valid'
-          }
-        >
+        <Show when={p().measurement === 'stale' && area() !== null}>
           <button
             type="button"
             data-control-id={id('acknowledge')}

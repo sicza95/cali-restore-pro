@@ -12,6 +12,7 @@ import { useApp } from '../../app-context/AppContext';
 import { binCopy } from '../../bin/bin-copy';
 import { objectHref, projectHref } from '../../router/routes';
 import { browserCopy } from '../browser/browser-copy';
+import { ProjectReviewLinks } from '../../project-review/ProjectReviewLinks';
 import { BrowserPage, ShownError } from './BrowserPage';
 import { pageCopy } from './copy';
 import { deckOf, ItemInspector } from './ItemInspector';
@@ -123,10 +124,21 @@ export function ChildLevel(props: { ws: Workspace; project: SavedProject; object
         previews={previews()}
         archived={(item) => entity(item)?.archived}
         notice={
-          <Show when={props.project.archived}>
-            <p class="project-browser-notice" role="status">
-              {c().archivedNotice}
-            </p>
+          <Show
+            when={!props.project.archived}
+            fallback={
+              <p class="project-browser-notice" role="status">
+                {c().archivedNotice}
+              </p>
+            }
+          >
+            <Show when={!props.object}>
+              <ProjectReviewLinks
+                project={props.project.id}
+                language={ws.language}
+                navigate={ws.navigate}
+              />
+            </Show>
           </Show>
         }
         newDisabledReason={archived()}

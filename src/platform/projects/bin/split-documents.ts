@@ -45,7 +45,15 @@ export function splitDocumentFilter(splits: readonly BinRestoreSplit[]) {
     for (const { id } of surfacesOf(captured)) surfaces.add(id);
   }
   const estimate = (rows: BinEstimateRows): BinEstimateRows => ({
-    phases: rows.phases.filter(({ surface }) => !surfaces.has(surface)),
+    phases: rows.phases.flatMap((phase) => {
+      if (!phase.treatment) return surfaces.has(phase.surface) ? [] : [phase];
+      const existing = phase.treatment.contributions;
+      const contributions = existing.filter(({ surface }) => !surfaces.has(surface));
+      if (contributions.length === existing.length) return [phase];
+      return contributions.length
+        ? [{ ...phase, treatment: { ...phase.treatment, contributions } }]
+        : [];
+    }),
     extras: rows.extras.filter(({ object }) => !objects.has(object)),
     objects: rows.objects
       .filter(({ id }) => !objects.has(id))

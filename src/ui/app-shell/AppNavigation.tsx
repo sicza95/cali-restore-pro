@@ -18,6 +18,7 @@ import { setSidebarPinned, sidebarPinned } from './sidebar-state';
 import type { IconName } from '../icon/types';
 import { accountPaths } from '../router/constants';
 import { binHref, followLink } from '../router/routes';
+import { ProjectReviewLinks } from '../project-review/ProjectReviewLinks';
 import './shell.css';
 import './browser-shell.css';
 
@@ -154,6 +155,30 @@ function Sidebar(props: { rail: boolean; hidden?: boolean }) {
     if (route.name === 'organisations' && route.bin) return false;
     return key === 'settings' ? settingsRoutes.includes(route.name) : route.name === key;
   };
+  const project = () => {
+    const route = app.router.route();
+    return route.name === 'projects' && route.project && app.reviewableProjects()[route.project]
+      ? route.project
+      : undefined;
+  };
+  const activeReview = () => {
+    const route = app.router.route();
+    return route.name === 'projects' ? route.review : undefined;
+  };
+  const ContextLinks = (linkProps: { rail: boolean }) => (
+    <Show when={project()}>
+      {(id) => (
+        <ProjectReviewLinks
+          project={id()}
+          language={app.lang()}
+          active={activeReview()}
+          navigate={app.router.navigate}
+          sidebar
+          rail={linkProps.rail}
+        />
+      )}
+    </Show>
+  );
   const Links = (linkProps: { rail: boolean }) => (
     <nav id="app-navigation" class="app-nav-links" aria-label={c().menu}>
       <For each={links()}>
@@ -215,6 +240,7 @@ function Sidebar(props: { rail: boolean; hidden?: boolean }) {
               onKeyDown={(event) => event.key === 'Escape' && setPeek(false)}
             >
               <Links rail={false} />
+              <ContextLinks rail={false} />
             </aside>
           </Show>
         </>
@@ -222,6 +248,7 @@ function Sidebar(props: { rail: boolean; hidden?: boolean }) {
     >
       <aside class="app-sidebar" data-rail={props.rail ? '' : undefined} inert={props.hidden}>
         <Links rail={props.rail} />
+        <ContextLinks rail={props.rail} />
       </aside>
     </Show>
   );

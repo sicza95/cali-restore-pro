@@ -50,13 +50,22 @@ export function mergeDocument(
     const doc = JSON.parse(current.text) as EstimateDocument;
     const draft = doc.draft;
     const phases = new Set(draft.phases.map(({ id }) => id));
+    const workPhases = new Set(
+      draft.phases.flatMap(({ treatment }) => (treatment ? [treatment.workPhase] : [])),
+    );
     const extras = new Set(draft.extras.map(({ id }) => id));
     const objects = new Map(draft.objects.map((row) => [row.id, row]));
     const next = {
       ...doc,
       draft: {
         ...draft,
-        phases: [...draft.phases, ...capture.rows.phases.filter(({ id }) => !phases.has(id))],
+        phases: [
+          ...draft.phases,
+          ...capture.rows.phases.filter(
+            ({ id, treatment }) =>
+              !phases.has(id) && (!treatment || !workPhases.has(treatment.workPhase)),
+          ),
+        ],
         extras: [...draft.extras, ...capture.rows.extras.filter(({ id }) => !extras.has(id))],
         objects: [
           ...draft.objects.map((row) => {

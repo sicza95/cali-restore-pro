@@ -330,7 +330,7 @@ test('estimate route saves and reopens manual pricing with tablet layouts', asyn
   expect(editableBytes).toContain('<f>');
   await report('cancel').click();
   await page.locator('[data-control-id="project.review.parent"]').click();
-  // Backup and the review links now sit in the project settings dialog (the gear).
+  // Backup stays in project settings.
   const settings = await openProjectSettings(page);
   await settings.locator('[data-control-id="project.backup"]').click();
   await expect(page.locator('[data-control-id="backup.export"]')).toBeEnabled();

@@ -16,6 +16,7 @@ import type { Project, RestorationObject, Surface } from '../projects/types';
 import { backupBinChunkBytes, type DecodedBackupBin } from './backup-bin';
 import type { RestoredBin } from './backup-bin-store';
 import type { BinDocuments } from './bin-store';
+import { rebindTreatment } from './backup-documents';
 
 export type CopyOptions = { name: string; createdBy: string | null };
 
@@ -170,8 +171,11 @@ function rebindDocument(
         const quantity = row.quantity;
         return {
           ...row,
-          surface: id(row.surface),
+          surface: row.surface ? id(row.surface) : '',
           ...(row.scopeSource === undefined ? {} : { scopeSource: file(row.scopeSource) }),
+          ...(row.treatment
+            ? { treatment: rebindTreatment(row.treatment, file, () => 0, id) }
+            : {}),
           ...(row.assessment === undefined ? {} : { assessment: assessment(row.assessment) }),
           ...(quantity
             ? {

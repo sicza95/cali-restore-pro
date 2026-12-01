@@ -1,6 +1,7 @@
 import type { EstimateSummary } from '../estimates/snapshots';
 import { summary } from '../estimates/snapshots';
 import type { EstimateSnapshot } from '../estimates/types';
+import { selectTreatment } from '../estimates/treatment-area';
 
 export type FullEstimateScope = {
   scope: 'estimate-full';
@@ -18,10 +19,20 @@ export type ReportEstimate = {
 
 function itemization({ input, result }: EstimateSnapshot) {
   const phases = result.phases.map((row) => {
-    const phase = input.phases.find(({ id }) => id === row.id)!;
+    const phase = selectTreatment(
+      input.phases.find(({ id }) => id === row.id)!,
+      input.selected,
+    );
     return {
       name: phase.name,
       surface: phase.surface,
+      ...(phase.treatment
+        ? {
+            treatmentSurfaces: [
+              ...new Set(phase.treatment.contributions.map(({ surface }) => surface)),
+            ],
+          }
+        : {}),
       hours: row.hours,
       work: row.work,
       material: row.material,
@@ -80,11 +91,23 @@ export function coversEstimate(
   return (
     inScope &&
     snapshot.result.phases.every(({ id }) => {
-      const { quantity, surface } = snapshot.input.phases.find((phase) => phase.id === id)!;
-      if (quantity?.source !== 'committed' || quantity.validity !== 'valid') return true;
-      const assessment = quantity.assessment ?? 'current';
-      const report = surfaces.find(({ id }) => id === surface);
-      return report?.version === assessment || report?.compare === assessment;
+      const { quantity, surface, treatment } = selectTreatment(
+        snapshot.input.phases.find((phase) => phase.id === id)!,
+        snapshot.input.selected,
+      );
+      const covers = (surface: string, assessment: string) => {
+        const report = surfaces.find(({ id }) => id === surface);
+        return report?.version === assessment || report?.compare === assessment;
+      };
+      if (treatment)
+        return treatment.contributions.every(
+          (row) => row.quantity.validity !== 'valid' || covers(row.surface, 'current'),
+        );
+      return (
+        quantity?.source !== 'committed' ||
+        quantity.validity !== 'valid' ||
+        covers(surface, quantity.assessment ?? 'current')
+      );
     })
   );
 }

@@ -1,13 +1,18 @@
 import { expect, it, vi } from 'vitest';
 import { calibrate, newPlanarSurface, preparePhoto } from '../projects/planar-state';
-import { newProject } from '../projects/projects';
+import { newObject, newProject, newSurface } from '../projects/projects';
 import { rect } from '../projects/planar-transform';
 import { migrateProjectWorkPhases } from '../projects/work-phases';
 import type { PlanarSurface } from '../projects/planar-types';
 import type { LocalVault } from '../vault/vault';
 import { deriveDraftQuantityLines } from './draft-quantities';
 import { estimateRepository } from './persistence';
-import { snapshot } from './snapshots';
+import { snapshot, summary } from './snapshots';
+import { parseEstimateScope } from './scopes';
+import { workPhaseLines } from './work-phase-lines';
+import { calculate } from './calculate';
+import { treatmentArea } from './treatment-area';
+import { coversEstimate } from '../reports/estimate';
 import type { EstimateInput, Phase } from './types';
 
 function assessment(id: string): PlanarSurface {
@@ -149,4 +154,123 @@ it('projects quantity lines from persisted draft pricing without rewriting issue
     JSON.stringify([issued]),
   );
   expect(store.save).not.toHaveBeenCalled();
+});
+
+it('rolls up overlapping treatments across surfaces by phase id and bills each phase once', () => {
+  const { project, surface, draft, phase } = fixture();
+  const object = newObject('Annex');
+  const side = newSurface('Annex wall');
+  object.surfaces = [side];
+  project.objects.push(object);
+  const frontState = assessment('front');
+  const sideState = assessment('side');
+  frontState.layers[0]!.purpose = 'treatment';
+  frontState.layers[1]!.purpose = 'treatment';
+  sideState.layers[0]!.purpose = 'treatment';
+  frontState.layers[0]!.workPhase = 'shared';
+  frontState.layers[1]!.workPhase = 'separate';
+  sideState.layers[0]!.workPhase = 'shared';
+  sideState.layers.splice(1, 1);
+  surface.assessments = [frontState];
+  side.assessments = [sideState];
+  project.workPhases = [
+    { id: 'shared', name: 'Cleaning' },
+    { id: 'separate', name: 'Cleaning' },
+  ];
+  const price = {
+    mode: 'productivity',
+    productivity: { 'm²': '1' },
+    price: 'area',
+    rate: { 'm²': '10' },
+    material: '0',
+  } as const;
+  const lines = workPhaseLines(
+    project,
+    [
+      phase('first-price', { ...price, scopeSource: 'front' }),
+      phase('second-price', { ...price, scope: 'seal' }),
+    ],
+    'm²',
+  );
+  expect(lines.map(({ name, treatment }) => [name, treatment?.workPhase])).toEqual([
+    ['Cleaning', 'shared'],
+    ['Cleaning', 'separate'],
+  ]);
+  expect(
+    lines[0]!.treatment!.contributions.map((row) => [row.surface, row.source, row.layer]),
+  ).toEqual([
+    [surface.id, 'front', 'clean'],
+    [side.id, 'side', 'clean'],
+  ]);
+  expect(lines.map(({ treatment }) => treatmentArea(treatment!.contributions))).toEqual([
+    '1.000000000000000000',
+    '0.500000000000000000',
+  ]);
+  const input = {
+    ...draft,
+    phases: lines,
+    objects: [...draft.objects, { id: object.id, name: object.name, surfaces: [side.id] }],
+    selected: [...draft.selected, object.id],
+  };
+  expect(calculate(input)).toMatchObject({
+    phases: [{ work: '10.00' }, { work: '5.00' }],
+    objects: [{ subtotal: '5.00' }, { subtotal: '0.00' }],
+    sharedWork: '10.00',
+    total: '15.00',
+  });
+  const issued = snapshot(input, 1, true);
+  const projection = summary(issued, input.revision);
+  expect(parseEstimateScope('estimate-summary', JSON.stringify(projection), project.id)).toEqual([
+    JSON.stringify(projection),
+  ]);
+  expect(coversEstimate(issued, [{ id: surface.id, version: 'current' }])).toBe(false);
+  expect(
+    coversEstimate(issued, [
+      { id: surface.id, version: 'current' },
+      { id: side.id, version: 'old', compare: 'current' },
+    ]),
+  ).toBe(true);
+  const selected = snapshot({ ...input, selected: [object.id] }, 1, true);
+  expect(selected.result).toMatchObject({ phases: [{ work: '5.00' }], total: '5.00' });
+  expect(selected.input.phases[0]!.treatment!.contributions).toHaveLength(1);
+});
+
+it('keeps retired pricing for undo and preserves old versions and legacy rows', () => {
+  const { project, surface, draft, phase } = fixture();
+  const older = phase('older', { scopeSource: 'side', rate: { hourly: '80' } });
+  const issued = snapshot({ ...draft, phases: [draft.phases[4]!] }, 1, true);
+  const before = JSON.stringify(issued);
+  const lines = workPhaseLines(project, [...draft.phases, older], 'm²');
+  expect(lines.find(({ id }) => id === 'exact')).toMatchObject({ rate: { hourly: '45' } });
+  expect(lines.find(({ id }) => id === 'older')).toMatchObject({
+    archived: true,
+    scopeReview: 'superseded',
+    rate: { hourly: '80' },
+  });
+  expect(lines.find(({ id }) => id === 'ambiguous')?.scopeReview).toBe('ambiguous');
+  expect(lines.find(({ id }) => id === 'wrong-source')?.scopeReview).toBe('missing');
+  expect(lines.find(({ id }) => id === 'lost-checkpoint')?.scopeReview).toBe('missing');
+  expect(lines.find(({ id }) => id === 'manual')?.treatment).toBeUndefined();
+  expect(lines.find(({ id }) => id === 'historical')).toMatchObject({
+    assessment: 'old',
+    scope: 'clean',
+  });
+
+  const state = surface.assessments![1]!;
+  const [clean] = state.layers.splice(0, 1);
+  const retired = workPhaseLines(project, lines, 'm²');
+  expect(retired.find(({ id }) => id === 'exact')).toMatchObject({
+    archived: true,
+    treatment: { contributions: [] },
+    rate: { hourly: '45' },
+  });
+  state.layers.unshift(clean!);
+  const restored = workPhaseLines(project, retired, 'm²');
+  expect(restored.find(({ id }) => id === 'exact')).toMatchObject({
+    archived: false,
+    rate: { hourly: '45' },
+    treatment: { contributions: [{ source: 'side' }] },
+  });
+  expect(workPhaseLines(project, restored, 'm²')).toEqual(restored);
+  expect(JSON.stringify(issued)).toBe(before);
 });
