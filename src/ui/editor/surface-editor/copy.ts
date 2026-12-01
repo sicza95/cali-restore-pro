@@ -15,6 +15,7 @@ export type SurfaceEditorCopy = {
   settings: string;
   settingsUnavailable: string;
   zoom: string;
+  rotate: string;
   zoomIn: string;
   zoomOut: string;
   fit: string;
@@ -43,6 +44,7 @@ export const surfaceEditorCopy = defineCopy<SurfaceEditorCopy>({
     settings: 'Surface settings',
     settingsUnavailable: 'Surface settings are coming to the editor.',
     zoom: 'Canvas zoom',
+    rotate: 'Rotate view',
     zoomIn: 'Zoom in',
     zoomOut: 'Zoom out',
     fit: 'Fit to view',
@@ -69,6 +71,7 @@ export const surfaceEditorCopy = defineCopy<SurfaceEditorCopy>({
     settings: 'Felületbeállítások',
     settingsUnavailable: 'A felületbeállítások később kerülnek a szerkesztőbe.',
     zoom: 'Vászon nagyítása',
+    rotate: 'Nézet forgatása',
     zoomIn: 'Nagyítás',
     zoomOut: 'Kicsinyítés',
     fit: 'Nézethez igazítás',

@@ -1,6 +1,8 @@
 # 0004 · One surface editor: `EditorWorkspace`
 
-Status: Accepted · Date: 2026-11-14 (planned), 2026-11-15 (done) · Decided by: owner, accepting the [editor convergence](../plan/editor-convergence.md) and [retire the adapter](../plan/editor-retire-adapter.md) plans · Source: [quality baseline](../reviews/2026-11-14-quality-baseline.md), Phase 1
+Status: Superseded by [ADR 0012](0012-dedicated-surface-editor.md) at the issue 169 cutover · Date: 2026-11-14 (planned), 2026-11-15 (done) · Decided by: owner, accepting the [editor convergence](../plan/editor-convergence.md) and [retire the adapter](../plan/editor-retire-adapter.md) plans · Source: [quality baseline](../reviews/2026-11-14-quality-baseline.md), Phase 1
+
+The dedicated `SurfaceEditor` is the application and Storybook shell. The decision below records the earlier convergence.
 
 ## Context
 

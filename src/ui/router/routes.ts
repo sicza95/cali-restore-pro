@@ -72,6 +72,10 @@ export function projectHref(project?: string, surface?: string) {
   return accountPaths.projects + '/' + project + (surface ? '/surfaces/' + surface : '');
 }
 
+export function surfaceAlignmentHref(project: string, surface: string, source: string) {
+  return `${projectHref(project, surface)}?${new URLSearchParams({ align: source })}`;
+}
+
 export function surfaceEditorHref(project: string, surface: string) {
   return `${projectHref(project, surface)}/${surfaceEditSegment}`;
 }

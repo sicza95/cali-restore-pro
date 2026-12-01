@@ -16,6 +16,8 @@ export function ImageMode(props: {
   progress?: number;
   error?: string;
   alignHref: (id: string) => string;
+  selected?: string;
+  onView?: (id?: string) => void;
   onMapping: (file: File) => void;
   onReference: (file: File) => void;
   onDelete: () => void;
@@ -36,7 +38,6 @@ export function ImageMode(props: {
         type="file"
         hidden
         aria-label={upload()}
-        data-control-id={control('image.file')}
         accept={props.fileTypes}
         disabled={props.busy}
         onChange={(event) => {
@@ -70,6 +71,16 @@ export function ImageMode(props: {
               <h2>{c().mapping}</h2>
               <p class="surface-image-name">{name.loading ? '…' : (name() ?? c().unavailable)}</p>
               <div class="surface-image-actions">
+                <Show when={props.onView}>
+                  <button
+                    type="button"
+                    data-control-id={control('image.mapping.view')}
+                    aria-pressed={!props.selected}
+                    onClick={() => props.onView?.()}
+                  >
+                    {c().view}
+                  </button>
+                </Show>
                 <button
                   type="button"
                   data-control-id={control('image.replace')}
@@ -119,6 +130,16 @@ export function ImageMode(props: {
                         >
                           <Icon name="more-vertical" />
                         </summary>
+                        <Show when={props.onView}>
+                          <button
+                            type="button"
+                            data-control-id={control('image.reference.view')}
+                            aria-pressed={props.selected === id}
+                            onClick={() => props.onView?.(id)}
+                          >
+                            {c().view}
+                          </button>
+                        </Show>
                         <Show when={props.mapping} fallback={<p>{c().alignNeedsMapping}</p>}>
                           <a
                             href={props.alignHref(id)}

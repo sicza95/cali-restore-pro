@@ -1,7 +1,7 @@
 import { control } from '../../../editor/drawing-review/constants';
 import { surfaceEditorControl } from '../../../editor/surface-editor/constants';
 
-/** Controls the legacy drawing workspace does not have are registered for the dedicated editor. */
+/** Layer controls introduced with the dedicated editor. */
 const editorOnly = new Set([
   'addCancel',
   'addName',

@@ -1,142 +1,12 @@
-.surface-mode,
 .drawing-actions {
   display: flex;
   flex-wrap: wrap;
   align-items: end;
   gap: 8px;
 }
-.surface-mode {
-  margin-block-end: 12px;
-  border-bottom: 1px solid var(--cr-rule);
-}
-.surface-mode button {
-  border: 1px solid transparent;
-}
-.surface-mode button.surface-mode-tab {
-  background: transparent;
-  border: 0;
-  border-radius: 0;
-  border-bottom: 2px solid transparent;
-  color: var(--cr-muted);
-}
-.surface-mode button.surface-mode-tab:hover {
-  color: var(--cr-ink);
-  background: var(--cr-hover);
-}
-.surface-mode button.surface-mode-tab[aria-pressed='true'] {
-  border-bottom-color: var(--cr-accent);
-  color: var(--cr-ink);
-}
-.drawing-transient {
-  margin: 0;
-  padding-block: 2px 6px;
-  color: var(--cr-muted);
-}
-.drawing-viewport {
-  position: relative;
-  display: grid;
-  place-items: center;
-  min-height: clamp(280px, 55vh, 660px);
-  overflow: hidden;
-  background: var(--cr-canvas);
-  border: 1px solid var(--cr-rule);
-  border-radius: var(--cr-panel-radius);
-}
-.drawing-viewport:focus:not(:focus-visible) {
-  outline: none;
-}
-.drawing-viewport p {
-  padding: 12px;
-  text-align: center;
-}
-.drawing-viewport .surface-photo-loading {
-  visibility: hidden;
-}
-.drawing-photo {
-  position: relative;
-  max-width: 100%;
-  user-select: none;
-}
-.drawing-photo img {
-  display: block;
-  max-width: 100%;
-  max-height: clamp(280px, 64vh, 760px);
-  pointer-events: none;
-}
-.drawing-overlay {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  pointer-events: none;
-}
-.drawing-layer-controls {
-  display: grid;
-  gap: 8px;
-  min-inline-size: 0;
-  margin: 0;
-  border: 0;
-  padding: 0;
-}
-.drawing-markable {
-  cursor: crosshair;
-}
-.drawing-pannable {
-  cursor: grab;
-}
-.drawing-pannable:active {
-  cursor: grabbing;
-}
-.drawing-pending-mark,
-.drawing-live-stroke,
-.drawing-cursor {
-  fill: none;
-  stroke: var(--cr-mask);
-  stroke-linecap: round;
-  stroke-linejoin: round;
-}
-.drawing-pending-mark {
-  stroke-width: 1.5;
-  stroke-dasharray: 4 3;
-}
-.drawing-live-stroke {
-  fill: var(--cr-mask);
-  fill-opacity: 0.6;
-  stroke: none;
-}
-.drawing-point {
-  fill: var(--cr-ground);
-  stroke: var(--cr-mask);
-  stroke-width: 0.4;
-}
-.drawing-point-selected {
-  fill: var(--cr-mask);
-}
-.drawing-cursor {
-  stroke-width: 1;
-}
-.drawing-help,
-.drawing-feedback {
-  font-size: 0.875rem;
-}
-.drawing-help {
-  color: var(--cr-muted);
-}
-.drawing-feedback {
-  color: var(--cr-accent);
-}
-.drawing-panel,
-.drawing-properties {
-  display: grid;
-  gap: 8px;
-}
-/* Why a control is disabled, visible on touch where a title never shows (#81). */
-.drawing-reason {
-  margin: 0;
-  color: var(--cr-muted);
-  font-size: 0.875rem;
-}
 .drawing-panel {
+  display: grid;
+  gap: 8px;
   padding: 12px;
   border: 1px solid var(--cr-rule);
   background: var(--cr-ground);
@@ -165,10 +35,6 @@
   inline-size: var(--cr-touch);
   margin: 0;
   accent-color: var(--cr-accent);
-}
-.drawing-panel summary {
-  line-height: var(--cr-touch);
-  cursor: pointer;
 }
 .drawing-dialog {
   max-width: min(30rem, calc(100vw - 32px));

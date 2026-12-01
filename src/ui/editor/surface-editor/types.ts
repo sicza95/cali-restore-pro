@@ -23,6 +23,10 @@ export type SurfaceEditorZoom = {
   onZoomIn: () => void;
   onZoomOut: () => void;
   onFit: () => void;
+  onValue?: (percent: number) => void;
+  original?: { active: boolean; toggle: () => void };
+  rotate?: () => void;
+  pan?: { active: boolean; toggle: () => void };
 };
 
 export type SurfaceEditorProps = {

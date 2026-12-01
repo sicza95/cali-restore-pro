@@ -1,8 +1,8 @@
 import { onCleanup, onMount, Show, untrack } from 'solid-js';
-import { control, historyLimit } from './constants';
+import { control } from './constants';
 import type { DrawingCopy } from './copy';
 import type { DrawingReview } from './createDrawingReview';
-import { layerName } from './DrawingLayers';
+import { layerName } from './layer-name';
 
 /** "Undo · Brush stroke · Damage layer": the action, what it reverts and on which layer. */
 export function historyLabel(m: DrawingReview, c: DrawingCopy, redo: boolean) {
@@ -65,57 +65,6 @@ export function DrawingDraftBar(props: DraftProps) {
         <DraftActions {...props} />
       </section>
     </Show>
-  );
-}
-
-/**
- * Save mode and retained history. The draft's Commit and Discard sit in `DrawingDraftBar`, and the
- * undo and redo pair in the editor shell's header.
- */
-export function DrawingHistory(props: { model: DrawingReview; copy: DrawingCopy }) {
-  const m = untrack(() => props.model);
-  const c = () => props.copy;
-  const entry = () => m.undoEntry() ?? m.redoEntry();
-  return (
-    <section class="drawing-panel drawing-history" aria-label={c().history}>
-      <h3>{c().history}</h3>
-      <label>
-        {c().modeLabel}
-        <select
-          data-control-id={control('history.mode')}
-          value={m.manual() ? 'manual' : 'stroke'}
-          onChange={(e) => m.setManual(e.currentTarget.value === 'manual')}
-        >
-          <option value="stroke">{c().perStroke}</option>
-          <option value="manual">{c().manual}</option>
-        </select>
-      </label>
-      <p class="drawing-help" aria-live="polite">
-        {c().retained} · {m.past().length + m.future().length} / {historyLimit}
-        <Show when={entry()} fallback={<> · {c().historyEmpty}</>}>
-          {(item) => (
-            <>
-              {' '}
-              · {c()[item().action]}
-              {item().layer && ' · ' + layerName(item().layer!, c())}
-            </>
-          )}
-        </Show>
-      </p>
-      <Show
-        when={
-          !m.draft() &&
-          [m.undoEntry(), m.redoEntry()].some(
-            (item) =>
-              item?.layer &&
-              item.action !== 'layerChange' &&
-              m.layers().some(({ id, locked }) => id === item.layer?.id && locked),
-          )
-        }
-      >
-        <p class="drawing-help">{c().historyLocked}</p>
-      </Show>
-    </section>
   );
 }
 

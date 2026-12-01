@@ -96,6 +96,11 @@ for (const viewport of viewports) {
     ]);
     await expect(page.locator('.history-dialog .checkpoint-image img')).toHaveCount(2);
     await expect(editor(page, 'checkpoint.review.overlay')).toBeEnabled();
+    await editor(page, 'checkpoint.review.zoom').press('ArrowRight');
+    await editor(page, 'checkpoint.review.linked').uncheck();
+    await editor(page, 'checkpoint.review.overlay').check();
+    await history(page, 'unit').selectOption('ft');
+    await expect(page.locator('.history-dialog .review-facts')).toContainText('ft²');
     await expect(page.getByText('Crop or preparation differs.')).toBeVisible();
     await expect(page.getByText('Calibration differs.')).toBeVisible();
     await shot('compare');
@@ -113,6 +118,12 @@ for (const viewport of viewports) {
     await expect(preview('Before restoration')).toBeVisible();
     await expect(rows.last()).toContainText('Checkpoint restore');
     await expect(length).toBeHidden();
+    await expect(undo).toHaveAccessibleName(/Checkpoint restore/);
+    await undo.click();
+    const redo = editor(page, 'surface.draw.history.redo');
+    await expect(redo).toHaveAccessibleName(/Checkpoint restore/);
+    await redo.click();
+    await expect(undo).toHaveAccessibleName(/Checkpoint restore/);
 
     await actions('Recorded condition').click();
     await history(page, 'delete').click();

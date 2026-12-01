@@ -1,18 +1,6 @@
-import type { BrushOptions, Layer, LayerKind, Tool } from './types';
-
-export const drawingTools = [
-  { id: 'select', icon: 'select', shortcut: 'V' },
-  { id: 'hand', icon: 'hand', shortcut: 'H' },
-  { id: 'brush', icon: 'brush', shortcut: 'B' },
-  { id: 'eraser', icon: 'eraser', shortcut: 'E' },
-  { id: 'pen', icon: 'pen', shortcut: 'P' },
-  { id: 'shape', icon: 'shape', shortcut: 'S' },
-  { id: 'nodes', icon: 'nodes', shortcut: 'A' },
-  { id: 'master', icon: 'frame', shortcut: 'M' },
-] as const satisfies ReadonlyArray<{ id: Tool; icon: string; shortcut: string }>;
+import type { BrushOptions, Layer, LayerKind } from './types';
 
 export const control = (key: string) => 'surface.draw.' + key;
-export { historyLimit } from '../../../platform/projects/surface-journal';
 export const pointLimit = 512;
 export const masterId = 1;
 export const brushDefaults: BrushOptions = {

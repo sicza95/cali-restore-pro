@@ -17,8 +17,6 @@ export interface ProjectsFlow {
   png?: Buffer;
   projectPath?: string;
   surfacePath?: string;
-  /** The vault's project and revision queue rows right after the main photo was attached. */
-  beforeReview?: unknown[][];
 }
 
 export const firstAccount = '00000000-0000-4000-8000-000000000001';

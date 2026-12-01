@@ -236,7 +236,18 @@ export function ProjectWorkspace(props: { vault: LocalVault; language: Language 
                     onNavigate: navigate,
                   };
                   return (
-                    <Show when={route()?.edit} fallback={<SurfaceWorkspace {...surfaceProps} />}>
+                    <Show
+                      when={route()?.edit}
+                      fallback={
+                        <SurfaceWorkspace
+                          {...surfaceProps}
+                          align={
+                            new URL(app.router.href(), location.origin).searchParams.get('align') ??
+                            undefined
+                          }
+                        />
+                      }
+                    >
                       <SurfaceEditorPage
                         {...surfaceProps}
                         synced={sync.itemStatus(context().project) === 'synced'}

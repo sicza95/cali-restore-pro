@@ -93,7 +93,6 @@ export function SurfaceAlignmentFields(props: {
               props.setAutomatic(false);
               props.setDraft(value);
             }}
-            pairs
           />
         </Show>
       </Show>

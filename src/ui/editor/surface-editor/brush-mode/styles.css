@@ -127,3 +127,36 @@
   background: var(--cr-primary);
   color: var(--cr-primary-ink);
 }
+
+.surface-drawing-mode-bar {
+  display: flex;
+  align-items: start;
+  gap: var(--cr-space-2);
+}
+
+/* One row: a wrapping bar would change the canvas insets mid-gesture and cancel the stroke. */
+.surface-drawing-mode-bar > .brush-bar {
+  flex: 1 1 auto;
+  min-inline-size: 0;
+}
+
+.surface-drawing-mode-bar > .numeric-drawing {
+  flex: none;
+}
+
+.numeric-drawing > summary {
+  display: flex;
+  align-items: center;
+  min-block-size: var(--cr-touch);
+  padding-inline: 8px;
+  background: var(--cr-surface);
+  border: 1px solid var(--cr-rule);
+  border-radius: var(--cr-radius);
+  cursor: pointer;
+}
+
+.numeric-drawing .brush-settings-panel {
+  inset-inline: 0 auto;
+  max-block-size: min(60dvh, 30rem);
+  overflow: auto;
+}

@@ -1,7 +1,7 @@
 import { createSignal, createUniqueId, For, Show, untrack } from 'solid-js';
 import { layerControl } from './layer-control';
 import { DrawingDraftBar } from '../../../editor/drawing-review/DrawingHistory';
-import { layerName } from '../../../editor/drawing-review/DrawingLayers';
+import { layerName } from '../../../editor/drawing-review/layer-name';
 import type { LayerMove } from '../../../editor/drawing-review/types';
 import { Icon } from '../../../icon/Icon';
 import { AddLayer } from './AddLayer';
@@ -53,6 +53,7 @@ export function LayersPanel(props: LayersPanelProps) {
             const name = () => layerName(layer(), props.copy);
             const active = () => m.selected() === id;
             const expanded = () => active() && open() === id;
+            const draft = () => m.drafts()[id];
             const visible = () => (master() ? layer().applies !== false : layer().visible);
             return (
               <li
@@ -89,7 +90,23 @@ export function LayersPanel(props: LayersPanelProps) {
                     <Show when={!folder()} fallback={<Icon name="folder" size={14} />}>
                       <span class="surface-layer-swatch" style={{ background: layer().color }} />
                     </Show>
-                    <span class="surface-layer-name">{name()}</span>
+                    <span class="surface-layer-name">
+                      {name()}
+                      <Show when={draft()?.pending.length}>
+                        {(count) => (
+                          <small>
+                            {props.copy.pending} {count()}
+                          </small>
+                        )}
+                      </Show>
+                      <Show when={draft()?.undone.length}>
+                        {(count) => (
+                          <small>
+                            {props.copy.undone} {count()}
+                          </small>
+                        )}
+                      </Show>
+                    </span>
                   </button>
                   <LayerButton
                     id="visibility"

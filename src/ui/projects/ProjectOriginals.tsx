@@ -18,6 +18,7 @@ export function ProjectOriginals(props: {
   busy: boolean;
   /** The photos whose journal holds drawing drafts (#72, #75). */
   drafts?: ReadonlySet<string>;
+  editDetail?: (id: string) => { href: string; label: string } | undefined;
   onRun: (task: () => Promise<void>) => Promise<boolean>;
   onSave: (images: Attachment[], attachment?: PendingAttachment) => Promise<void>;
 }) {
@@ -116,6 +117,9 @@ export function ProjectOriginals(props: {
                     )}
                   </Show>
                 </span>
+                <Show when={props.editDetail?.(image.id)}>
+                  {(edit) => <a href={edit().href}>{edit().label}</a>}
+                </Show>
                 <label>
                   {props.copy.role}
                   <RoleField

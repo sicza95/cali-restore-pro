@@ -50,12 +50,10 @@ export async function verifyRecoveryWarning(page: Page, info: TestInfo) {
           return { token, border: getComputedStyle(element).borderLeftColor };
         });
         expect(rule.border).toBe(rule.token);
-        // On the first screen, above the canvas, with the action in the message's row.
+        // On the first screen, with the action in the message's row.
         const box = (await notice.boundingBox())!;
-        const canvas = (await page.locator('.surface-stage').boundingBox())!;
         const text = (await message.boundingBox())!;
         const button = (await discard.boundingBox())!;
-        expect(box.y + box.height).toBeLessThanOrEqual(canvas.y);
         expect(box.y + box.height).toBeLessThanOrEqual(viewport.height);
         expect(button.x).toBeGreaterThan(text.x + text.width - 1);
         expect(button.y).toBeLessThan(text.y + text.height);

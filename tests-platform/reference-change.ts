@@ -1,9 +1,16 @@
 import { expect } from '@playwright/test';
 import type { Page, TestInfo } from '@playwright/test';
-import { drawingControl, openDetails } from './drawing-review';
+import {
+  addLayer,
+  backToSurface,
+  drawingControl,
+  manualHistory,
+  openDetails,
+  openEditor,
+} from './drawing-controls';
+import { editor } from './surface-editor-fixture';
 import {
   attach,
-  control,
   hiddenReason,
   newSurface,
   original,
@@ -32,14 +39,12 @@ const damage = (page: Page) =>
 
 /** From the surface page in photo mode: the main photo (listed second), drawing, Details open. */
 async function surfacePage(page: Page, layer = true) {
-  await control(page, 'surface.view.photo').selectOption({ index: 1 });
-  await drawingControl(page, 'mode.drawing').click();
-  await openDetails(page);
+  await openEditor(page);
   if (layer) await damage(page).click();
 }
 
 async function pendingMark(page: Page) {
-  await drawingControl(page, 'tool.brush').click();
+  await openDetails(page);
   await drawingControl(page, 'brush.dot').click();
   await expect(damage(page)).toContainText('Pending marks 1');
 }
@@ -101,22 +106,19 @@ async function verifyTwoReasons(page: Page, info: TestInfo, png: Buffer) {
     .selectOption('mapping');
   await attach(page, late, png);
   await expectHidden(page, 'reopened surface page, later reference attached');
-  await control(page, 'surface.view.photo').selectOption({ index: 2 });
-  await drawingControl(page, 'mode.drawing').click();
-  await openDetails(page);
-  await drawingControl(page, 'layer.kind').selectOption('damage');
-  await drawingControl(page, 'layer.add').click();
+  await openEditor(page);
+  await addLayer(page, 'Damage layer');
   await expect(damage(page)).toHaveAttribute('aria-pressed', 'true');
-  await drawingControl(page, 'history.mode').selectOption('manual');
+  await manualHistory(page);
   await pendingMark(page);
+  await backToSurface(page);
   await reasonShots(page, info, 'two-reasons-surface', twoReasonRows, true);
-  await drawingControl(page, 'mode.photo').click();
   await originalsPage(page, 'Side plaster');
   await reasonShots(page, info, 'two-reasons', twoReasonRows, true);
   await surfacePage(page);
   await drawingControl(page, 'history.discard').click();
   await expect(damage(page)).not.toContainText('Pending marks');
-  await drawingControl(page, 'mode.photo').click();
+  await backToSurface(page);
   await originalsPage(page, 'Side plaster');
   // Enabled only once the journals are read.
   await expect(original(page, late).remove).toBeEnabled();
@@ -166,7 +168,7 @@ async function landReferenceOnlyMain(page: Page) {
     }
   });
   await page.reload();
-  await expect(drawingControl(page, 'mode.photo')).toBeVisible();
+  await expect(editor(page, 'surface.editor.open')).toBeVisible();
 }
 
 /**
@@ -191,14 +193,13 @@ export async function verifyReferenceChange(page: Page, info: TestInfo) {
   await expectFree(page, 'no drafts yet');
 
   await surfacePage(page, false);
-  await drawingControl(page, 'layer.kind').selectOption('damage');
-  await drawingControl(page, 'layer.add').click();
+  await addLayer(page, 'Damage layer');
   await expect(damage(page)).toHaveAttribute('aria-pressed', 'true');
-  await drawingControl(page, 'history.mode').selectOption('manual');
+  await manualHistory(page);
   await pendingMark(page);
+  await backToSurface(page);
   await expectEarlierBlocked(page, 'surface page, pending mark');
   await reasonShots(page, info, 'reference-change-earlier-surface', earlierRows);
-  await drawingControl(page, 'mode.photo').click();
   await originalsPage(page, 'Side plaster');
   await expectEarlierBlocked(page, 'reopened surface page, pending mark');
   await reasonShots(page, info, 'reference-change-earlier', earlierRows);
@@ -206,25 +207,27 @@ export async function verifyReferenceChange(page: Page, info: TestInfo) {
   await surfacePage(page);
   await drawingControl(page, 'history.commit').click();
   await expect(damage(page)).not.toContainText('Pending marks');
+  await backToSurface(page);
   await expectFree(page, 'surface page, draft saved');
-  await drawingControl(page, 'mode.photo').click();
   await originalsPage(page, 'Side plaster');
   await expectFree(page, 'reopened surface page, draft saved');
 
   await surfacePage(page);
   await pendingMark(page);
+  await backToSurface(page);
   await expectEarlierBlocked(page, 'surface page, second pending mark');
+  await surfacePage(page);
   await drawingControl(page, 'history.discard').click();
   await expect(damage(page)).not.toContainText('Pending marks');
+  await backToSurface(page);
   await expectFree(page, 'surface page, draft discarded');
-  await drawingControl(page, 'mode.photo').click();
   await originalsPage(page, 'Side plaster');
   await expectFree(page, 'reopened surface page, draft discarded');
 
   // Hidden drafts: the main photo holds a pending mark but is no longer the reference.
   await surfacePage(page);
   await pendingMark(page);
-  await drawingControl(page, 'mode.photo').click();
+  await backToSurface(page);
   await landReferenceOnlyMain(page);
   await expectHidden(page, 'surface page, hidden drafts');
   await reasonShots(page, info, 'reference-change-hidden-surface', hiddenRows);
@@ -240,9 +243,9 @@ export async function verifyReferenceChange(page: Page, info: TestInfo) {
   await expect(damage(page)).toContainText('Pending marks 1');
   await drawingControl(page, 'history.discard').click();
   await expect(damage(page)).not.toContainText('Pending marks');
+  await backToSurface(page);
   await expectFree(page, 'surface page, hidden drafts discarded');
-  await drawingControl(page, 'mode.photo').click();
   await originalsPage(page, 'Side plaster');
   await expectFree(page, 'reopened surface page, hidden drafts discarded');
-  await expect(drawingControl(page, 'mode.photo')).toBeVisible();
+  await expect(editor(page, 'surface.editor.open')).toBeVisible();
 }

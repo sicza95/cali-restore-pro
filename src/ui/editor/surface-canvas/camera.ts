@@ -60,6 +60,17 @@ export function prepareFrame(frame: PhotoPreparation): PreparedFrame {
   };
 }
 
+export function rotateFrame(frame: PreparedFrame, turns: number): PreparedFrame {
+  const x = [1, 0, -1, 0][turns]!;
+  const y = [0, -1, 0, 1][turns]!;
+  const preparation = multiply([x, -y, 0, y, x, 0, 0, 0, 1], frame.preparation);
+  return {
+    ...frame,
+    preparation,
+    bounds: polygonBounds(frame.crop.map((point) => project(preparation, point))),
+  };
+}
+
 export function capDpr(dpr?: number) {
   return dpr && Number.isFinite(dpr) && dpr > 0 ? Math.min(dpr, 2) : 1;
 }

@@ -1,18 +1,16 @@
 import { createEffect, createMemo, createSignal, createUniqueId, Show, untrack } from 'solid-js';
-import { drawingFrame } from '../../platform/projects/drawing-region';
 import type { Units } from '../../platform/projects/types';
 import { drawingCopy } from '../editor/drawing-review/copy';
 import { createDrawingReview } from '../editor/drawing-review/createDrawingReview';
 import { historyLabel } from '../editor/drawing-review/DrawingHistory';
 import { createDrawingTools } from '../editor/drawing-review/createDrawingTools';
-import { drawingSaveState } from '../editor/drawing-review/workspace-props';
+import { drawingSaveState } from '../editor/drawing-review/save-state';
 import { SurfaceCanvas } from '../editor/surface-canvas/SurfaceCanvas';
 import type { SurfaceZoomRequest } from '../editor/surface-canvas/types';
 import { modeButtons } from '../editor/surface-editor/constants';
 import { surfaceEditorCopy } from '../editor/surface-editor/copy';
 import { createBrushMode } from '../editor/surface-editor/brush-mode/createBrushMode';
 import { CropAdjustments } from '../editor/surface-editor/crop-mode/CropControls';
-import { CropLeaveDialog } from '../editor/surface-editor/crop-mode/CropLeaveDialog';
 import { cropCopy } from '../editor/surface-editor/crop-mode/copy';
 import { createMeasureDraft } from '../editor/surface-editor/measure-mode/createMeasureDraft';
 import { measureCopy } from '../editor/surface-editor/measure-mode/copy';
@@ -22,15 +20,17 @@ import {
 } from '../editor/surface-editor/measure-mode/MeasureControls';
 import { penCopy } from '../editor/surface-editor/pen-mode/copy';
 import { createPenMode } from '../editor/surface-editor/pen-mode/createPenMode';
-import { penControl } from '../editor/surface-editor/pen-mode/PenControls';
 import { SurfaceEditor } from '../editor/surface-editor/SurfaceEditor';
 import type { Insets, SurfaceEditorMode, SurfaceEditorPanel } from '../editor/surface-editor/types';
 import { projectHref, surfaceEditorHref } from '../router/routes';
 import { createSurfaceWorkspaceData } from './createSurfaceWorkspaceData';
 import { createWorkingBitmap } from './createWorkingBitmap';
 import { createCropMode } from './surface-editor/createCropMode';
+import { createEditorImage } from './surface-editor/createEditorImage';
 import { createEditorKeys } from './surface-editor/createEditorKeys';
+import { createEditorUnits } from './surface-editor/createEditorUnits';
 import { createEditorSurface } from './surface-editor/createEditorSurface';
+import { EditorDraftDialogs } from './surface-editor/EditorDraftDialogs';
 import { ModeBar, ModeRail } from './surface-editor/ModeControls';
 import { SurfaceHistoryPanel, SurfaceLayersPanel } from './surface-editor/SurfaceEditorPanels';
 import type { SurfaceWorkspaceProps } from './surface-workspace-types';
@@ -42,17 +42,17 @@ import '../editor/drawing-review/styles.css';
 import './surface-styles.css';
 
 const allModes = modeButtons.map(({ id }) => id);
-const imageOnly = ['image'] as const;
 
 export function SurfaceEditorPage(props: SurfaceWorkspaceProps & { synced: boolean }) {
   const data = createSurfaceWorkspaceData(props);
   const { reference, recovery } = data;
   const { state, loading, online } = createEditorSurface(props, data);
+  const view = createEditorImage(props, () => reference()?.id, state);
   const c = () => surfaceEditorCopy[props.language];
   const draw = createMemo(() => drawingCopy(props.language));
   const back = () => projectHref(props.project.id, props.surface.id);
-  const helpId = createUniqueId();
-  const penHelpId = createUniqueId();
+  const helpId = createUniqueId(),
+    penHelpId = createUniqueId();
   const [selectedMode, setMode] = createSignal<SurfaceEditorMode>(
     untrack(reference) ? 'brush' : 'image',
   );
@@ -65,10 +65,7 @@ export function SurfaceEditorPage(props: SurfaceWorkspaceProps & { synced: boole
 
   const model = createDrawingReview({
     state,
-    region: () => {
-      const surface = state();
-      if (surface) return drawingFrame(surface, surface.source).region;
-    },
+    region: () => (view.original() ? undefined : view.drawing()?.region),
     journal: recovery.journal,
     save: recovery.save,
     busy: () => props.busy,
@@ -84,8 +81,7 @@ export function SurfaceEditorPage(props: SurfaceWorkspaceProps & { synced: boole
     setMode,
     closeDrawer: () => setDrawerOpen(false),
   });
-  const inherited = (): Units => props.object.units ?? props.project.settings.units;
-  const system = () => props.surface.units;
+  const { inherited, system, set } = createEditorUnits(props, data);
   const measure = createMeasureDraft({
     state,
     journal: recovery.journal,
@@ -94,7 +90,7 @@ export function SurfaceEditorPage(props: SurfaceWorkspaceProps & { synced: boole
     defaultUnit: () => ((system() ?? inherited()) === 'imperial' ? 'in' : 'cm'),
   });
   async function setSystem(next: Units | null) {
-    const saved = await props.onRun(() => data.saveSurface({ units: next }));
+    const saved = await set(next);
     const units = systemUnits[next ?? inherited()];
     if (saved && !units.includes(measure.unit()))
       await measure.setUnit(units.includes('cm') ? 'cm' : 'in');
@@ -108,22 +104,31 @@ export function SurfaceEditorPage(props: SurfaceWorkspaceProps & { synced: boole
       pen.guard(next);
     }
   }
-  function selectMode(next: SurfaceEditorMode) {
-    if (mode() === next) return;
+  function selectMode(next: SurfaceEditorMode, ready?: () => void) {
+    if (mode() === next) return ready?.();
     if (mode() === 'crop' && next === 'measure') {
       void crop.finish('apply');
       return;
     }
     leave(() => {
       if (next === 'image') setPanel(undefined);
+      if (next === 'crop' || next === 'measure') view.select();
       if (next === 'crop') crop.setAdjustments(true);
       measure.discard();
       setMode(next);
+      ready?.();
     });
   }
   const tools = createDrawingTools(model, () => undefined);
   const brush = createBrushMode(tools);
-  const pen = createPenMode(tools);
+  const pen = createPenMode(tools, (id) => model.layer().marks.find((mark) => mark.id === id));
+  const drawReason = () => {
+    if (model.busy()) return draw().saving;
+    if (view.original()) return draw().showMasks;
+    if (!view.drawing()?.region) return draw().alignmentRequired;
+    if (model.drawBlocked()) return draw().blocked;
+    return '';
+  };
   // Brush/Eraser and Pen/Shape drive the drawing tools; other modes keep the canvas navigable only.
   createEffect(() => {
     if (mode() === 'brush' && !tools.brushing()) brush.select('brush');
@@ -165,7 +170,7 @@ export function SurfaceEditorPage(props: SurfaceWorkspaceProps & { synced: boole
 
   const shortcut = createEditorKeys({
     mode,
-    blocked: () => drawerOpen() || !!crop.leaving() || !!pen.leaving(),
+    blocked: () => drawerOpen() || !!crop.leaving() || !!pen.leaving() || pen.resolving(),
     crop,
     measure,
     model,
@@ -174,10 +179,8 @@ export function SurfaceEditorPage(props: SurfaceWorkspaceProps & { synced: boole
     sketchStep: (redo) => sketchStep(redo) && pen.step(redo),
     openPen: () => selectMode('pen'),
     canBrush: () => !!reference() && !!state(),
-    brush: (tool) => {
-      selectMode('brush');
-      if (mode() === 'brush') brush.select(tool);
-    },
+    pan: view.setPanning,
+    brush: (tool) => selectMode('brush', () => brush.select(tool)),
   });
   const measuring = () => mode() === 'measure' && !!state();
 
@@ -187,7 +190,7 @@ export function SurfaceEditorPage(props: SurfaceWorkspaceProps & { synced: boole
         language={props.language}
         mode={mode()}
         onMode={selectMode}
-        enabledModes={reference() ? allModes : imageOnly}
+        enabledModes={reference() ? allModes : ['image']}
         undo={{
           label: stepLabel(false),
           disabled: !sketchStep(false) && undoDisabled(),
@@ -208,6 +211,7 @@ export function SurfaceEditorPage(props: SurfaceWorkspaceProps & { synced: boole
             language={props.language}
             workPhases={props.project.workPhases}
             unit={measure.unit()}
+            vault={props.vault}
           />
         }
         historyPanel={
@@ -218,10 +222,20 @@ export function SurfaceEditorPage(props: SurfaceWorkspaceProps & { synced: boole
             state={state()}
             image={image()}
             pending={blocked() || measure.pending() || pen.active()}
+            imperial={(system() ?? inherited()) === 'imperial'}
           />
         }
         imagePanel={() => (
-          <SurfaceImageMode {...props} data={data} onCrop={() => setMode('crop')} />
+          <SurfaceImageMode
+            {...props}
+            data={data}
+            selected={view.detail()?.id}
+            onView={view.select}
+            onCrop={() => {
+              view.select();
+              setMode('crop');
+            }}
+          />
         )}
         leftRail={
           <ModeRail
@@ -244,6 +258,7 @@ export function SurfaceEditorPage(props: SurfaceWorkspaceProps & { synced: boole
             brush={brush}
             pen={pen}
             drawCopy={draw()}
+            drawReason={drawReason()}
             crop={crop}
             measure={measure}
             system={system()}
@@ -279,22 +294,21 @@ export function SurfaceEditorPage(props: SurfaceWorkspaceProps & { synced: boole
           currentId: props.surface.id,
           onSelect: selectSurface,
         }}
-        zoom={{
-          percent: zoom(),
-          onZoomIn: () => requestZoom({ action: 'in' }),
-          onZoomOut: () => requestZoom({ action: 'out' }),
-          onFit: () => requestZoom({ action: 'fit' }),
-        }}
+        zoom={view.zoomControl(zoom(), requestZoom, mode())}
         canvas={
           <SurfaceCanvas
             state={state()}
-            image={image()}
+            image={view.detail() ? view.bitmap() : image()}
+            photo={view.frame()}
+            detailDrawing={view.detail() ? view.drawing() : undefined}
+            original={view.original()}
+            viewTurns={view.turns()}
             model={model}
             tools={tools}
             insets={insets()}
             zoomRequest={zoomRequest()}
             onZoom={setZoom}
-            canDraw={mode() === 'brush'}
+            canDraw={mode() === 'brush' && !view.panning()}
             crop={
               crop.input()
                 ? { input: crop.input()!, edit: crop.draft.edit, focused: crop.focusedHandle() }
@@ -314,7 +328,7 @@ export function SurfaceEditorPage(props: SurfaceWorkspaceProps & { synced: boole
                 : undefined
             }
             sketch={
-              mode() === 'pen' && state()
+              mode() === 'pen' && state() && !model.drawBlocked() && !view.panning()
                 ? {
                     editMode: pen.editMode(),
                     record: pen.record,
@@ -373,25 +387,12 @@ export function SurfaceEditorPage(props: SurfaceWorkspaceProps & { synced: boole
       <span id={penHelpId} hidden>
         {penCopy[props.language].help}
       </span>
-      <CropLeaveDialog
+      <EditorDraftDialogs
         language={props.language}
-        open={!!crop.leaving()}
-        busy={crop.draft.busy()}
-        failed={crop.draft.failed()}
-        apply={() => void crop.finish('apply', crop.leaving()?.next)}
-        discard={() => void crop.finish('discard', crop.leaving()?.next)}
-        stay={crop.stay}
-      />
-      <CropLeaveDialog
-        language={props.language}
-        open={!!pen.leaving()}
-        busy={model.busy()}
-        failed={false}
-        message={penCopy[props.language].leave}
-        control={penControl}
-        apply={() => void pen.settle('apply')}
-        discard={() => void pen.settle('discard')}
-        stay={pen.stay}
+        crop={crop}
+        pen={pen}
+        model={model}
+        copy={draw()}
       />
     </div>
   );

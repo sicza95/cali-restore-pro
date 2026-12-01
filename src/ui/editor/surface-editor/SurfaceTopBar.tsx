@@ -2,7 +2,7 @@ import { For, untrack } from 'solid-js';
 import { SaveStatus } from '../../controls/save-status/SaveStatus';
 import { Icon } from '../../icon/Icon';
 import { control } from '../drawing-review/constants';
-import { workspaceCopy } from '../drawing-review/workspace-copy';
+import { editorSaveLabels } from './save-copy';
 import { modeButtons, panelButtons, surfaceEditorControl } from './constants';
 import type { SurfaceEditorCopy } from './copy';
 import type { SurfaceEditorProps } from './types';
@@ -88,7 +88,7 @@ export function SurfaceTopBar(props: {
             )}
           </For>
         </div>
-        <SaveStatus state={editor.saveState} labels={workspaceCopy(editor.language).save} />
+        <SaveStatus state={editor.saveState} labels={editorSaveLabels(editor.language)} />
       </div>
     </header>
   );

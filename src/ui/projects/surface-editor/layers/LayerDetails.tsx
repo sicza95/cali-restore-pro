@@ -1,9 +1,10 @@
-import { Show, untrack } from 'solid-js';
+import { createUniqueId, Show, untrack } from 'solid-js';
 import { formatArea, formatPercent } from '../../../../platform/format/number';
 import { displayArea } from '../../../../platform/projects/planar-measurement';
 import type { PlanarResult } from '../../../../platform/projects/planar-measurement';
 import { layerControl } from './layer-control';
-import { layerName } from '../../../editor/drawing-review/DrawingLayers';
+import { LayerPattern } from '../../../editor/drawing-review/LayerPattern';
+import { layerName } from '../../../editor/drawing-review/layer-name';
 import type { Layer } from '../../../editor/drawing-review/types';
 import { Icon } from '../../../icon/Icon';
 import type { LayersCopy } from './copy';
@@ -36,6 +37,9 @@ export function LayerDetails(props: {
     const unit = props.panel.unit === 'mm' ? 'cm' : props.panel.unit;
     return formatArea(value == null ? null : displayArea(value, unit), `${unit}²`, language);
   };
+  const removeReasonId = createUniqueId();
+  const removeReason = () =>
+    children() ? copy().removeHelp : draft() ? copy().removeDraft : undefined;
   const update = (changes: Partial<Layer>) => void m.update(id, changes);
 
   function Quantities(q: { value?: ReturnType<typeof quantity>; label?: string }) {
@@ -97,12 +101,21 @@ export function LayerDetails(props: {
             onClick={() => update({ base: undefined, marks: [] })}
           />
         </Show>
+        <Show when={!master() && !folder()}>
+          <LayerButton
+            id="clone"
+            label={copy().clone}
+            icon="copy"
+            onClick={() => void m.add(props.layer.kind, props.layer)}
+          />
+        </Show>
         <Show when={!master()}>
           <LayerButton
             id="remove"
             label={copy().remove}
             icon="trash"
-            disabled={children() || !!draft()}
+            disabled={!!removeReason()}
+            describedBy={removeReason() ? removeReasonId : undefined}
             onClick={() => void m.remove()}
           />
         </Show>
@@ -116,6 +129,11 @@ export function LayerDetails(props: {
           />
         </Show>
       </div>
+      <Show when={!master() && removeReason()}>
+        <p id={removeReasonId} class="field-help">
+          {removeReason()}
+        </p>
+      </Show>
       <Show when={folder()} fallback={<Quantities value={quantity()} />}>
         <Quantities label={props.labels.treatment} value={folderTotal()?.treatment} />
         <Quantities label={props.labels.condition} value={folderTotal()?.condition} />
@@ -178,6 +196,28 @@ export function LayerDetails(props: {
             </label>
           </Show>
         </div>
+      </Show>
+      <Show when={!master() && !folder() && props.panel.vault}>
+        {(vault) => (
+          <div class="surface-layer-fields">
+            <LayerPattern
+              vault={vault()}
+              value={props.layer.pattern}
+              copy={copy()}
+              onValue={(pattern) => {
+                if (!pattern) return update({ pattern });
+                update({
+                  pattern,
+                  fill: 'hatch',
+                  style: {
+                    ...props.layer.style,
+                    pattern: { visible: true, opacity: props.layer.style?.pattern?.opacity },
+                  },
+                });
+              }}
+            />
+          </div>
+        )}
       </Show>
       <Show when={!master() && !folder()}>
         <LayerStyleSections

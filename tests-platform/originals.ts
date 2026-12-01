@@ -1,6 +1,6 @@
 import { expect } from '@playwright/test';
 import type { Page } from '@playwright/test';
-import { drawingControl } from './drawing-review';
+import { editor } from './surface-editor-fixture';
 import { createItem, openItem } from './project-browser';
 
 /** Shared by the draft source (#72) and reference change (#75) checks of the projects flow. */
@@ -25,7 +25,6 @@ export const original = (page: Page, name: string) => {
 export async function originalsPage(page: Page, surface: string) {
   await control(page, 'surface.object').click();
   await openItem(page, surface);
-  await drawingControl(page, 'mode.photo').click();
   await expect(page.locator('.project-originals')).toBeVisible();
 }
 
@@ -34,7 +33,7 @@ export async function newSurface(page: Page, name: string) {
   await control(page, 'surface.object').click();
   await createItem(page, name);
   await openItem(page, name);
-  await expect(drawingControl(page, 'mode.photo')).toBeVisible();
+  await expect(editor(page, 'surface.editor.open')).toBeVisible();
 }
 
 export async function attach(page: Page, name: string, buffer: Buffer) {
@@ -63,4 +62,13 @@ export async function plasterPng(page: Page) {
     }),
     'base64',
   );
+}
+
+export async function chooseAlignment(page: Page, name: string) {
+  await page
+    .locator('.project-originals li')
+    .filter({ hasText: name })
+    .getByRole('link', { name: 'Align' })
+    .click();
+  await expect(page).toHaveURL(/\?align=/);
 }

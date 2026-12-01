@@ -1,10 +1,11 @@
-import { createEffect, createSignal, onCleanup, Show } from 'solid-js';
+import { createEffect, createSignal, onCleanup } from 'solid-js';
 import type { Language } from '../../../../platform/i18n/language';
 import type { CheckpointComparison } from '../../../../platform/projects/checkpoint.worker';
 import type { LocalVault } from '../../../../platform/vault/vault';
 import { CheckpointMaps } from '../../CheckpointMaps';
 import { surfaceCheckpointCopy } from '../../checkpoint-copy';
 import { surfaceCopy } from '../../surface-copy';
+import { CheckpointQuantities } from './CheckpointQuantities';
 import type { HistoryMaps } from './HistoryPreview';
 import '../../checkpoint-maps.css';
 
@@ -13,6 +14,7 @@ export function ProjectCheckpointMaps(
     language: Language;
     vault: LocalVault;
     project: string;
+    imperial: boolean;
   },
 ) {
   const c = () => surfaceCheckpointCopy[props.language];
@@ -48,9 +50,6 @@ export function ProjectCheckpointMaps(
 
   return (
     <>
-      <Show when={result() === null}>
-        <p role="status">{c().error}</p>
-      </Show>
       <CheckpointMaps
         primary={props.primary}
         other={props.other}
@@ -61,6 +60,13 @@ export function ProjectCheckpointMaps(
         vault={props.vault}
         project={props.project}
         result={result() ?? undefined}
+      />
+      <CheckpointQuantities
+        primary={props.primary}
+        other={props.other}
+        result={result()}
+        language={props.language}
+        imperial={props.imperial}
       />
     </>
   );

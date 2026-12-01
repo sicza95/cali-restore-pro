@@ -310,3 +310,31 @@
     transform: translateY(-12px);
   }
 }
+
+.surface-editor-view-settings {
+  position: relative;
+}
+
+.surface-editor-view-settings > summary {
+  display: grid;
+  min-inline-size: var(--cr-touch);
+  min-block-size: var(--cr-touch);
+  place-items: center;
+  cursor: pointer;
+}
+
+.surface-editor-view-settings > summary::-webkit-details-marker {
+  display: none;
+}
+
+.surface-editor-view-settings > div {
+  position: absolute;
+  inset-block-end: 100%;
+  inset-inline-end: 0;
+  display: grid;
+  gap: var(--cr-space-2);
+  min-inline-size: 11rem;
+  padding: 8px;
+  border: 1px solid var(--cr-rule);
+  border-radius: var(--cr-panel-radius);
+}

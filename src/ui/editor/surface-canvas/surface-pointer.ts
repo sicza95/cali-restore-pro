@@ -1,6 +1,6 @@
 import { batch } from 'solid-js';
 import { project } from '../../../platform/projects/planar-matrix';
-import type { Point as Pixel, SourceFrame } from '../../../platform/projects/planar-types';
+import type { Point as Pixel } from '../../../platform/projects/planar-types';
 import { deferVaultBackgroundWork } from '../../../platform/vault/background-work';
 import { appendBrushSample, brushPressure } from '../drawing-review/brush-samples';
 import type { BrushStroke } from '../drawing-review/brush-samples';
@@ -11,8 +11,6 @@ import {
   zoomKey,
   zoomStep,
 } from '../drawing-review/canvas-zoom';
-import type { DrawingReview } from '../drawing-review/createDrawingReview';
-import type { DrawingTools } from '../drawing-review/createDrawingTools';
 import { asPercent, insideRegion } from '../drawing-review/drawing-document';
 import { drawingGestureHistory } from '../drawing-review/drawing-gesture-history';
 import { distance } from '../drawing-review/drawing-viewport';
@@ -21,50 +19,7 @@ import { boundsCenter, panBy, zoomAt } from './camera';
 import type { Camera } from './camera';
 import type { SurfaceZoomRequest } from './types';
 
-type Gesture =
-  | { kind: 'ink'; id: number; stroke: BrushStroke }
-  | { kind: 'pan'; id: number; last: Point }
-  | { kind: 'crop'; id: number }
-  | { kind: 'measure'; id: number }
-  | { kind: 'sketch'; id: number };
-
-type PointerOptions = {
-  canvas: HTMLCanvasElement;
-  surface: HTMLDivElement;
-  model: () => DrawingReview;
-  tools: () => DrawingTools;
-  camera: () => Camera | undefined;
-  source: () => SourceFrame | undefined;
-  drawingMode: () => boolean;
-  canDraw: () => boolean;
-  ready: () => boolean;
-  show: (camera: Camera) => void;
-  moveCamera: (camera: Camera) => void;
-  finishCamera: () => void;
-  fit: () => void;
-  preview: (stroke?: BrushStroke) => void;
-  cursor: (point?: Point) => void;
-  crop?: () =>
-    | Pick<
-        ReturnType<typeof import('./createCropCanvas').createCropCanvas>,
-        'grab' | 'move' | 'cancel' | 'finish' | 'navigate' | 'wheel'
-      >
-    | undefined;
-  measure?: () =>
-    | Pick<
-        ReturnType<typeof import('./createMeasureCanvas').createMeasureCanvas>,
-        'grab' | 'move' | 'cancel' | 'finish'
-      >
-    | undefined;
-  sketch?: () =>
-    | Pick<
-        ReturnType<typeof import('./createSketchCanvas').createSketchCanvas>,
-        'grab' | 'move' | 'cancel' | 'finish'
-      >
-    | undefined;
-  /** Steps a draft the canvas does not own, such as a sketch; true when it handled the step. */
-  step?: (redo: boolean) => boolean;
-};
+import type { Gesture, PointerOptions } from './surface-pointer-types';
 
 const pixel = ({ x, y }: Point): Pixel => [x, y];
 
@@ -112,7 +67,7 @@ export function createSurfacePointer(options: PointerOptions) {
   }
 
   function point(position: Point) {
-    const view = camera();
+    const view = options.drawCamera();
     const source = options.source();
     if (!view || !source) return;
     try {
@@ -187,6 +142,7 @@ export function createSurfacePointer(options: PointerOptions) {
       measure() ||
       sketch() ||
       crop() ||
+      !options.drawingMode() ||
       tools().tool() === 'hand' ||
       (touch && (!brush.finger || !options.canDraw()))
     ) {
@@ -330,13 +286,20 @@ export function createSurfacePointer(options: PointerOptions) {
     else show(next);
   }
 
-  function zoom(change: SurfaceZoomRequest['action']) {
+  function zoom(request: SurfaceZoomRequest) {
+    const change = request.action;
     const view = camera();
     if (!view) return;
     cancel();
     if (change === 'fit') options.fit();
     else {
-      navigate(zoomAt(view, boundsCenter(view.visible), change === 'in' ? zoomStep : 1 / zoomStep));
+      const factor =
+        request.action === 'set'
+          ? request.percent / 100 / view.zoom
+          : change === 'in'
+            ? zoomStep
+            : 1 / zoomStep;
+      navigate(zoomAt(view, boundsCenter(view.visible), factor));
       crop()?.finish();
     }
   }
@@ -346,7 +309,19 @@ export function createSurfacePointer(options: PointerOptions) {
     const change = zoomKey(event);
     if (change) {
       event.preventDefault();
-      zoom(change === 'fit' ? 'fit' : change > 1 ? 'in' : 'out');
+      zoom({ action: change === 'fit' ? 'fit' : change > 1 ? 'in' : 'out' });
+    } else if (!crop() && camera() && event.key.startsWith('Arrow')) {
+      const offset: Record<string, Pixel> = {
+        ArrowLeft: [40, 0],
+        ArrowRight: [-40, 0],
+        ArrowUp: [0, 40],
+        ArrowDown: [0, -40],
+      };
+      const pan = offset[event.key];
+      if (pan) {
+        event.preventDefault();
+        navigate(panBy(camera()!, pan));
+      }
     } else if (
       (event.ctrlKey || event.metaKey) &&
       !crop() &&

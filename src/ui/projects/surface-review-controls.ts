@@ -1,8 +1,7 @@
 import type { ControlContract } from '../control-registry/types';
 
-export const tools = ['prepare', 'align', 'calibrate'] as const;
+export const tools = ['prepare', 'align'] as const;
 export const pairKeys = ['pairOne', 'pairTwo'] as const;
-export const lineKeys = ['horizontal', 'vertical'] as const;
 export type ReviewTool = (typeof tools)[number];
 
 export const fields = {
@@ -16,17 +15,14 @@ export const fields = {
   offsetX: [-100, 100, 0],
   offsetY: [-100, 100, 0],
   usable: [1, 100, 100],
-  width: [0.001, 1000000, 0],
-  height: [0.001, 1000000, 0],
 } as const;
 export type ReviewField = keyof typeof fields;
 export const toolFields: Record<ReviewTool, readonly ReviewField[]> = {
   prepare: ['cropX', 'cropY', 'cropWidth', 'cropHeight', 'rotation', 'skew', 'perspective'],
   align: ['offsetX', 'offsetY', 'usable'],
-  calibrate: ['width', 'height'],
 };
 
-const photo = ['photo', 'previous', 'next', 'surface', 'zoom', 'fit', 'rotate', 'focus', 'canvas'];
+const photo = ['surface', 'zoom', 'fit', 'rotate', 'focus', 'canvas'];
 const review = [
   ...tools,
   ...Object.keys(fields),
@@ -39,12 +35,10 @@ const review = [
   'stopMatch',
   'manualPairs',
   'referenceOnly',
-  'method',
-  'unit',
   'reset',
   'apply',
   'cancel',
-  ...[...pairKeys, ...lineKeys].flatMap((key) =>
+  ...pairKeys.flatMap((key) =>
     ['start', 'end'].flatMap((end) => ['x', 'y'].map((axis) => `${key}.${end}.${axis}`)),
   ),
 ];
@@ -54,8 +48,6 @@ function reviewPrerequisite(key: string) {
   if (key === 'auto') return 'Separate available working images with overlapping landmarks';
   if (key.startsWith('pair'))
     return 'Alignment with manual correspondence enabled and fallback off';
-  if (key.startsWith('horizontal.') || key.startsWith('vertical.'))
-    return 'Mapping reference, calibration inspector and reference-line method';
   if (key === 'manualPairs') return 'Detail alignment with reference-only fallback off';
   return 'Selected supported photo and applicable tool';
 }
@@ -84,7 +76,7 @@ export const surfaceControls: readonly ControlContract[] = [
     helpKey: key === 'auto' ? 'autoUnavailable' : 'transient',
     command: key === 'auto' ? 'Propose alignment landmarks for verification' : 'Edit ' + key,
     owner: 'M-13',
-    composition: 'Surface review adapter',
+    composition: 'Surface detail alignment',
     permission: 'Authorized project and unlocked vault',
     prerequisite: reviewPrerequisite(key),
     valueSource: 'Local draft and encrypted surface assessment',

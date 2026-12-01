@@ -1,14 +1,14 @@
 # Dedicated surface editor view
 
-29 November 2026 · Status: draft, waiting for the owner's decisions · Source: the owner's refactor brief of 2026-11-29 · Reviewed and red-teamed with Codex (read-only) · Keeps [ADR 0004](../adr/0004-one-editor-workspace.md): one controlled editor shell
+29 November 2026 · Status: dedicated editor cutover implemented, verification tracked below · Source: the owner's refactor brief of 2026-11-29 · Reviewed and red-teamed with Codex (read-only) · Decision: [ADR 0012](../adr/0012-dedicated-surface-editor.md)
 
 Goal: working on a surface takes over the whole screen. The canvas fills the viewport, and glass panels float over it. One minimal top bar switches between Image, Crop/Rectify, Measure, Brush/Eraser and Pen/Shape, and toggles the Layers and History panels. Drawing a mask is what creates a work phase.
 
 Out of scope here: making the estimate, reports and outputs easier to find in a project. That is the next milestone. This one only guarantees what the next one needs: stable layer identity, committed quantities with provenance, and clear stale or unavailable states.
 
-## Where things stand
+## Baseline before the refactor
 
-| Area          | Today                                                                                                                                                                                                                                                                        | What the brief needs                                                                                     |
+| Area          | Before the refactor                                                                                                                                                                                                                                                          | What the brief needs                                                                                     |
 | ------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
 | Mount         | `ProjectWorkspace` → `SurfaceWorkspace` → `SurfaceDrawing` → `EditorWorkspace`. The surface switches locally between Photo, Drawing and Checkpoint. The account bar stays mounted, and on a surface route the sidenav collapses to icons. `AppBar` also starts live updates. | A full-viewport view. The chrome animates out, and live updates move above it.                           |
 | Canvas        | DOM photo plus `DrawingOverlay` (SVG) inside a letterboxed viewport                                                                                                                                                                                                          | A render canvas and a UI canvas, both viewport-sized, sharing one camera, with insets for obscured areas |
@@ -53,7 +53,7 @@ Quad validation rejects crossed, concave, degenerate and near-singular geometry.
 
 ## Slices
 
-Each slice is a GitHub issue in the milestone "Dedicated surface editor" (#154–#169; the estimate and navigation follow-up is #170), with stories, tests and screenshots of both orientations. The old Photo, Drawing and Checkpoint paths stay until slice 9.
+Each slice is a GitHub issue in the milestone "Dedicated surface editor" (#154–#169; the estimate and navigation follow-up is #170), with stories, tests and screenshots of both orientations. Slice 9 removes the old Photo, Drawing and Checkpoint paths.
 
 1. **Decisions.** Record the owner's answers here. Add an ADR for the full-viewport view, the two canvases and the layer purpose model. Amend AGENTS.md: floating editor panels may be glass, and fields stay opaque.
 2. **Model foundations, no UI** (three parallel worktrees). (a) Preparation v2 with legacy round-trip, quad validation, and parity for clipping, alignment, measurement, reports and checkpoint restore. (b) Layer purpose, project work-phase identity and the estimate-link migration (estimate UI unchanged). (c) Per-axis calibration.
@@ -64,6 +64,12 @@ Each slice is a GitHub issue in the milestone "Dedicated surface editor" (#154�
 7. **Brush/Eraser, then Pen/Shape** (Line is an open stroke with a width; single handles need a model extension).
 8. **Panels:** Layers (rows, purpose, project phase picker, master rules), drag and drop, Fill/Pattern/Outline, History.
 9. **Reference images and cutover.** Gate: save and reopen of old projects, undo, checkpoint restore, report and export parity, then remove the old paths.
+
+### Cutover
+
+The surface overview keeps its originals, measurements, and project navigation. **Open editor** leads to the dedicated view for Image, Crop/Rectify, Measure, Brush/Eraser, Pen/Shape, Layers and History. Image mode can show an attached image on the canvas. Mapping-role detail images with a current alignment can author geometry in canonical coordinates. Image mode and the originals list link to the existing detail alignment flow on the overview. The flow keeps its preparation, side-by-side guide preview, manual pairs, automatic matching and journal save.
+
+The checkpoint preview keeps the comparison maps and measured changes. Saved personal pattern versions remain available in layer properties and their authoring controls remain in the library. Browser evidence covers legacy assessments, draft and recovery behavior, chronological undo, checkpoint restoration and registered keyboard routes. Report and export parity uses the existing measured, export and recipient-report fixtures. Physical-device checks remain in their own milestone.
 
 ## Owner decisions (2026-11-29)
 

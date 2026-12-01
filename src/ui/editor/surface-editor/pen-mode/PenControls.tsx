@@ -74,7 +74,7 @@ export function PenBar(props: {
   return (
     <div class="brush-bar pen-bar cr-glass" role="group" aria-label={c().bar}>
       <div class="pen-group" role="group" aria-label={c().operation}>
-        <For each={['add', 'subtract'] as const}>
+        <For each={['add', 'subtract', 'replace'] as const}>
           {(operation) => (
             <button
               type="button"

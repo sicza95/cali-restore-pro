@@ -1,6 +1,14 @@
 import { expect } from '@playwright/test';
 import type { Page, TestInfo } from '@playwright/test';
-import { drawingControl, openDetails } from './drawing-review';
+import {
+  addLayer,
+  backToSurface,
+  drawingControl,
+  manualHistory,
+  openDetails,
+  openEditor,
+} from './drawing-controls';
+import { editor } from './surface-editor-fixture';
 import { attach, newSurface, original, originalsPage, plasterPng, reason } from './originals';
 import { expectNoReason, expectReasons, reasonShots } from './original-reasons';
 import type { Expected } from './original-reasons';
@@ -18,8 +26,7 @@ const checkpointRows: Record<string, Expected> = {
 
 /** From the surface page in photo mode to drawing mode, on "Damage layer", with Details open. */
 async function surfacePage(page: Page) {
-  await drawingControl(page, 'mode.drawing').click();
-  await openDetails(page);
+  await openEditor(page);
   await drawingControl(page, 'layer.select').filter({ hasText: 'Damage layer' }).click();
 }
 
@@ -76,22 +83,20 @@ export async function verifyDraftSourceBlocked(page: Page, info: TestInfo) {
   await attach(page, 'lower-reference.png', png);
   await expectFree(page, 'no drafts yet');
 
-  await drawingControl(page, 'mode.drawing').click();
-  await drawingControl(page, 'layer.kind').selectOption('damage');
-  await drawingControl(page, 'layer.add').click();
+  await openEditor(page);
+  await addLayer(page, 'Damage layer');
   await expect(damage(page)).toHaveAttribute('aria-pressed', 'true');
+  await manualHistory(page);
   await openDetails(page);
-  await drawingControl(page, 'history.mode').selectOption('manual');
-  await drawingControl(page, 'tool.brush').click();
   await drawingControl(page, 'brush.dot').click();
   await expect(damage(page)).toContainText('Pending marks 1');
   // The surface page blocks the same controls the same way.
+  await backToSurface(page);
   const main = original(page, 'lower-main.png');
   await expect(main.remove).toHaveAccessibleDescription(reason);
   await expect(main.role).toHaveAccessibleDescription(reason);
   await expect(main.role).toBeDisabled();
   await reasonShots(page, info, 'draft-source-surface', blockedRows);
-  await drawingControl(page, 'mode.photo').click();
 
   await originalsPage(page, 'Lower plaster');
   await expectBlocked(page, 'pending mark');
@@ -120,7 +125,7 @@ export async function verifyDraftSourceBlocked(page: Page, info: TestInfo) {
   await surfacePage(page);
   await drawingControl(page, 'history.undo').click();
   await expect(damage(page)).toContainText('Undone draft marks 1');
-  await drawingControl(page, 'mode.photo').click();
+  await backToSurface(page);
   await originalsPage(page, 'Lower plaster');
   await expectBlocked(page, 'undone mark only');
 
@@ -129,24 +134,24 @@ export async function verifyDraftSourceBlocked(page: Page, info: TestInfo) {
   await expect(damage(page)).toContainText('Pending marks 1');
   await drawingControl(page, 'history.commit').click();
   await expect(damage(page)).not.toContainText('Pending marks');
-  await drawingControl(page, 'mode.photo').click();
+  await backToSurface(page);
   await originalsPage(page, 'Lower plaster');
   await expectFree(page, 'draft committed');
 
   await surfacePage(page);
-  await drawingControl(page, 'tool.brush').click();
+  await openDetails(page);
   await drawingControl(page, 'brush.dot').click();
   await expect(damage(page)).toContainText('Pending marks 1');
-  await drawingControl(page, 'mode.photo').click();
+  await backToSurface(page);
   await originalsPage(page, 'Lower plaster');
   await expectBlocked(page, 'second pending mark');
 
   await surfacePage(page);
   await drawingControl(page, 'history.discard').click();
   await expect(damage(page)).not.toContainText('Pending marks');
-  await drawingControl(page, 'mode.photo').click();
+  await backToSurface(page);
   await originalsPage(page, 'Lower plaster');
   await expectFree(page, 'draft discarded');
-  await expect(drawingControl(page, 'mode.photo')).toBeVisible();
+  await expect(editor(page, 'surface.editor.open')).toBeVisible();
   await verifyReferenceChange(page, info);
 }

@@ -1,7 +1,5 @@
-import { migrateCalibrationInput } from '../../platform/projects/planar-calibration';
 import {
   acceptDetail,
-  calibrate,
   newPlanarSurface,
   preparePhoto,
   sameSource,
@@ -9,8 +7,6 @@ import {
 import { toLegacyPreparation } from '../../platform/projects/planar-preparation-legacy';
 import type {
   AlignmentInput,
-  LegacyCalibrationInput,
-  LengthUnit,
   PlanarSurface,
   Point as Pixel,
   LegacyPreparation,
@@ -28,11 +24,6 @@ const pixel = (source: SourceFrame, p: Point): Pixel => [
 const percent = (source: SourceFrame, p: Pixel): Point => ({
   x: String((p[0] / source.width) * 100),
   y: String((p[1] / source.height) * 100),
-});
-const lengths = (draft: SurfaceDraft) => ({
-  width: Number(draft.width),
-  height: Number(draft.height),
-  unit: draft.unit as LengthUnit,
 });
 
 export function preparation(source: SourceFrame, draft: SurfaceDraft): LegacyPreparation {
@@ -72,21 +63,6 @@ export function commitAssessment(
       throw new Error('Preparation is unavailable in these controls');
     return preparePhoto(state, source, preparation(source, draft));
   }
-  if (key === 'calibrate') {
-    const input: LegacyCalibrationInput =
-      draft.method === 'lines'
-        ? {
-            ...lengths(draft),
-            method: 'lines',
-            horizontal: [
-              pixel(source, draft.horizontal.start),
-              pixel(source, draft.horizontal.end),
-            ],
-            vertical: [pixel(source, draft.vertical.start), pixel(source, draft.vertical.end)],
-          }
-        : { ...lengths(draft), method: 'dimensions' };
-    return calibrate(state, input);
-  }
   const fraction = Math.sqrt(Number(draft.usable) / 100);
   const input: AlignmentInput = draft.referenceOnly
     ? { method: 'reference' }
@@ -111,9 +87,8 @@ export function savedDraft(
   state: PlanarSurface | undefined,
   source: SourceFrame | undefined,
   key: ReviewTool,
-  unit: string,
 ) {
-  const draft = defaults(unit);
+  const draft = defaults();
   if (!state || !source) return draft;
   if (key === 'prepare') {
     const saved = storedPreparation(state, source);
@@ -134,28 +109,6 @@ export function savedDraft(
       skew: String(input.skew),
       perspective: String(input.perspective),
     };
-  }
-  if (key === 'calibrate') {
-    const input = state.calibration?.input;
-    if (!input) return draft;
-    const { unit, x, y } = migrateCalibrationInput(input);
-    // The current form can only edit a pair of dimensions or a pair of lines.
-    if (x?.method === 'line' && y?.method === 'line') {
-      draft.method = 'lines';
-      draft.horizontal = {
-        start: percent(source, x.endpoints[0]),
-        end: percent(source, x.endpoints[1]),
-      };
-      draft.vertical = {
-        start: percent(source, y.endpoints[0]),
-        end: percent(source, y.endpoints[1]),
-      };
-    } else if (x?.method === 'dimension' && y?.method === 'dimension') {
-      draft.method = 'dimensions';
-    } else {
-      return { ...draft, unit };
-    }
-    return { ...draft, unit, width: String(x.length), height: String(y.length) };
   }
   const alignment = state.alignments.find((item) => sameSource(item.source, source));
   if (!alignment) return draft;

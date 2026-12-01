@@ -10,6 +10,7 @@ export function LayerButton(props: {
   pressed?: boolean;
   expanded?: boolean;
   controls?: string;
+  describedBy?: string;
   onClick: () => void;
 }) {
   return (
@@ -20,6 +21,7 @@ export function LayerButton(props: {
       aria-pressed={props.pressed}
       aria-expanded={props.expanded}
       aria-controls={props.controls}
+      aria-describedby={props.describedBy}
       title={props.label}
       disabled={props.disabled}
       onClick={() => props.onClick()}

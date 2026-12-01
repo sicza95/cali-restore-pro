@@ -284,3 +284,8 @@
     gap: var(--cr-space-2);
   }
 }
+
+.surface-layer-name small {
+  display: block;
+  color: var(--cr-muted);
+}

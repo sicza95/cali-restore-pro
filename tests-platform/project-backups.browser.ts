@@ -49,22 +49,35 @@ test('download and restore an encrypted project through the controls in a fresh 
   await page.getByRole('button', { name: 'Attach original', exact: true }).click();
   await expect(page.locator('.project-originals').getByText('plaster-detail.dng')).toBeVisible();
   const originalPath = created.surfacePath;
-  const control = (key: string) => page.locator('[data-control-id="surface.review.' + key + '"]');
-  await expect(control('calibrate')).toHaveAttribute('aria-disabled', 'false');
-  await control('calibrate').click();
-  await control('unit').selectOption('m');
-  await control('width').fill('2');
-  await control('height').fill('3');
-  await control('apply').click();
+  // Calibrate and record a checkpoint in the dedicated editor, then return to the surface page.
+  const control = (p: Page, key: string) => p.locator(`[data-control-id="${key}"]`);
+  const settled = (p: Page) =>
+    expect(p.locator('.surface-editor-bar .cr-save')).not.toHaveAttribute(
+      'data-state',
+      /saving|draft/,
+    );
+  const checkpoint = (p: Page) =>
+    control(p, 'surface.editor.history.preview').filter({ hasText: 'Baseline assessment' });
+  await control(page, 'surface.editor.open').click();
+  await control(page, 'surface.editor.mode.measure').click();
+  await control(page, 'surface.editor.measure.unit').selectOption('m');
+  for (const [axis, value] of [
+    ['width', '2'],
+    ['height', '3'],
+  ] as const) {
+    const field = control(page, `surface.editor.measure.${axis}`);
+    await field.fill(value);
+    await field.press('Enter');
+    await settled(page);
+  }
+  await control(page, 'surface.editor.panel.history').click();
+  await control(page, 'surface.editor.history.create').click();
+  await control(page, 'surface.editor.history.name').fill('Baseline assessment');
+  await control(page, 'surface.editor.history.confirm').click();
+  await expect(checkpoint(page)).toBeVisible();
+  await control(page, 'surface.editor.drawer.menu').click();
+  await control(page, 'surface.editor.drawer.back').click();
   await expect(page.getByRole('region', { name: 'Surface measurements' })).toContainText('6 m²');
-  const checkpoint = (p: Page, key: string) =>
-    p.locator('[data-control-id="checkpoint.review.' + key + '"]');
-  await checkpoint(page, 'mode').click();
-  await checkpoint(page, 'name').fill('Baseline assessment');
-  await checkpoint(page, 'create').click();
-  await expect(
-    checkpoint(page, 'version').locator('option').filter({ hasText: 'Baseline assessment' }),
-  ).toHaveCount(1);
   await page.locator('[data-control-id="surface.project"]').click();
   await openProjectSettings(page);
   await page.getByText('Export backup', { exact: true }).click();
@@ -111,16 +124,13 @@ test('download and restore an encrypted project through the controls in a fresh 
     await expect(
       target.getByRole('listitem').getByRole('combobox', { name: 'Image role' }),
     ).toHaveValue('mapping');
-    await expect(target.locator('.surface-canvas img')).toHaveJSProperty('naturalWidth', 48);
     await expect(target.getByRole('region', { name: 'Surface measurements' })).toContainText(
       '6 m²',
     );
-    await checkpoint(target, 'mode').click();
-    await checkpoint(target, 'version').selectOption({ label: 'Baseline assessment' });
-    await expect(
-      target.getByRole('figure', { name: 'Baseline assessment' }).getByRole('img'),
-    ).toHaveJSProperty('naturalWidth', 48);
-    await expect(target.locator('.review-facts dd').first()).toHaveText('6 m²');
+    // The restored checkpoint opens in the dedicated editor's History panel.
+    await control(target, 'surface.editor.open').click();
+    await control(target, 'surface.editor.panel.history').click();
+    await expect(checkpoint(target)).toBeVisible();
     expect(new URL(target.url()).pathname).not.toContain(originalPath);
   } finally {
     await fresh.close();

@@ -1,6 +1,7 @@
 import { expect } from '@playwright/test';
 import type { TestInfo } from '@playwright/test';
-import { drawingControl } from '../drawing-review';
+import { backToSurface } from '../drawing-controls';
+import { editor } from '../surface-editor-fixture';
 import { expectPageTrail } from '../app-navigation';
 import {
   runItemAction,
@@ -13,7 +14,7 @@ import {
   openRootSettings,
   overrideRestoration,
 } from '../project-browser';
-import { controls, review } from './flow';
+import { controls } from './flow';
 import type { ProjectsFlow } from './flow';
 
 /**
@@ -72,10 +73,8 @@ export async function createProjectHierarchy(flow: ProjectsFlow, info: TestInfo)
   await expect(control('surface.object')).toHaveAttribute('href', objectPath);
   await expect(control('project.collaboration')).toHaveCount(0);
   await expect(browserItem(page, 'Upper plaster')).toHaveCount(0);
-  await expect(review(page, 'view.photo')).toBeDisabled();
-  await expect(review(page, 'review.prepare')).toHaveAttribute('aria-disabled', 'true');
-  await drawingControl(page, 'mode.drawing').click();
-  await expect(drawingControl(page, 'tool.brush')).toBeDisabled();
-  await expect(drawingControl(page, 'layer.select')).toHaveCount(0);
-  await drawingControl(page, 'mode.photo').click();
+  await editor(page, 'surface.editor.open').click();
+  await expect(editor(page, 'surface.editor.mode.brush')).toBeDisabled();
+  await expect(editor(page, 'surface.editor.image.upload')).toBeVisible();
+  await backToSurface(page);
 }

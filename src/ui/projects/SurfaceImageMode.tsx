@@ -11,7 +11,7 @@ import { imageModeCopy } from '../editor/surface-editor/image-mode/copy';
 import type { createSurfaceWorkspaceData } from './createSurfaceWorkspaceData';
 import { createOriginalImport, originalFileTypes } from './createOriginalImport';
 import { projectCopy } from './project-copy';
-import { projectHref } from '../router/routes';
+import { surfaceAlignmentHref } from '../router/routes';
 import type { SurfaceWorkspaceProps } from './surface-workspace-types';
 
 type WorkspaceData = ReturnType<typeof createSurfaceWorkspaceData>;
@@ -19,6 +19,8 @@ type WorkspaceData = ReturnType<typeof createSurfaceWorkspaceData>;
 export function SurfaceImageMode(
   props: SurfaceWorkspaceProps & {
     data: WorkspaceData;
+    selected?: string;
+    onView: (id?: string) => void;
     onCrop: () => void;
   },
 ) {
@@ -118,9 +120,9 @@ export function SurfaceImageMode(
         busy={props.busy}
         progress={importer.transfer() ? importer.progress() : undefined}
         error={failed() ? c().failed : projectCopy[props.language].imageImport[importer.issue()!]}
-        alignHref={(id) =>
-          `${projectHref(props.project.id, props.surface.id)}?${new URLSearchParams({ align: id })}`
-        }
+        alignHref={(id) => surfaceAlignmentHref(props.project.id, props.surface.id, id)}
+        selected={props.selected}
+        onView={props.onView}
         onMapping={(file) => {
           if (mapping()) startReview(file);
           else void changeMapping(snapshot(file));

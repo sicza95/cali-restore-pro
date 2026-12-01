@@ -23,6 +23,7 @@ export async function editorPath(
   page: Page,
   fixture:
     | 'measured'
+    | 'legacy'
     | 'empty'
     | 'impact'
     | 'layers'
@@ -103,6 +104,19 @@ export async function editorPath(
         surface.images = [{ id: image.id, role: 'mapping' }];
         const measured = measuredAssessments(image.id);
         surface.assessments = [measured.current];
+        if (fixture === 'legacy') {
+          const state = measured.current;
+          state.frame.input = {
+            crop: [0, 0, 200, 100],
+            rotation: 0,
+            skew: 0,
+            perspective: 0,
+            flip: false,
+            rectify: false,
+          };
+          state.calibration!.input = { method: 'dimensions', unit: 'm', width: 4, height: 2 };
+          surface.checkpoints = [measured.checkpoint];
+        }
         if (fixture === 'layers' || fixture === 'layer-moves' || fixture === 'layer-style') {
           const { commitDrawing } = (await load(
             '/src/platform/projects/drawing-state.ts',

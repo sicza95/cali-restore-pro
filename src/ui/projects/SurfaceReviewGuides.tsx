@@ -1,17 +1,16 @@
 import { For, Show } from 'solid-js';
 import type { SurfaceCopy } from './surface-copy';
-import { lineKeys, pairKeys } from './surface-review-controls';
+import { pairKeys } from './surface-review-controls';
 import type { Point, SurfaceDraft } from './surface-review-model';
 
 export function GuideFields(props: {
   copy: SurfaceCopy;
   draft: SurfaceDraft;
-  pairs?: boolean;
   change: (draft: SurfaceDraft) => void;
 }) {
   const c = () => props.copy;
   return (
-    <For each={props.pairs ? pairKeys : lineKeys}>
+    <For each={pairKeys}>
       {(key) => (
         <fieldset class="surface-guide-fields">
           <legend>{c()[key]}</legend>
@@ -21,12 +20,7 @@ export function GuideFields(props: {
                 <For each={['x', 'y'] as const}>
                   {(axis) => (
                     <label>
-                      {
-                        c()[
-                          props.pairs ? (end === 'start' ? 'detailPoint' : 'referencePoint') : end
-                        ]
-                      }{' '}
-                      {c()[axis]}
+                      {c()[end === 'start' ? 'detailPoint' : 'referencePoint']} {c()[axis]}
                       <input
                         type="number"
                         min="0"
@@ -59,7 +53,6 @@ export function GuideFields(props: {
 }
 
 export function SurfaceReviewGuides(props: {
-  lines?: SurfaceDraft;
   pairs?: SurfaceDraft;
   reference?: boolean;
   rectification?: SurfaceDraft;
@@ -69,7 +62,7 @@ export function SurfaceReviewGuides(props: {
   const extent = () => Math.sqrt(Number(props.usable) * 100);
   const target = () => (props.rectification?.rectify ? props.rectification : undefined);
   return (
-    <Show when={props.lines || props.pairs || target() || props.usable}>
+    <Show when={props.pairs || target() || props.usable}>
       <svg
         class="surface-guides"
         viewBox="0 0 100 100"
@@ -95,27 +88,6 @@ export function SurfaceReviewGuides(props: {
             height={extent()}
             stroke-dasharray="2 2"
           />
-        </Show>
-        <Show when={props.lines}>
-          {(draft) => (
-            <For each={lineKeys}>
-              {(key) => {
-                const segment = () => draft()[key];
-                return (
-                  <>
-                    <line
-                      x1={segment().start.x}
-                      y1={segment().start.y}
-                      x2={segment().end.x}
-                      y2={segment().end.y}
-                    />
-                    {dot(() => segment().start)}
-                    {dot(() => segment().end)}
-                  </>
-                );
-              }}
-            </For>
-          )}
         </Show>
         <Show when={props.pairs}>
           {(draft) => (

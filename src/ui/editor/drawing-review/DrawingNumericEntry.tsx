@@ -4,6 +4,7 @@ import { control } from './constants';
 import type { DrawingCopy } from './copy';
 import type { DrawingReview } from './createDrawingReview';
 import type { DrawingTools } from './createDrawingTools';
+import type { Mark } from './types';
 import { DrawNumber, DrawToggle } from './DrawingFields';
 
 /**
@@ -15,8 +16,8 @@ export function DrawingNumericEntry(props: {
   tools: DrawingTools;
   copy: DrawingCopy;
   reason: string;
-  /** When given, wraps the fields in their own panel with this accessible name. */
-  label?: string;
+  edit?: (mark: Mark) => void;
+  change: (update: () => void) => void;
 }) {
   const m = untrack(() => props.model);
   const t = untrack(() => props.tools);
@@ -60,7 +61,7 @@ export function DrawingNumericEntry(props: {
           type="button"
           data-control-id={control('point.add')}
           disabled={t.sketch().points.length >= t.maximum()}
-          onClick={() => t.addPoint(t.coordinates())}
+          onClick={() => props.change(() => t.addPoint(t.coordinates()))}
         >
           {c().addPoint}
         </button>
@@ -82,13 +83,13 @@ export function DrawingNumericEntry(props: {
               name="point.x"
               label={c().x}
               value={t.node()!.x}
-              onValue={(x) => t.updatePoint({ x })}
+              onValue={(x) => props.change(() => t.updatePoint({ x }))}
             />
             <DrawNumber
               name="point.y"
               label={c().y}
               value={t.node()!.y}
-              onValue={(y) => t.updatePoint({ y })}
+              onValue={(y) => props.change(() => t.updatePoint({ y }))}
             />
           </div>
           <Show when={!corners()}>
@@ -98,7 +99,7 @@ export function DrawingNumericEntry(props: {
               checked={!!t.node()?.handle}
               onValue={(curved) => {
                 const { x, y } = t.node()!;
-                t.updatePoint({ handle: curved ? { x, y } : undefined });
+                props.change(() => t.updatePoint({ handle: curved ? { x, y } : undefined }));
               }}
             />
             <Show when={t.node()?.handle}>
@@ -107,13 +108,17 @@ export function DrawingNumericEntry(props: {
                   name="point.handleX"
                   label={c().handleX}
                   value={t.node()!.handle!.x}
-                  onValue={(x) => t.updatePoint({ handle: { ...t.node()!.handle!, x } })}
+                  onValue={(x) =>
+                    props.change(() => t.updatePoint({ handle: { ...t.node()!.handle!, x } }))
+                  }
                 />
                 <DrawNumber
                   name="point.handleY"
                   label={c().handleY}
                   value={t.node()!.handle!.y}
-                  onValue={(y) => t.updatePoint({ handle: { ...t.node()!.handle!, y } })}
+                  onValue={(y) =>
+                    props.change(() => t.updatePoint({ handle: { ...t.node()!.handle!, y } }))
+                  }
                 />
               </div>
             </Show>
@@ -122,7 +127,7 @@ export function DrawingNumericEntry(props: {
             type="button"
             data-control-id={control('point.delete')}
             disabled={nodes() && t.sketch().points.length <= t.minimum()}
-            onClick={t.deletePoint}
+            onClick={() => props.change(t.deletePoint)}
           >
             {c().deletePoint}
           </button>
@@ -131,12 +136,35 @@ export function DrawingNumericEntry(props: {
     </>
   );
   return (
-    <Show when={available()}>
-      <Show when={props.label} fallback={fields()}>
-        <section class="drawing-panel" aria-label={props.label}>
-          {fields()}
-        </section>
+    <>
+      <Show when={props.edit && m.layer().marks.length}>
+        <label>
+          {c().mark}
+          <select
+            data-control-id={control('point.mark')}
+            value={String(t.sketch().mark?.id ?? '')}
+            onChange={(event) => {
+              const mark = m
+                .layer()
+                .marks.find(({ id }) => id === Number(event.currentTarget.value));
+              event.currentTarget.value = String(t.sketch().mark?.id ?? '');
+              if (mark) props.edit?.(mark);
+            }}
+          >
+            <option value="" selected={!t.sketch().mark}>
+              —
+            </option>
+            <For each={m.layer().marks}>
+              {(mark, index) => (
+                <option value={mark.id} selected={t.sketch().mark?.id === mark.id}>
+                  {index() + 1} · {c()[mark.action]}
+                </option>
+              )}
+            </For>
+          </select>
+        </label>
       </Show>
-    </Show>
+      <Show when={available()}>{fields()}</Show>
+    </>
   );
 }

@@ -3,6 +3,7 @@ import config from './playwright.config';
 
 export default defineConfig({
   ...config,
+  outputDir: 'test-results/storybook-built',
   use: { ...config.use, baseURL: 'http://127.0.0.1:6198' },
   webServer: {
     command:

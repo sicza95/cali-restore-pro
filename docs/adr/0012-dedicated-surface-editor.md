@@ -11,14 +11,14 @@ The surface editor lives inside the project page. The account bar, the sidenav, 
 - Editing a surface is a dedicated view. The app chrome animates out, the canvas fills the viewport, and glass panels float over it, keeping the opaque fallback and the reduced-transparency preference. A minimal Surface Top Bar switches the modes Image, Crop/Rectify, Measure, Brush/Eraser and Pen/Shape, and toggles the Layers and History panels.
 - Two canvases share one camera: a render canvas for the image and committed masks, and a UI canvas for handles, frames, cursors and uncommitted drafts.
 - Every non-master layer has a purpose. Treatment, the default, is a work phase and feeds the estimate per surface and layer. Condition documents damage and keeps the affected-area, category, checkpoint and report roles of today's `damage` layers.
-- [ADR 0004](0004-one-editor-workspace.md) still holds: there is one controlled editor shell, driven by the real model in the app and by synthetic data in Storybook.
+- The one-shell decision from [ADR 0004](0004-one-editor-workspace.md) carries forward to `SurfaceEditor`. The app uses the real model and Storybook uses synthetic data. The dedicated view replaces the former `EditorWorkspace` shell.
 
 ## Consequences
 
 - AGENTS.md allows translucent floating editor panels; fields stay opaque.
 - Saved surfaces need migrations for the new preparation (per-axis skew and perspective, quarter turns, free quad), per-axis calibration and layer purpose. Existing estimate scope links must attach to the same layer, and issued snapshots must not change.
 - Performance is gated by the `#50` perf profile with a 6× CPU throttle until physical iPad testing (#49).
-- The old Photo, Drawing and Checkpoint paths are removed once the new view reaches parity.
+- The surface overview links to the dedicated editor. It retains originals, measurements and navigation. The Image mode action opens detail preparation and manual or automatic alignment on the overview through `?align=`. This reuses the established matching UI and stores the result in the current surface journal.
 
 ## Alternatives considered
 

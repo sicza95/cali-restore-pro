@@ -241,8 +241,12 @@ export function HistoryPanel(props: {
           value={props.model.manual() ? 'manual' : 'stroke'}
           onChange={(e) => props.model.setManual(e.currentTarget.value === 'manual')}
         >
-          <option value="stroke">{draw().perStroke}</option>
-          <option value="manual">{draw().manual}</option>
+          <option value="stroke" selected={!props.model.manual()}>
+            {draw().perStroke}
+          </option>
+          <option value="manual" selected={props.model.manual()}>
+            {draw().manual}
+          </option>
         </select>
       </label>
       <Show when={find(preview())} keyed>

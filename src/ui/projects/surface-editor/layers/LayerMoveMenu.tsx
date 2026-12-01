@@ -1,5 +1,5 @@
 import { createUniqueId, For, Show } from 'solid-js';
-import { layerName } from '../../../editor/drawing-review/DrawingLayers';
+import { layerName } from '../../../editor/drawing-review/layer-name';
 import type { Layer, LayerMove } from '../../../editor/drawing-review/types';
 import { Icon } from '../../../icon/Icon';
 import type { LayersCopy } from './copy';

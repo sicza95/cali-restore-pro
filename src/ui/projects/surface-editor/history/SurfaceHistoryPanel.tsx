@@ -13,6 +13,7 @@ export function SurfaceHistoryPanel(props: {
   state: Parameters<typeof HistoryPanel>[0]['state'];
   image?: SurfaceCanvasImage;
   pending: boolean;
+  imperial: boolean;
 }) {
   const workspace = () => props.workspace;
   const restoreBlocked = () => {
@@ -33,6 +34,7 @@ export function SurfaceHistoryPanel(props: {
           vault={workspace().vault}
           project={workspace().project.id}
           language={workspace().language}
+          imperial={props.imperial}
         />
       )}
       save={(checkpoints, restored) => {

@@ -2,23 +2,14 @@ import type { ControlContract } from '../../control-registry/types';
 import type { CheckpointCopy } from './copy';
 
 const checkpoints = {
-  mode: 'Open surface checkpoint and measurement review',
-  version: 'Select primary review checkpoint',
-  compare: 'Select comparison checkpoint',
   linked: 'Link comparison pan and magnification',
   zoom: 'Adjust primary magnification',
   secondZoom: 'Adjust unlinked comparison magnification',
   overlay: 'Show added and removed damage coverage',
-  name: 'Enter checkpoint name',
-  create: 'Capture the committed assessment as a named checkpoint',
-  restore: 'Open restore confirmation',
-  confirm: 'Restore the selected assessment and preserve the previous current',
-  cancel: 'Close restore confirmation',
   panX: 'Pan the primary assessment horizontally',
   panY: 'Pan the primary assessment vertically',
   'panX.second': 'Pan the comparison assessment horizontally',
   'panY.second': 'Pan the comparison assessment vertically',
-  unit: 'Change review area display units',
 } satisfies Partial<
   Record<keyof CheckpointCopy | 'panX' | 'panY' | 'panX.second' | 'panY.second', string>
 >;
@@ -48,7 +39,7 @@ export const checkpointControls: readonly ControlContract[] = [
     valueSource: 'Encrypted assessment checkpoints and measured coverage',
     behavior: 'functional',
     owner: 'M-15',
-    composition: 'Surface checkpoint review',
+    composition: 'Dedicated editor checkpoint preview',
     unavailable: {
       failure: 'Show validation or measurement state',
       empty: 'Disable checkpoint-dependent actions',

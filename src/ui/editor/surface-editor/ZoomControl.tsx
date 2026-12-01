@@ -1,6 +1,10 @@
-import { createEffect, createMemo, createSignal, on, onCleanup, untrack } from 'solid-js';
+import { createEffect, createMemo, createSignal, on, onCleanup, Show, untrack } from 'solid-js';
 import type { Language } from '../../../platform/i18n/language';
 import { Icon } from '../../icon/Icon';
+import { maxZoom, minZoom } from '../drawing-review/canvas-zoom';
+import { drawingCopy } from '../drawing-review/copy';
+import { DrawNumber } from '../drawing-review/DrawingFields';
+import { surfaceEditorControl } from './constants';
 import { control } from '../drawing-review/constants';
 import type { SurfaceEditorCopy } from './copy';
 import type { SurfaceEditorZoom } from './types';
@@ -44,6 +48,64 @@ export function ZoomControl(props: {
       aria-label={props.copy.zoom}
       inert={props.inert}
     >
+      <Show when={props.zoom.onValue}>
+        {(set) => (
+          <details class="surface-editor-view-settings">
+            <summary
+              data-control-id={surfaceEditorControl('view.settings')}
+              aria-label={props.copy.zoom}
+            >
+              <Icon name="settings" />
+            </summary>
+            <div class="cr-glass">
+              <DrawNumber
+                name="view.zoom"
+                label={props.copy.zoom}
+                value={Math.round(shown())}
+                min={minZoom * 100}
+                max={maxZoom * 100}
+                onValue={set()}
+              />
+              <Show when={props.zoom.original}>
+                {(original) => (
+                  <button
+                    type="button"
+                    data-control-id={control('view.original')}
+                    aria-pressed={original().active}
+                    onClick={() => original().toggle()}
+                  >
+                    {drawingCopy(props.language).original}
+                  </button>
+                )}
+              </Show>
+              <Show when={props.zoom.pan}>
+                {(pan) => (
+                  <button
+                    type="button"
+                    data-control-id={surfaceEditorControl('view.pan')}
+                    aria-keyshortcuts="H V"
+                    aria-pressed={pan().active}
+                    onClick={() => pan().toggle()}
+                  >
+                    {drawingCopy(props.language).hand}
+                  </button>
+                )}
+              </Show>
+              <Show when={props.zoom.rotate}>
+                {(rotate) => (
+                  <button
+                    type="button"
+                    data-control-id={surfaceEditorControl('view.rotate')}
+                    onClick={() => rotate()()}
+                  >
+                    {props.copy.rotate}
+                  </button>
+                )}
+              </Show>
+            </div>
+          </details>
+        )}
+      </Show>
       <button
         type="button"
         data-control-id={control('view.zoomOut')}

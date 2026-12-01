@@ -16,6 +16,7 @@ type Options = {
   model: DrawingReview;
   canStep: (redo: boolean) => boolean;
   canBrush: () => boolean;
+  pan: (active: boolean) => void;
   brush: (tool: BrushTool) => void;
   pen: PenMode;
   /** Steps the pen's sketch; false when it has nothing to step. */
@@ -85,6 +86,22 @@ export function createEditorKeys(options: Options) {
     if (options.crop.key(event)) return;
     if (typing(event.target)) return;
     const plain = !event.altKey && !event.ctrlKey && !event.metaKey;
+    const key = event.key.toLowerCase();
+    if (plain && (key === 'h' || key === 'v') && (mode() === 'brush' || mode() === 'pen')) {
+      options.pan(key === 'h');
+      event.preventDefault();
+      return;
+    }
+    const target = event.target;
+    const canvas = target instanceof HTMLCanvasElement;
+    if (plain && (event.key === 'Delete' || event.key === 'Backspace') && !canvas) return;
+    if (
+      plain &&
+      event.key === 'Enter' &&
+      target instanceof HTMLElement &&
+      target.closest('button, a')
+    )
+      return;
     if ((plain && (measureKey(event) || brushKey(event) || penKey(event))) || history(event))
       event.preventDefault();
   };

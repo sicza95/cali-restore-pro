@@ -17,7 +17,6 @@ import { commitAssessment, preparation, savedDraft, storedPreparation } from './
 import { surfaceMatcher } from './surface-match';
 import type { LocalVault } from '../../platform/vault/vault';
 import type { SurfaceCopy } from './surface-copy';
-import { SurfaceCalibrationFields } from './SurfaceCalibrationFields';
 import { SurfaceAlignmentFields } from './SurfaceAlignmentFields';
 import { SurfaceToolReasons } from './SurfaceToolReasons';
 import { SurfaceViewControls } from './SurfaceViewControls';
@@ -32,15 +31,12 @@ import { SurfaceReviewActions } from './SurfaceReviewActions';
 import { SurfaceReviewRail } from './SurfaceReviewRail';
 const id = (key: string) => 'surface.review.' + key;
 
-export function SurfaceReviewAdapter(props: {
+export function SurfaceAlignment(props: {
   vault: LocalVault;
   project: string;
   photo?: string;
   reference?: string;
   copy: SurfaceCopy;
-  role?: 'main' | 'detail' | 'reference';
-  openAlignment?: boolean;
-  unit: 'cm' | 'in';
   state?: PlanarSurface;
   busy: boolean;
   onSave: (state: PlanarSurface, previous: PlanarSurface) => Promise<boolean>;
@@ -50,7 +46,7 @@ export function SurfaceReviewAdapter(props: {
   const controller = new AbortController();
   onCleanup(() => controller.abort());
   const [tool, setTool] = createSignal<ReviewTool>();
-  const [draft, setDraft] = createSignal(untrack(() => defaults(props.unit)));
+  const [draft, setDraft] = createSignal(untrack(() => defaults()));
   const [automatic, setAutomatic] = createSignal(false);
   const [originalState] = createResource(
     () =>
@@ -94,14 +90,12 @@ export function SurfaceReviewAdapter(props: {
   const toolButtons: Partial<Record<ReviewTool, HTMLButtonElement>> = {};
   const unavailable = (key: ReviewTool) => {
     if (!size()) return props.photo ? props.copy.previewUnavailable : props.copy.empty;
-    if (key === 'align' && (props.role === 'main' || !props.reference))
-      return props.copy.alignmentUnavailable;
-    if (key === 'calibrate' && props.role !== 'main') return props.copy.calibrationUnavailable;
+    if (key === 'align' && !props.reference) return props.copy.alignmentUnavailable;
     return '';
   };
   function select(key: ReviewTool) {
     matcher.cancel();
-    setDraft(savedDraft(props.state, size(), key, props.unit));
+    setDraft(savedDraft(props.state, size(), key));
     setAutomatic(
       props.state?.alignments.find((item) => item.source.id === props.photo)?.input.method ===
         'automatic',
@@ -111,14 +105,12 @@ export function SurfaceReviewAdapter(props: {
     setCompare(false);
     setTool(key);
   }
-  if (untrack(() => props.openAlignment)) {
-    let opened = false;
-    createEffect(() => {
-      if (opened || unavailable('align')) return;
-      opened = true;
-      untrack(() => select('align'));
-    });
-  }
+  let opened = false;
+  createEffect(() => {
+    if (opened || !size()) return;
+    opened = true;
+    untrack(() => select(props.reference ? 'align' : 'prepare'));
+  });
   function close() {
     const key = tool();
     matcher.cancel();
@@ -149,7 +141,7 @@ export function SurfaceReviewAdapter(props: {
   });
   const valid = () => !!candidate();
   const preview = (key: ReviewTool) =>
-    tool() === key && valid() ? draft() : savedDraft(props.state, size(), key, props.unit);
+    tool() === key && valid() ? draft() : savedDraft(props.state, size(), key);
   const saved = () => {
     const source = size();
     return source && storedPreparation(candidate() ?? props.state, source);
@@ -188,10 +180,6 @@ export function SurfaceReviewAdapter(props: {
       return detailMapping(state, alignment, detail) ?? local;
     return local;
   };
-  const lines = () =>
-    !original() && props.role === 'main' && preview('calibrate').method === 'lines'
-      ? preview('calibrate')
-      : undefined;
   const pairs = () =>
     !original() && tool() === 'align' && draft().manualPairs && !draft().referenceOnly && valid()
       ? draft()
@@ -243,7 +231,6 @@ export function SurfaceReviewAdapter(props: {
                 }
               >
                 <SurfaceReviewGuides
-                  lines={lines()}
                   pairs={pairs()}
                   rectification={original() ? undefined : preview('prepare')}
                   usable={
@@ -323,9 +310,6 @@ export function SurfaceReviewAdapter(props: {
                   setAutomatic={setAutomatic}
                 />
               </Show>
-              <Show when={key === 'calibrate'}>
-                <SurfaceCalibrationFields copy={props.copy} draft={draft()} setDraft={setDraft} />
-              </Show>
               <SurfaceDraftFields
                 tool={key}
                 copy={props.copy}
@@ -333,17 +317,15 @@ export function SurfaceReviewAdapter(props: {
                 valid={valid()}
                 setDraft={setDraft}
               />
-              <Show when={key !== 'calibrate'}>
-                <label>
-                  <input
-                    data-control-id={id('original')}
-                    type="checkbox"
-                    checked={original()}
-                    onChange={(e) => setOriginal(e.currentTarget.checked)}
-                  />
-                  {props.copy.original}
-                </label>
-              </Show>
+              <label>
+                <input
+                  data-control-id={id('original')}
+                  type="checkbox"
+                  checked={original()}
+                  onChange={(e) => setOriginal(e.currentTarget.checked)}
+                />
+                {props.copy.original}
+              </label>
               <Show when={!valid()}>
                 <p id="surface-review-invalid">{props.copy.invalidFields}</p>
               </Show>
@@ -354,7 +336,7 @@ export function SurfaceReviewAdapter(props: {
                 onCancel={close}
                 onReset={() => {
                   setAutomatic(false);
-                  setDraft(defaults(props.unit));
+                  setDraft(defaults());
                 }}
               />
             </>

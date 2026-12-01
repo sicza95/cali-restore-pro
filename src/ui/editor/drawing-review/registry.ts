@@ -1,5 +1,5 @@
 import type { ControlContract } from '../../control-registry/types';
-import { control, drawingTools } from './constants';
+import { control } from './constants';
 import type { DrawingCopy } from './copy';
 
 type Label = keyof DrawingCopy;
@@ -23,36 +23,16 @@ function register(
     valueSource,
     behavior: 'review',
     owner,
-    composition: 'Authorized surface drawing workspace on EditorWorkspace',
+    composition: 'Dedicated surface editor',
     unavailable: {
       failure,
-      empty:
-        'Keep mode and rail discoverable. Omit data-dependent inspectors without a supported mapping reference.',
+      empty: 'Keep navigation available when the mapping image is unavailable.',
       locked: 'Unmount workspace and clear review state',
     },
   }));
 }
 
 export const drawingControls: readonly ControlContract[] = [
-  ...register(
-    'M-14',
-    'Open an authorized surface',
-    'Local workspace mode',
-    'draftLifetime',
-    'Keep photo review available and explain missing mapping reference in drawing mode',
-    [
-      ['mode.photo', 'photoMode', 'Open photo preparation and calibration review'],
-      ['mode.drawing', 'drawingMode', 'Open canonical mask authoring on the selected photo'],
-    ],
-  ),
-  ...register(
-    'M-14',
-    'Supported mapping reference and applicable mask/tool',
-    'Selected review tool',
-    'blocked',
-    'Explain missing preview, hidden or locked mask, or missing committed marks',
-    drawingTools.map(({ id }) => ['tool.' + id, id, 'Select ' + id + ' review tool']),
-  ),
   ...register(
     'M-14',
     'Supported mapping reference',
@@ -66,7 +46,6 @@ export const drawingControls: readonly ControlContract[] = [
       ['view.fit', 'fitShort', 'Reset drawing viewport zoom and pan; shows the current zoom'],
       ['view.zoomOut', 'zoomOut', 'Zoom the drawing viewport out by one step'],
       ['view.zoomIn', 'zoomIn', 'Zoom the drawing viewport in by one step'],
-      ['view.inspector', 'inspectorTall', 'Switch the portrait inspector between short and tall'],
     ],
   ),
   ...register(
@@ -76,7 +55,6 @@ export const drawingControls: readonly ControlContract[] = [
     'blocked',
     'Disable drawing for hidden, locked or non-mask layers. Hide strength until enabled.',
     [
-      ['brush.width', 'width', 'Set brush or eraser width relative to the reference'],
       ['brush.pressure', 'pressure', 'Toggle pressure-sensitive review strokes'],
       ['brush.stabilize', 'stabilize', 'Toggle review stroke smoothing'],
       ['brush.strength', 'strength', 'Set smoothing amount'],
@@ -94,8 +72,6 @@ export const drawingControls: readonly ControlContract[] = [
     [
       ['place.x', 'x', 'Set next point horizontal coordinate'],
       ['place.y', 'y', 'Set next point vertical coordinate'],
-      ['shape.kind', 'shape', 'Choose rectangle, ellipse or polygon'],
-      ['path.operation', 'operation', 'Choose additive, subtractive or replacement overlay'],
       ['point.mark', 'mark', 'Select a committed mark on the active mask for editing'],
       ['point.select', 'point', 'Select an editable node'],
       ['point.add', 'addPoint', 'Insert a point at the entered coordinates'],
@@ -105,9 +81,6 @@ export const drawingControls: readonly ControlContract[] = [
       ['point.curve', 'curve', 'Toggle an outgoing quadratic handle'],
       ['point.handleX', 'handleX', 'Move selected handle horizontally'],
       ['point.handleY', 'handleY', 'Move selected handle vertically'],
-      ['path.close', 'closePath', 'Open or close the boundary'],
-      ['path.apply', 'apply', 'Apply valid sketch or point edit in review'],
-      ['path.cancel', 'cancel', 'Clear unapplied sketch or point edit'],
     ],
   ),
   ...register(
@@ -125,13 +98,10 @@ export const drawingControls: readonly ControlContract[] = [
       ['layer.properties', 'properties', 'Show selected layer properties'],
       ['layer.name', 'name', 'Enter layer name'],
       ['layer.rename', 'rename', 'Apply the layer name in review'],
-      ['layer.parent', 'parent', 'Move layer into an eligible folder or to the root'],
       ['layer.locked', 'locked', 'Protect a mask from mark changes'],
       ['layer.opacity', 'opacity', 'Change overlay opacity'],
       ['layer.color', 'color', 'Change overlay color'],
       ['layer.pattern', 'pattern', 'Copy a saved pattern version onto the selected layer'],
-      ['layer.fill', 'fill', 'Change overlay fill or hatch'],
-      ['layer.outline', 'outline', 'Toggle overlay outline'],
       ['layer.clone', 'clone', 'Copy committed mask marks into an independent review mask'],
       ['layer.up', 'up', 'Raise selected layer among siblings'],
       ['layer.down', 'down', 'Lower selected layer among siblings'],

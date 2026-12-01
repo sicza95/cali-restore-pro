@@ -1,8 +1,9 @@
 import { expect, test } from '@playwright/test';
 import { mkdir, writeFile } from 'node:fs/promises';
 import os from 'node:os';
-import { drawingControl, selectedLayer } from './drawing-controls';
-import { attachInput, controls, review, startFlow } from './projects-flow/flow';
+import { addLayer, drawingControl, openEditor } from './drawing-controls';
+import { attachInput, controls, startFlow } from './projects-flow/flow';
+import { editor } from './surface-editor-fixture';
 import { createProjectHierarchy } from './projects-flow/hierarchy';
 import { exportSize, fixture, syntheticJpeg } from './perf/fixtures';
 import { installFrameRecorder, runPhase, settledHeapMB, startMetrics } from './perf/measure';
@@ -34,34 +35,30 @@ test('8K import, sustained zoom, pan and draw, and export are profiled', async (
   });
   const importPhase = await runPhase(page, cdp, async () => {
     await controls(page, 'originals.attach').click();
-    const prepare = review(page, 'review.prepare');
+    const original = page.locator('.project-originals').getByText('synthetic-8k.jpg');
     await expect
       .poll(
         async () => {
           const alert = page.getByRole('alert');
           if (await alert.count()) return 'alert: ' + (await alert.first().innerText());
-          return await prepare.getAttribute('aria-disabled');
+          return (await original.isVisible()) ? 'ready' : 'loading';
         },
         { timeout: 120_000, intervals: [50] },
       )
-      .toBe('false');
+      .toBe('ready');
   });
   const afterImportMB = await settledHeapMB(cdp);
 
   const c = (key: string) => drawingControl(page, key);
-  const marks = async () =>
-    Number((await selectedLayer(page).textContent())?.match(/(\d+) · Mark/)?.[1]);
-  await c('mode.drawing').click();
-  await c('layer.add').click();
-  await c('tool.select').click();
-  await c('view.canvas').scrollIntoViewIfNeeded();
-  // The page can scroll or reflow when a tool opens, so each phase measures the photo again.
-  let box = (await page.locator('.drawing-photo img').boundingBox())!;
+  await openEditor(page);
+  await addLayer(page, 'Condition survey');
+  await editor(page, 'surface.editor.panel.layers').click();
+  await editor(page, 'surface.editor.mode.image').click();
+  const openHistory = editor(page, 'surface.editor.panel.history');
+  const marks = () =>
+    page.locator('.history-transaction').filter({ hasText: 'Brush stroke' }).count();
+  const box = (await c('view.canvas').boundingBox())!;
   const at = (x: number, y: number) => [box.x + x * box.width, box.y + y * box.height] as const;
-  const measure = async () => {
-    await c('view.canvas').scrollIntoViewIfNeeded();
-    box = (await page.locator('.drawing-photo img').boundingBox())!;
-  };
   await page.mouse.move(...at(0.5, 0.5));
   const wheel = async (deltaY: number, ctrl: boolean, deltaX = 0) => {
     if (ctrl) await page.keyboard.down('Control');
@@ -86,7 +83,10 @@ test('8K import, sustained zoom, pan and draw, and export are profiled', async (
   // Pan: zoomed in, wheel scrolling and hand-tool drags back and forth.
   await page.mouse.move(...at(0.5, 0.5));
   for (let i = 0; i < 12; i++) await wheel(-100, true);
+  const viewSettings = editor(page, 'surface.editor.view.settings');
+  await viewSettings.click();
   const zoomPercent = Number(await c('view.zoom').inputValue());
+  await viewSettings.click();
   expect(zoomPercent).toBeGreaterThan(200);
   const pan = await runPhase(
     page,
@@ -96,7 +96,6 @@ test('8K import, sustained zoom, pan and draw, and export are profiled', async (
         for (let i = 0; i < 20; i++) await wheel(30, false, 30);
         for (let i = 0; i < 20; i++) await wheel(-30, false, -30);
       }
-      await c('tool.hand').click();
       await page.mouse.move(...at(0.5, 0.5));
       for (let round = 0; round < 6; round++) {
         await page.mouse.down();
@@ -110,24 +109,25 @@ test('8K import, sustained zoom, pan and draw, and export are profiled', async (
   await c('view.fit').click();
 
   // Draw: brush strokes of 60 points at fit zoom; each stroke is committed to the mask.
-  await c('tool.brush').click();
-  await measure();
+  await editor(page, 'surface.editor.mode.brush').click();
+  await expect(c('view.canvas')).toHaveClass(/cr-surface-input-brush/);
   const draw = await runPhase(
     page,
     cdp,
     async () => {
       for (let stroke = 0; stroke < 12; stroke++) {
-        const y = 0.1 + stroke * 0.07;
+        const y = 0.32 + stroke * 0.035;
         await page.mouse.move(...at(0.15, y));
         await page.mouse.down();
         for (let step = 1; step <= 60; step++)
           await page.mouse.move(...at(0.15 + step * 0.012, y + Math.sin(step / 4) * 0.03));
         await page.mouse.up();
-        await expect.poll(marks).toBe(stroke + 1);
+        await expect(c('history.undo')).toHaveAccessibleName(/Brush stroke/);
       }
     },
     true,
   );
+  await openHistory.click();
   await expect.poll(marks).toBe(12);
   const afterDrawMB = await settledHeapMB(cdp);
   expect(flow.pageErrors).toEqual([]);

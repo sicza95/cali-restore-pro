@@ -1,12 +1,12 @@
 import type { Matrix } from '../../platform/projects/planar-types';
-import { fields, lineKeys, toolFields } from './surface-review-controls';
+import { fields, toolFields } from './surface-review-controls';
 import type { ReviewTool } from './surface-review-controls';
 
 export type Point = { x: string; y: string };
 type Segment = { start: Point; end: Point };
 const point = (x: number, y: number): Point => ({ x: String(x), y: String(y) });
 
-export const defaults = (unit: string) => ({
+export const defaults = () => ({
   cropX: '0',
   cropY: '0',
   cropWidth: '100',
@@ -17,19 +17,13 @@ export const defaults = (unit: string) => ({
   offsetX: '0',
   offsetY: '0',
   usable: '100',
-  width: '',
-  height: '',
   flip: false,
   rectify: false,
   aspect: 'free',
-  method: 'dimensions',
   referenceOnly: false,
   manualPairs: false,
   pairOne: { start: point(30, 30), end: point(30, 30) },
   pairTwo: { start: point(70, 70), end: point(70, 70) },
-  horizontal: { start: point(20, 50), end: point(80, 50) },
-  vertical: { start: point(50, 20), end: point(50, 80) },
-  unit,
 });
 
 export type SurfaceDraft = ReturnType<typeof defaults>;
@@ -63,21 +57,12 @@ export function validateDraft(
           100)
     );
   }
-  if (key === 'align') {
-    return (
-      draft.manualPairs &&
-      validSegment(draft.pairOne) &&
-      validSegment(draft.pairTwo) &&
-      distinct(draft.pairOne.start, draft.pairTwo.start) &&
-      distinct(draft.pairOne.end, draft.pairTwo.end)
-    );
-  }
   return (
-    key !== 'calibrate' ||
-    draft.method !== 'lines' ||
-    lineKeys.every(
-      (line) => validSegment(draft[line]) && distinct(draft[line].start, draft[line].end),
-    )
+    draft.manualPairs &&
+    validSegment(draft.pairOne) &&
+    validSegment(draft.pairTwo) &&
+    distinct(draft.pairOne.start, draft.pairTwo.start) &&
+    distinct(draft.pairOne.end, draft.pairTwo.end)
   );
 }
 

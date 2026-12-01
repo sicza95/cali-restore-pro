@@ -11,11 +11,12 @@ type Step = { sketch: Sketch; tool: Tool; shape: Shape };
  * drawn, and every point, handle or move edit can be undone inside the sketch before the
  * committed history.
  */
-export function createPenMode(tools: DrawingTools) {
+export function createPenMode(tools: DrawingTools, findMark?: (id: number) => Mark | undefined) {
   const [kind, setKind] = createSignal<PenKind>('pen');
   const [editMode, setEditMode] = createSignal<SketchEditMode>('points');
   const [past, setPast] = createSignal<Step[]>([]);
   const [future, setFuture] = createSignal<Step[]>([]);
+  let pendingMark: Mark | undefined;
   const [leaving, setLeaving] = createSignal<{ next: () => void }>();
   const snapshot = (sketch = tools.sketch()): Step => ({
     sketch,
@@ -92,10 +93,28 @@ export function createPenMode(tools: DrawingTools) {
       tools.setSketch({ points, closed: true, index: 0 });
     },
     edit(mark: Mark) {
-      clearHistory();
       tools.activate('nodes');
+      if (tools.resolve()) {
+        pendingMark = mark;
+        return;
+      }
+      clearHistory();
       tools.edit(mark);
       setEditMode('points');
+    },
+    resolving: tools.resolve,
+    async resolve(choice: 'commit' | 'discard' | 'cancel') {
+      const current = pendingMark;
+      const resolved = await tools.resolveDraft(choice);
+      if (resolved) {
+        pendingMark = undefined;
+        const mark = current && (findMark ? findMark(current.id) : current);
+        if (mark) {
+          clearHistory();
+          tools.edit(mark);
+          setEditMode('points');
+        }
+      } else if (choice === 'cancel') pendingMark = undefined;
     },
     canStep: (redo: boolean) => (redo ? future() : past()).length > 0,
     step(redo: boolean) {

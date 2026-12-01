@@ -1,17 +1,17 @@
 import { expect } from '@playwright/test';
 import type { TestInfo } from '@playwright/test';
-import { verifyCheckpointReview } from '../checkpoint-review';
-import { verifyCanvasZoom } from '../canvas-zoom';
-import { drawingControl, verifyDrawingReview } from '../drawing-review';
-import { verifyDrawingInput, verifyPointerPath, verifyPointerStroke } from '../drawing-input';
-import { attachInput, brickPng, controls, review, revisions } from './flow';
+import {
+  addLayer,
+  backToSurface,
+  drawingControl,
+  openDetails,
+  openEditor,
+  openPanel,
+} from '../drawing-controls';
+import { editor } from '../surface-editor-fixture';
+import { attachInput, brickPng, controls, revisions } from './flow';
 import type { ProjectsFlow } from './flow';
 
-/**
- * Rejects a damaged original, attaches the main photo "wall.png", then runs the drawing input,
- * zoom, pointer, drawing review and checkpoint checks, each of which must write the vault. Starts
- * on the surface page in photo mode with no originals.
- */
 export async function attachAndDraw(flow: ProjectsFlow, info: TestInfo) {
   const { page } = flow;
   const attach = attachInput(page);
@@ -27,22 +27,33 @@ export async function attachAndDraw(flow: ProjectsFlow, info: TestInfo) {
   await expect(attach).toHaveValue(/damaged\.png$/);
   await attach.setInputFiles({ name: 'wall.png', mimeType: 'image/png', buffer: png });
   await controls(page, 'originals.attach').click();
-  await expect(review(page, 'review.prepare')).toHaveAttribute('aria-disabled', 'false');
-  const beforeReview = (flow.beforeReview = await revisions(page));
-  expect(beforeReview[0]).toEqual([expect.objectContaining({ revision: expect.any(Number) })]);
-  await drawingControl(page, 'mode.drawing').click();
-  // The numeric form is a fallback: "Enter by number" starts closed.
-  await expect(page.locator('.drawing-workspace details.drawing-details')).not.toHaveAttribute(
-    'open',
-    '',
-  );
-  await verifyDrawingInput(page, info);
-  await verifyCanvasZoom(page);
-  await verifyPointerStroke(page);
-  await verifyPointerPath(page);
-  await verifyDrawingReview(page, info);
-  const afterDrawing = await revisions(page);
-  expect(afterDrawing).not.toEqual(beforeReview);
-  await verifyCheckpointReview(page, info);
-  expect(await revisions(page)).not.toEqual(afterDrawing);
+  await expect(page.locator('.project-originals').getByText('wall.png')).toBeVisible();
+  const before = await revisions(page);
+  expect(before[0]).toEqual([expect.objectContaining({ revision: expect.any(Number) })]);
+  await openEditor(page);
+  await addLayer(page, 'Damage layer');
+  await openDetails(page);
+  const dot = drawingControl(page, 'brush.dot');
+  await dot.press('Enter');
+  const undo = drawingControl(page, 'history.undo');
+  await expect(undo).toHaveAccessibleName(/Brush stroke · Damage layer/);
+  await undo.press('Enter');
+  await expect(drawingControl(page, 'history.redo')).toBeEnabled();
+  await drawingControl(page, 'history.redo').press('Enter');
+  await expect(undo).toHaveAccessibleName(/Brush stroke · Damage layer/);
+
+  await addLayer(page, 'Independent phase', 'treatment');
+  await openDetails(page);
+  await drawingControl(page, 'brush.dot').press('Enter');
+  await expect(undo).toHaveAccessibleName(/Brush stroke · Independent phase/);
+  expect(await revisions(page)).not.toEqual(before);
+  await page.screenshot({ path: info.outputPath('editor-after-stroke.png') });
+
+  await openPanel(page, 'history');
+  const history = (key: string) => editor(page, `surface.editor.history.${key}`);
+  await history('create').press('Enter');
+  await history('name').fill('Before cleaning');
+  await history('name').press('Enter');
+  await expect(history('preview')).toContainText('Before cleaning');
+  await backToSurface(page);
 }

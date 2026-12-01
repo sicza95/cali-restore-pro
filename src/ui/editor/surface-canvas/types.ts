@@ -2,7 +2,10 @@ import type { JSX } from 'solid-js';
 import type { Language } from '../../../platform/i18n/language';
 import type {
   CalibrationAxis,
+  Matrix,
+  PhotoPreparation,
   PlanarSurface,
+  Ring,
   Preparation,
 } from '../../../platform/projects/planar-types';
 import type { DrawingReview } from '../drawing-review/createDrawingReview';
@@ -15,10 +18,15 @@ import type { MeasureLine } from './measure-geometry';
 export type SurfaceCanvasImage = ImageBitmap | HTMLImageElement;
 
 /** Pass a new request object for each toolbar activation, including repeated actions. */
-export type SurfaceZoomRequest = { action: 'in' | 'out' | 'fit' };
+export type SurfaceZoomRequest =
+  { action: 'in' | 'out' | 'fit' } | { action: 'set'; percent: number };
 
 export type SurfaceCanvasProps = {
   state?: PlanarSurface;
+  photo?: PhotoPreparation;
+  detailDrawing?: { toCanonical?: Matrix; region?: Ring };
+  original?: boolean;
+  viewTurns?: number;
   /** Decoded image of the whole source. Coordinates remain canonical when this is a proxy. */
   image?: SurfaceCanvasImage;
   model: DrawingReview;

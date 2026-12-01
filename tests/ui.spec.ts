@@ -56,38 +56,35 @@ test('tool rail renders a supplied tool list and explains an unavailable tool', 
   await expect(nodes).toHaveAttribute('aria-pressed', 'false');
 });
 
-test('layer visibility and selection are separate from the active drawing tool', async ({
+test('layer visibility and selection are separate from the active drawing mode', async ({
   page,
 }) => {
-  await openStory(page, 'editor-workspace--landscape');
-  await expect(page.locator('.cr-mask-fill')).toHaveCount(2);
-  await page.getByRole('button', { name: 'Hide Flaking', exact: true }).click();
-  await expect(page.locator('.cr-mask-fill')).toHaveCount(1);
-  await page.getByRole('button', { name: /^Lacunae/ }).click();
-  await expect(page.getByRole('button', { name: /^Lacunae/ })).toHaveAttribute(
-    'aria-pressed',
-    'true',
-  );
-  await expect(page.getByRole('button', { name: 'Brush', exact: true })).toHaveAttribute(
-    'aria-pressed',
-    'true',
-  );
-  await page.getByRole('button', { name: 'Crack detail', exact: true }).click();
-  await expect(page.locator('.cr-canvas')).toHaveAttribute('data-detail', 'true');
-  await expect(page.getByRole('button', { name: /^Lacunae/ })).toHaveAttribute(
-    'aria-pressed',
-    'true',
-  );
+  await openStory(page, 'editor-surface-editor--landscape-layers');
+  const visibility = page.getByRole('button', { name: 'Mask visible · Cleaning', exact: true });
+  const selected = page.getByRole('button', { name: 'Cleaning', exact: true });
+  const mode = page.locator('[data-control-id="surface.editor.mode.brush"]');
+  await selected.press('Enter');
+  await expect(selected).toHaveAttribute('aria-pressed', 'true');
+  await expect(visibility).toHaveAttribute('aria-pressed', 'true');
+  await visibility.press('Space');
+  await expect(visibility).toHaveAttribute('aria-pressed', 'false');
+  await expect(selected).toHaveAttribute('aria-pressed', 'true');
+  await expect(mode).toHaveAttribute('aria-pressed', 'true');
 });
 
-test('focus mode preserves the selection and provides a visible route back', async ({ page }) => {
-  await openStory(page, 'editor-workspace--landscape');
-  await page.getByRole('button', { name: 'Focus canvas', exact: true }).click();
-  await expect(page.getByRole('complementary', { name: 'Surface inspector' })).toHaveCount(0);
-  await expect(page.getByRole('toolbar', { name: 'Drawing tools' })).toBeVisible();
-  await page.getByRole('button', { name: 'Show panels', exact: true }).click();
-  await expect(page.getByRole('complementary', { name: 'Surface inspector' })).toBeVisible();
-  await expect(page.getByRole('button', { name: /^Flaking/ })).toHaveAttribute(
+test('closing the Layers panel preserves selection and returns to a clear canvas', async ({
+  page,
+}) => {
+  await openStory(page, 'editor-surface-editor--landscape-layers');
+  const toggle = page.locator('[data-control-id="surface.editor.panel.layers"]');
+  const panel = page.getByRole('complementary', { name: 'Layers' });
+  await page.getByRole('button', { name: 'Cleaning', exact: true }).press('Enter');
+  await toggle.press('Enter');
+  await expect(panel).toBeHidden();
+  await expect(toggle).toBeFocused();
+  await toggle.press('Enter');
+  await expect(panel).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Cleaning', exact: true })).toHaveAttribute(
     'aria-pressed',
     'true',
   );
@@ -117,92 +114,57 @@ test('calibration retains invalid input, traps focus and restores the opening co
 });
 
 for (const scenario of [
-  { name: 'ipad-landscape-dark', width: 1194, height: 834, story: 'landscape' },
-  { name: 'ipad-landscape-light', width: 1194, height: 834, story: 'light' },
-  { name: 'ipad-portrait-dark', width: 834, height: 1194, story: 'landscape' },
-  { name: 'ipad-portrait-light', width: 834, height: 1194, story: 'light' },
-  { name: 'desktop-dark', width: 1440, height: 900, story: 'landscape' },
+  { name: 'ipad-landscape-dark', width: 1194, height: 834, theme: 'dark' },
+  { name: 'ipad-landscape-light', width: 1194, height: 834, theme: 'light' },
+  { name: 'ipad-portrait-dark', width: 834, height: 1194, theme: 'dark' },
+  { name: 'ipad-portrait-light', width: 834, height: 1194, theme: 'light' },
+  { name: 'desktop-dark', width: 1440, height: 900, theme: 'dark' },
 ]) {
-  test(`${scenario.name}: layout, touch targets, font and accessibility`, async ({
+  test(`${scenario.name}: dedicated canvas layout, touch targets, font and accessibility`, async ({
     page,
-  }, testInfo) => {
-    await page.setViewportSize({ width: scenario.width, height: scenario.height });
-    await openStory(page, `editor-workspace--${scenario.story}`);
-    await expect(page.locator('.cr-photo-space img')).toBeVisible();
-    await page.locator('.cr-photo-space img').evaluate((image: HTMLImageElement) => image.decode());
+  }, info) => {
+    await page.setViewportSize(scenario);
+    await openStory(page, 'editor-surface-editor--landscape-brush', `theme:${scenario.theme}`);
+    const canvas = page.locator('.cr-surface-input');
+    await expect(canvas).toBeVisible();
+    await expect(canvas).toHaveJSProperty('width', scenario.width);
     expect(await page.evaluate(() => document.fonts.check('14px "DM Sans Variable"'))).toBe(true);
-    expect(
-      await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
-    ).toBe(true);
-    const canvas = await page.locator('.cr-canvas-region').boundingBox();
-    const inspector = await page.locator('.cr-inspector').boundingBox();
-    const rail = await page.getByRole('toolbar', { name: 'Drawing tools' }).boundingBox();
-    expect(canvas).not.toBeNull();
-    expect(inspector).not.toBeNull();
-    expect(rail).not.toBeNull();
-    if (!canvas || !inspector || !rail) return;
-    expect(rail.x - canvas.x).toBeLessThan(24);
-    expect(canvas.height).toBeGreaterThan(400);
-    if (scenario.width < 961) expect(inspector.y).toBeGreaterThanOrEqual(canvas.y + canvas.height);
-    else expect(inspector.x).toBeGreaterThanOrEqual(canvas.x + canvas.width);
-    for (const button of await page
-      .getByRole('toolbar', { name: 'Drawing tools' })
-      .getByRole('button')
-      .all()) {
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(scenario.width);
+    const rail = page.getByRole('toolbar', { name: 'Brush tools' });
+    const [bounds, tools] = await Promise.all([canvas.boundingBox(), rail.boundingBox()]);
+    expect(bounds?.height).toBe(scenario.height);
+    expect(tools?.x).toBeLessThan(24);
+    for (const button of await rail.getByRole('button').all()) {
       const box = await button.boundingBox();
       expect(box?.width).toBeGreaterThanOrEqual(44);
       expect(box?.height).toBeGreaterThanOrEqual(44);
     }
-    const accessibility = await new AxeBuilder({ page })
-      .include('.cr-root')
+    const result = await new AxeBuilder({ page })
+      .include('.surface-editor')
       .withTags(['wcag2a', 'wcag2aa', 'wcag21aa'])
       .analyze();
-    expect(accessibility.violations).toEqual([]);
-    await page.screenshot({ path: testInfo.outputPath(`${scenario.name}.png`), fullPage: true });
+    expect(result.violations).toEqual([]);
+    await page.screenshot({ path: info.outputPath(`${scenario.name}.png`) });
   });
 }
 
-for (const story of ['landscape', 'light']) {
-  test(`${story} story in portrait shows the whole inspector and the photo at the canvas top`, async ({
-    page,
-  }) => {
+for (const theme of ['dark', 'light']) {
+  test(`portrait Layers panel stays inside the viewport in ${theme}`, async ({ page }) => {
     await page.setViewportSize({ width: 834, height: 1194 });
-    await openStory(page, `editor-workspace--${story}`);
-    const image = page.locator('.cr-photo-space img');
-    await image.evaluate((element: HTMLImageElement) => element.decode());
-    // Every section and row lies inside the unscrolled body and no overflow-hidden ancestor cuts it (#37).
-    const hidden = await page.locator('.cr-inspector-body').evaluate((body) => {
-      const items = body.querySelectorAll('.cr-boundary, section, .cr-layer-row');
-      return [...items].flatMap((item) => {
-        const box = item.getBoundingClientRect();
-        const clips = [body];
-        for (let node = body.parentElement; node; node = node.parentElement)
-          if (getComputedStyle(node).overflow !== 'visible') clips.push(node);
-        const cut = clips.some((clip) => {
-          const edge = clip.getBoundingClientRect();
-          return box.top < edge.top - 1 || box.bottom > edge.bottom + 1;
-        });
-        return cut ? [item.getAttribute('aria-label') ?? item.textContent?.trim()] : [];
-      });
-    });
-    expect.soft(hidden).toEqual([]);
-    await expect.soft(page.getByRole('region', { name: 'Work phases' })).toBeInViewport();
-    // The photo is fitted (`contain`); no more than 2 px of canvas above its drawn top.
-    const band = await image.evaluate((element: HTMLImageElement) => {
-      const box = element.getBoundingClientRect();
-      const scale = Math.min(box.width / element.naturalWidth, box.height / element.naturalHeight);
-      const top = box.top + (box.height - element.naturalHeight * scale) / 2;
-      return top - element.closest('.cr-canvas-region')!.getBoundingClientRect().top;
-    });
-    expect(band).toBeLessThanOrEqual(2);
+    await openStory(page, 'editor-surface-editor--portrait-layers', `theme:${theme}`);
+    const panel = page.getByRole('complementary', { name: 'Layers' });
+    await expect(panel).toBeInViewport({ ratio: 1 });
+    await expect(panel.getByRole('button', { name: 'Cleaning', exact: true })).toBeInViewport();
   });
 }
 
-test('opaque preference removes blur without moving the tool rail', async ({ page }) => {
-  await openStory(page, 'editor-workspace--opaque-controls');
-  const rail = page.getByRole('toolbar', { name: 'Drawing tools' });
-  expect(await rail.evaluate((element) => getComputedStyle(element).backdropFilter)).toBe('none');
-  await expect(rail.getByRole('button', { name: 'Brush', exact: true })).toBeVisible();
+test('opaque preference removes blur without moving the editor panels', async ({ page }) => {
+  await openStory(page, 'editor-surface-editor--landscape-layers');
+  const panel = page.getByRole('complementary', { name: 'Layers' });
+  const before = await panel.boundingBox();
+  await openStory(page, 'editor-surface-editor--landscape-opaque', 'transparency:opaque');
+  await expect(panel).toHaveCSS('backdrop-filter', 'none');
+  expect(await panel.boundingBox()).toEqual(before);
 });
 
 test('all component stories render without browser errors', async ({ page, request }) => {

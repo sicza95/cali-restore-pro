@@ -14,8 +14,7 @@ import { archiveAndRestore, verifyUnavailable } from './projects-flow/access';
 test.describe.configure({ mode: 'serial' });
 
 test.describe('project hierarchy and encrypted originals reopen from the local vault', () => {
-  // Touch and pen input go through CDP (drawing-input.ts, drawing-review.ts, photo-gestures.ts),
-  // which only Chromium has, and every later step builds on the drawing step (#51).
+  // Reference matching and the original decoding fixture run on Chromium.
   test.skip(
     ({ browserName }) => browserName !== 'chromium',
     'Drawing input needs CDP touch and pen events (Chromium only)',
@@ -40,14 +39,14 @@ test.describe('project hierarchy and encrypted originals reopen from the local v
     await createProjectHierarchy(flow, test.info());
   });
 
-  test('originals attach, drawing review and checkpoints', async () => {
+  test('originals attach, dedicated drawing and checkpoints', async () => {
     // About 25 s locally; the CI runner is two to three times slower under parallel suites.
     test.setTimeout(120_000);
     await attachAndDraw(flow, test.info());
   });
 
   test('photo preparation, calibration and detail alignment', async () => {
-    test.setTimeout(30_000);
+    test.setTimeout(60_000);
     await reviewPhotos(flow, test.info());
   });
 

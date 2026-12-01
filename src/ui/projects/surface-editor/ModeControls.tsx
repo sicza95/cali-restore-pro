@@ -10,6 +10,7 @@ import { CropActions } from '../../editor/surface-editor/crop-mode/CropControls'
 import type { MeasureDraft } from '../../editor/surface-editor/measure-mode/createMeasureDraft';
 import { MeasureBar } from '../../editor/surface-editor/measure-mode/MeasureControls';
 import type { PenMode } from '../../editor/surface-editor/pen-mode/createPenMode';
+import { NumericDrawing } from '../../editor/surface-editor/pen-mode/NumericDrawing';
 import { PenBar, PenRail } from '../../editor/surface-editor/pen-mode/PenControls';
 import type { SurfaceEditorMode } from '../../editor/surface-editor/types';
 import type { createCropMode } from './createCropMode';
@@ -43,6 +44,7 @@ export function ModeRail(props: Shared) {
 export function ModeBar(
   props: Shared & {
     drawCopy: DrawingCopy;
+    drawReason: string;
     crop: ReturnType<typeof createCropMode>;
     measure: MeasureDraft;
     system: Units | null;
@@ -66,23 +68,40 @@ export function ModeBar(
         />
       </Match>
       <Match when={props.ready && props.mode === 'brush'}>
-        <BrushBar
-          language={props.language}
-          brush={props.brush}
-          tools={props.tools}
-          model={props.model}
-          drawCopy={props.drawCopy}
-          disabled={props.model.busy()}
-        />
+        <div class="surface-drawing-mode-bar">
+          <BrushBar
+            language={props.language}
+            brush={props.brush}
+            tools={props.tools}
+            model={props.model}
+            drawCopy={props.drawCopy}
+            disabled={props.model.busy()}
+          />
+          <NumericDrawing
+            model={props.model}
+            tools={props.tools}
+            copy={props.drawCopy}
+            reason={props.drawReason}
+          />
+        </div>
       </Match>
       <Match when={props.ready && props.mode === 'pen'}>
-        <PenBar
-          language={props.language}
-          pen={props.pen}
-          tools={props.tools}
-          disabled={props.model.busy()}
-          helpId={props.penHelp}
-        />
+        <div class="surface-drawing-mode-bar">
+          <PenBar
+            language={props.language}
+            pen={props.pen}
+            tools={props.tools}
+            disabled={props.model.busy()}
+            helpId={props.penHelp}
+          />
+          <NumericDrawing
+            model={props.model}
+            tools={props.tools}
+            copy={props.drawCopy}
+            reason={props.drawReason}
+            pen={props.pen}
+          />
+        </div>
       </Match>
       <Match when={crop().source()}>
         {(source) => (
